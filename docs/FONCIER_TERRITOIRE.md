@@ -255,3 +255,20 @@ Panneau de la carte › **🪨 Sols › 📥 Importer** (CSV, TXT ou Excel `.xls
 | essai, date (AAAA-MM-JJ), bureau, parcelle, observations | facultatifs ; parcelle liée par sa référence |
 
 Lignes **refusées** : nom vide, position illisible, hors Côte d'Ivoire (lat/lng inversées signalées), nature non reconnue, valeur négative. **Ignorés** avec avertissement : doublon (même nom et même position qu'un sondage existant), essai ou date non reconnus, parcelle introuvable (sondage importé sans parcelle). 500 lignes au plus. Journal `FONCIER_SONDAGES_IMPORT`.
+
+## 3 decies. Import DXF, DWG et PDF
+
+| Format | Couches du Territoire | Plans rattachés (🗂 Plans) |
+|---|---|---|
+| **DXF** (ASCII) | **Oui** : polygones fermés → zones | **Oui** : polygones et lignes en fond de lecture |
+| **DWG** | Non lisible (binaire propriétaire) | Non : message demandant l'export en **DXF** (AutoCAD, BricsCAD, QGIS, DraftSight : Enregistrer sous → DXF 2010/2013 ASCII) |
+| **PDF** | Non (un PDF n'est pas une couche) | **Oui, en fond calé** : la page choisie est rendue en image (pdf.js, chargé à la demande) puis calée sur la carte |
+| PNG, JPEG, WebP | Non | **Oui, en fond calé** |
+
+**DXF.** Lus : polylignes fermées (LWPOLYLINE, POLYLINE), polylignes ouvertes dont les extrémités se rejoignent, segments LINE refermés en contours (extrémités à 1 cm). **Ignorés et comptés** : blocs (INSERT), arcs, cercles, hachures, textes → exploser les blocs et convertir les arcs avant export. Unité lue dans `$INSUNITS` (mm, cm, m, pouce, pied, km). Coordonnées UTM (zone 29 ou 30 demandée, datum supposé WGS84 : écart possible de quelques dizaines de mètres si le plan est en Abidjan 87) ou degrés WGS84. Calques à choisir (vide = tous). 25 Mo et 60 000 points au plus ; tracés hors de la Côte d'Ivoire ignorés.
+
+**Calage d'un PDF ou d'une image.** Foncier › Territoire › carte › panneau **🗂 Plans › 📎 Importer un plan**. Cliquer sur le plan à un point dont on connaît les coordonnées, saisir `lat ; lng` (degrés) ou `E ; N` (UTM, mètres). **2 points au moins**, éloignés ; 3 ou 4 pour contrôler. Calage par similitude (échelle, rotation, translation, sans déformation). L'**écart moyen** est affiché et enregistré ; au-delà de 15 m, confirmation demandée. Échelle improbable, points confondus ou plan hors pays : refusés ou confirmés. Image réduite à 2 400 px (JPEG) ; PDF multipage : page à choisir.
+
+**Rattachement et usage.** Le plan peut être lié à une parcelle et à un programme. Il s'affiche sous les zones (opacité réglable), se masque (bouton 🗂 Plans de la barre, ⏸ par plan), se cadre (Voir) et se supprime (administrateur, motif de 10 caractères). Journal : `FONCIER_PLAN_IMPORT`, `FONCIER_PLAN_SUPPRESSION`.
+
+**Limites.** Un plan est un **fond de lecture** : il n'entre dans aucun contrôle territorial et ne vaut pas plan approuvé. La **vectorisation d'un PDF** (lecture de ses tracés) n'est pas faite : le PDF sert de fond calé. Table cloud : `supabase/foncier_plans_fonciers.sql` (à exécuter pour partager les plans entre appareils).
