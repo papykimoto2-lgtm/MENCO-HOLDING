@@ -20,13 +20,14 @@ test('données : parent exclu des actives, enfants marqués, manquants comptés,
     new Function('(' + st + ')()')(); new Function('(' + pr + ')()')(); FON_TER.alertes = {}; var o = {};
     var M = fonParcellesMorcelees(); o.n = M.length; o.enf = M[0].enfants.length; o.manq = M[0].manquants; o.aire = M[0].aire_parent_m2 > 40000;   /* 0,002° x 0,002° ≈ 49 000 m² */
     var g = fonTerritoireGeoParcelles().features; o.actives = g.map(function (f) { return f.properties.ref; }).join('|'); o.marq = g.filter(function (f) { return f.properties.morcele === 1; }).map(function (f) { return f.properties.origine; }).join('|');
-    o.geo = fonMorcelesGeo().features.map(function (f) { return f.properties.nb; }); var h = fonMorcelesPanneauHtml(); o.pan = /P-100 &lt;b&gt;/.test(h) && !/P-100 <b>/.test(h) && /2 pièce/.test(h) && /1 introuvable/.test(h);
+    o.geo = fonMorcelesGeo().features.map(function (f) { return f.properties.kind + ':' + f.properties.nb + ':' + f.properties.couleur; });
+    var Fu = fonParcellesFusionnees(); o.fus = [Fu.length, Fu[0].parent.ref, Fu[0].vers.ref, /fusionnée dans <b>P-200/.test(fonMorcelesPopupHtml('F')), /Parcelles fusionnées \(1\)/.test(fonMorcelesPanneauHtml()), /→ P-200/.test(fonMorcelesPanneauHtml())]; o.vide0 = fonMorcelesPopupHtml('nope'); var h = fonMorcelesPanneauHtml(); o.pan = /P-100 &lt;b&gt;/.test(h) && !/P-100 <b>/.test(h) && /2 pièce/.test(h) && /1 introuvable/.test(h);
     var pop = fonMorcelesPopupHtml('P'); o.pop = /morcelée en 2/.test(pop) && /P-100-A/.test(pop) && /n'est plus actif/.test(pop); o.bouton = /contour d(&#39;|')origine/.test(fonTerritoireBarreHtml());
-    DATA.parcelles = [{ id: 'Q', ref: 'Q', decoupee_dans: [] }]; o.vide = [fonParcellesMorcelees().length, fonMorcelesPanneauHtml()];
+    DATA.parcelles = [{ id: 'Q', ref: 'Q', decoupee_dans: [] }]; o.vide = [fonParcellesMorcelees().length, fonParcellesFusionnees().length, fonMorcelesPanneauHtml()];
     return o;
   }, { st: stub.toString(), pr: PREP.toString() });
   assert.equal(r.n, 1); assert.equal(r.enf, 2); assert.equal(r.manq, 1); assert.ok(r.aire, "aire"); assert.equal(r.actives, 'P-100-A|P-100-B|P-200'); assert.equal(r.marq, 'P-100 <b>|P-100 <b>');
-  assert.deepEqual(r.geo, [2]); assert.deepEqual([r.pan, r.pop, r.bouton], [true, true, true]); assert.deepEqual(r.vide, [0, '']);
+  assert.deepEqual(r.geo, ['morcel:2:#fbbf24', 'fusion:0:#a78bfa']); assert.deepEqual(r.fus, [1, 'P-300', 'P-200', true, true, true]); assert.equal(r.vide0, ''); assert.deepEqual([r.pan, r.pop, r.bouton], [true, true, true]); assert.deepEqual(r.vide, [0, 0, '']);
 });
 test('carte réelle : contour d\'origine en pointillé, pièces en ambre, masquage par le bouton', { skip: !fs.existsSync(path.join(MAPLIBRE, 'maplibre-gl.js')) && 'maplibre-gl absent' }, async () => {
   const app = await ouvrirApp(); await app.page.setViewportSize({ width: 1300, height: 800 });
@@ -49,5 +50,5 @@ test('carte réelle : contour d\'origine en pointillé, pièces en ambre, masqua
     o.ambre = JSON.stringify(m.getPaintProperty('parc-line', 'line-color')).indexOf('#fbbf24') > 0;
     return o;
   });
-  assert.equal(r.src, 1); assert.ok(r.couches && r.panneau && r.ambre); assert.equal(r.dash, '[4,3]'); assert.notEqual(r.vis, 'none'); assert.equal(r.masque, 'none'); assert.equal(r.reaffiche, 'visible');
+  assert.equal(r.src, 2); assert.ok(r.couches && r.panneau && r.ambre); assert.equal(r.dash, '[4,3]'); assert.notEqual(r.vis, 'none'); assert.equal(r.masque, 'none'); assert.equal(r.reaffiche, 'visible');
 });

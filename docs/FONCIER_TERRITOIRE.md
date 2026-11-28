@@ -279,7 +279,7 @@ Une parcelle **découpée** par le SIG (ligne de coupe) n'est plus active : seul
 - **✂ Morcelées** (barre d'outils) : le **contour d'origine** de la parcelle découpée s'affiche en **pointillé ambre** ; ses **pièces** ont un contour **ambre**. Clic sur le contour d'origine : nombre de pièces, références, surfaces. Clic sur une pièce : « Issue du morcellement de … ».
 - Panneau **✂ Parcelles morcelées (n)** : parcelle d'origine, nombre de pièces, **écart de surface** entre la somme des pièces et l'origine, pièces introuvables signalées, bouton **Voir**.
 - Le contrôle territorial, le badge 🌍 et les alertes s'appliquent à chaque **pièce** (parcelle active), pas au parent.
-- Ne couvre pas les parcelles **fusionnées** (non affichées ici).
+- **Parcelles fusionnées** : leur contour d'origine s'affiche en **pointillé violet** (bouton ✂ Morcelées) ; clic = « fusionnée dans … » ; panneau **⛙ Parcelles fusionnées (n)** avec la parcelle résultante et **Voir**. Une parcelle sans contour n'est pas dessinée.
 
 ## 3 duodecies. Lots et îlots sur la carte
 
