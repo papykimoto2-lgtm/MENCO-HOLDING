@@ -272,3 +272,19 @@ Lignes **refusées** : nom vide, position illisible, hors Côte d'Ivoire (lat/ln
 **Rattachement et usage.** Le plan peut être lié à une parcelle et à un programme. Il s'affiche sous les zones (opacité réglable), se masque (bouton 🗂 Plans de la barre, ⏸ par plan), se cadre (Voir) et se supprime (administrateur, motif de 10 caractères). Journal : `FONCIER_PLAN_IMPORT`, `FONCIER_PLAN_SUPPRESSION`.
 
 **Limites.** Un plan est un **fond de lecture** : il n'entre dans aucun contrôle territorial et ne vaut pas plan approuvé. La **vectorisation d'un PDF** (lecture de ses tracés) n'est pas faite : le PDF sert de fond calé. Table cloud : `supabase/foncier_plans_fonciers.sql` (à exécuter pour partager les plans entre appareils).
+
+## 3 undecies. Parcelles morcelées sur la carte
+
+Une parcelle **découpée** par le SIG (ligne de coupe) n'est plus active : seules ses pièces le sont. La carte du Territoire les rend lisibles :
+- **✂ Morcelées** (barre d'outils) : le **contour d'origine** de la parcelle découpée s'affiche en **pointillé ambre** ; ses **pièces** ont un contour **ambre**. Clic sur le contour d'origine : nombre de pièces, références, surfaces. Clic sur une pièce : « Issue du morcellement de … ».
+- Panneau **✂ Parcelles morcelées (n)** : parcelle d'origine, nombre de pièces, **écart de surface** entre la somme des pièces et l'origine, pièces introuvables signalées, bouton **Voir**.
+- Le contrôle territorial, le badge 🌍 et les alertes s'appliquent à chaque **pièce** (parcelle active), pas au parent.
+- Ne couvre pas les parcelles **fusionnées** (non affichées ici).
+
+## 3 duodecies. Lots et îlots sur la carte
+
+Bouton **🏘 Lots** de la carte du Territoire : les **lots géoréférencés** des programmes (ceux qui ont un polygone, `geo_polygon`) s'affichent, colorés par **statut** : disponible (vert), réservé (ambre), vendu (rouge), autre (gris). Le numéro de lot apparaît dès le zoom 17.
+- **Îlots** : lots regroupés par **programme + numéro d'îlot**, tracés en pointillé blanc avec le nom de l'îlot (zoom 15). Le tracé est l'**enveloppe convexe** des lots : approximation, un îlot en L ou en U est englobé (le plan de lotissement fait foi).
+- Clic sur un lot : numéro, îlot, programme, statut. Panneau **🏘 Lots et îlots** : nombre de lots par statut, nombre d'îlots, **filtre par programme** et bouton **Voir**.
+- Lots sans polygone ou sans îlot : les premiers ne sont pas affichés, les seconds le sont mais n'entrent dans aucun îlot.
+- Lecture seule ; les polygones de lots viennent du SIG (plan de masse, simulateur d'aménagement, import).
