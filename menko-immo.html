@@ -118591,12 +118591,41 @@ function fonTerritoireSignatureZones() {
   var zs = DATA.zones_territoriales || [], n = 0; zs.forEach(function (z) { n += (z.anneaux || []).length; });
   return zs.length + '|' + n + '|' + (zs.length ? zs[0].id + zs[zs.length - 1].id : '') + '|' + (DATA.couches_territoriales || []).map(function (c) { return c.id + (act[c.id] ? 1 : 0); }).join(',');
 }
+/* Parcelles morcelées (découpées par le SIG) : le parent garde son contour, ses enfants sont des parcelles actives. */
+function fonParcellesMorcelees() {
+  var par = {}; (DATA.parcelles || []).forEach(function (p) { par[p.id] = p; });
+  return (DATA.parcelles || []).filter(function (p) { return p && Array.isArray(p.decoupee_dans) && p.decoupee_dans.length; }).map(function (p) {
+    var path = _sigParcellePath(p), enf = p.decoupee_dans.map(function (id) { return par[id]; }).filter(Boolean), aireP = path && path.length >= 3 ? fonGeoAire(fonGeoMetres(path, latLngToUtm(path[0][0], path[0][1]).zone)) : 0;
+    var aireE = 0; enf.forEach(function (e) { aireE += parseFloat(e.superficie) || 0; });
+    return { parent: p, path: path && path.length >= 3 ? path : null, enfants: enf, manquants: p.decoupee_dans.length - enf.length, aire_parent_m2: Math.round(aireP), aire_enfants_m2: Math.round(aireE) };
+  });
+}
+function fonMorcelesGeo() {
+  return { type: 'FeatureCollection', features: fonParcellesMorcelees().filter(function (m) { return m.path; }).map(function (m) {
+    return { type: 'Feature', properties: { id: m.parent.id, ref: m.parent.ref || m.parent.id, nb: m.enfants.length }, geometry: { type: 'Polygon', coordinates: [_fonTerFerme(m.path)] } }; }) };
+}
+function fonMorcelesPopupHtml(id) {
+  var E = escHtml, m = fonParcellesMorcelees().filter(function (x) { return x.parent.id === id; })[0]; if (!m) return '';
+  return '<b>✂ ' + E(m.parent.ref || id) + '</b> morcelée en ' + m.enfants.length + ' parcelle(s)' + (m.manquants ? ' <small>(' + m.manquants + ' introuvable(s))</small>' : '') + '<br>' + m.enfants.map(function (e) { return '<small>' + E(e.ref || e.id) + (e.superficie ? ' · ' + E(String(e.superficie)) + ' m²' : '') + '</small>'; }).join('<br>')
+    + '<br><small style="color:#8aa0c8;">Parcelle d\'origine : ' + (m.aire_parent_m2 ? E(String(m.aire_parent_m2)) + ' m²' : '—') + '. Le parent n\'est plus actif : seuls ses enfants le sont.</small>';
+}
+function fonMorcelesPanneauHtml() {
+  var E = escHtml, L = fonParcellesMorcelees(); if (!L.length) return '';
+  return '<div style="margin-top:10px;"><b>✂ Parcelles morcelées (' + L.length + ')</b><br><small style="color:#8aa0c8;">Contour d\'origine en pointillé ambre ; les pièces ont leur contour ambre.</small><table style="width:100%;font-size:11px;margin-top:4px;"><tbody>'
+    + L.slice(0, 40).map(function (m) { var ecart = m.aire_parent_m2 ? Math.round((m.aire_enfants_m2 - m.aire_parent_m2) / m.aire_parent_m2 * 1000) / 10 : null;
+      return '<tr><td>' + E(m.parent.ref || m.parent.id) + '<br><small style="color:#8aa0c8;">' + m.enfants.length + ' pièce(s)' + (ecart !== null ? ' · écart de surface ' + (ecart > 0 ? '+' : '') + ecart + ' %' : '') + (m.manquants ? ' · ' + m.manquants + ' introuvable(s)' : '') + '</small></td><td align="right"><button type="button" style="font-size:11px;" onclick="fonMorcelesVoir(\'' + E(m.parent.id) + '\')">Voir</button></td></tr>'; }).join('') + '</tbody></table></div>';
+}
+function fonMorcelesVoir(id) {
+  var m = fonParcellesMorcelees().filter(function (x) { return x.parent.id === id; })[0]; if (!m || !m.path || !FON_TER.map) return;
+  var b = [Infinity, Infinity, -Infinity, -Infinity]; m.path.forEach(function (q) { b = [Math.min(b[0], q[1]), Math.min(b[1], q[0]), Math.max(b[2], q[1]), Math.max(b[3], q[0])]; });
+  FON_TER.map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 100, maxZoom: 19, duration: 700 });
+}
 function fonTerritoireGeoParcelles() {
-  var feats = [];
+  var feats = [], morcele = {}; fonParcellesMorcelees().forEach(function (m) { m.enfants.forEach(function (e) { morcele[e.id] = m.parent.ref || m.parent.id; }); });
   _sigParcellesActives().forEach(function (p) {
     var path = _sigParcellePath(p); if (!path || path.length < 3) return;
     var niv = FON_TER.alertes[p.id] ? FON_TER.alertes[p.id].niveau : '';
-    feats.push({ type: 'Feature', properties: { id: p.id, ref: p.ref || p.id, niveau: niv || 'inconnu', couleur: FON_TER_NIVEAU_COUL[niv] || '#64748b', hauteur: niv ? FON_TER_HAUTEUR_PARC[niv] : 12, focus: FON_TER.focus === p.id ? 1 : 0, analysee: niv ? 1 : 0 },
+    feats.push({ type: 'Feature', properties: { id: p.id, ref: p.ref || p.id, morcele: morcele[p.id] ? 1 : 0, origine: morcele[p.id] || '', niveau: niv || 'inconnu', couleur: FON_TER_NIVEAU_COUL[niv] || '#64748b', hauteur: niv ? FON_TER_HAUTEUR_PARC[niv] : 12, focus: FON_TER.focus === p.id ? 1 : 0, analysee: niv ? 1 : 0 },
       geometry: { type: 'Polygon', coordinates: [_fonTerFerme(path)] } });
   });
   return { type: 'FeatureCollection', features: feats };
@@ -118645,6 +118674,7 @@ function fonTerritoireBarreHtml() {
     + b('〰 Courbes', 'fonTerritoireOption(\'courbes\')', FON_TER.courbes, 'Courbes de niveau (calculées à partir du relief AWS, équidistance selon le zoom)')
     + b('🔭 Secteurs', 'fonTerritoireOption(\'secteurs\')', FON_TER.secteurs, 'Afficher les secteurs surveillés')
     + b('🪨 Sols', 'fonTerritoireOption(\'sondages\')', FON_TER.sondages, 'Afficher les sondages géotechniques (indicatif)')
+    + b('✂ Morcelées', 'fonTerritoireOption(\'morceles\')', FON_TER.morceles, 'Afficher le contour d\'origine des parcelles morcelées')
     + b('🗂 Plans', 'fonTerritoireOption(\'plans\')', FON_TER.plans, 'Afficher les plans importés (DXF, PDF, images)')
     + b('▦ Parcelles', 'fonTerritoireOption(\'parcelles\')', FON_TER.parcelles, 'Afficher les parcelles')
     + '<select style="' + B + '" onchange="fonTerritoireFond(this.value)" title="Fond de carte">' + Object.keys(FON_TER_FONDS).map(function (k) { return '<option value="' + k + '"' + (FON_TER.fond === k ? ' selected' : '') + '>' + FON_TER_FONDS[k].l + '</option>'; }).join('') + '</select>' + (fcEstAdmin() ? '<button style="' + B + '" onclick="fonTerritoireFondHeberge()" title="Fond de carte hébergé par l\'entreprise">⚙</button>' : '')
@@ -118683,7 +118713,7 @@ function fonTerritoirePanneauHtml() {
   h += '<div style="margin-top:8px;color:#8aa0c8;font-size:11px;">' + Object.keys(FON_TER_CATEGORIES).map(function (k) { return '<span style="color:' + FON_TER_COULEURS[k] + ';">■</span> ' + E(FON_TER_CATEGORIES[k]); }).join('<br>') + '</div>';
   h += '<div style="margin-top:8px;color:#8aa0c8;font-size:11px;">Parcelles après analyse : <span style="color:#ef4444;">■</span> critique <span style="color:#f59e0b;">■</span> majeur <span style="color:#3b82f6;">■</span> information <span style="color:#22c55e;">■</span> aucun croisement (≠ conforme) <span style="color:#64748b;">■</span> non analysée</div>';
   if (FON_TER.resultat) h += '<div style="margin-top:10px;border:1px solid #2a3b5e;border-radius:8px;padding:8px;"><b>🌍 Contrôle de la parcelle</b><br><small style="color:#8aa0c8;">Indicatif : il alerte, il n\'autorise rien</small><br>' + fonTerritoireResumeHtml(FON_TER.resultat) + (FON_TER.resultat.contour ? '<div style="margin-top:6px;"><button type="button" style="background:#16233b;color:#dbe7ff;border:1px solid #2a3b5e;border-radius:6px;padding:3px 8px;cursor:pointer;" onclick="fonTerritoireControleExact(\'' + escHtml(FON_TER.resultat.parcelle_id) + '\')">🎯 Calcul exact (serveur)</button></div>' : '') + (FON_TER.resultat.exact ? fonTerritoireExactHtml(FON_TER.resultat, FON_TER.resultat.exact) : '') + '</div>';
-  return h + fonTerritoireAlertesHtml() + fonSondagesPanneauHtml() + fonPlansPanneauHtml();
+  return h + fonTerritoireAlertesHtml() + fonMorcelesPanneauHtml() + fonSondagesPanneauHtml() + fonPlansPanneauHtml();
 }
 function fonTerritoireCarteMaj() {
   var zone = document.getElementById('fon-ter-carte-zone'); if (!zone) return;
@@ -118834,7 +118864,7 @@ function fonSondageVoir(id) {
    Un plan est un fond de lecture : il n'est jamais contrôlé et n'autorise rien. Un PDF ou une image est calé sur la carte par au moins
    2 points connus (rotation, échelle et translation ; pas de déformation) ; l'écart résiduel est affiché. */
 var FON_PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/', FON_PLAN = null, FON_PLAN_IMG_MAX = 2400, FON_PLAN_OCTETS = 25 * 1048576;
-FON_TER.plans = true; FON_TER.plansRaster = {};
+FON_TER.plans = true; FON_TER.plansRaster = {}; FON_TER.morceles = true;
 Object.assign(FON_RURAL_TYPES, { plans: { store: 'plans_fonciers', pre: 'PLN', lib: 'Plan', champs: [{ k: 'nom', l: 'Nom du plan', t: 'text', req: 1 }] } });
 /* Coordonnée saisie : « lat ; lng » (degrés) ou « E ; N » (UTM, mètres). Renvoie { lat, lng } ou null. */
 function fonPlanParseCoord(txt, zone) {
@@ -119010,19 +119040,22 @@ function fonTerritoireCarteBuild() {
     map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': ['get', 'couleur'], 'fill-opacity': ['case', ['==', ['get', 'active'], 1], 0.34, 0.16] } });
     map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': ['get', 'couleur'], 'line-width': 1.6 } });
     map.addLayer({ id: 'zones-3d', type: 'fill-extrusion', source: 'zones', layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': ['get', 'couleur'], 'fill-extrusion-height': ['get', 'hauteur'], 'fill-extrusion-opacity': 0.45 } });
-    map.addSource('secteurs', { type: 'geojson', data: vide }); map.addSource('dessin', { type: 'geojson', data: vide }); map.addSource('sondages', { type: 'geojson', data: vide }); map.addSource('plans-vec', { type: 'geojson', data: vide });
+    map.addSource('secteurs', { type: 'geojson', data: vide }); map.addSource('dessin', { type: 'geojson', data: vide }); map.addSource('sondages', { type: 'geojson', data: vide }); map.addSource('plans-vec', { type: 'geojson', data: vide }); map.addSource('morcel', { type: 'geojson', data: vide });
     map.addLayer({ id: 'plans-vec-fill', type: 'fill', source: 'plans-vec', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.08 } });
     map.addLayer({ id: 'plans-vec-line', type: 'line', source: 'plans-vec', paint: { 'line-color': '#38bdf8', 'line-width': 1.4 } });
     map.addLayer({ id: 'sect-fill', type: 'fill', source: 'secteurs', paint: { 'fill-color': '#a855f7', 'fill-opacity': 0.1 } });
     map.addLayer({ id: 'sect-line', type: 'line', source: 'secteurs', paint: { 'line-color': ['case', ['==', ['get', 'non_lu'], 1], '#f43f5e', '#a855f7'], 'line-width': 2.5, 'line-dasharray': [3, 2] } });
+    map.addLayer({ id: 'morcel-fill', type: 'fill', source: 'morcel', paint: { 'fill-color': '#fbbf24', 'fill-opacity': 0.06 } });
+    map.addLayer({ id: 'morcel-line', type: 'line', source: 'morcel', paint: { 'line-color': '#fbbf24', 'line-width': 2.5, 'line-dasharray': [4, 3] } });
     map.addLayer({ id: 'parc-fill', type: 'fill', source: 'parcelles', paint: { 'fill-color': ['get', 'couleur'], 'fill-opacity': ['case', ['==', ['get', 'analysee'], 1], 0.45, 0.2] } });
     map.addLayer({ id: 'parc-3d', type: 'fill-extrusion', source: 'parcelles', layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': ['get', 'couleur'], 'fill-extrusion-height': ['get', 'hauteur'], 'fill-extrusion-opacity': 0.8 } });
-    map.addLayer({ id: 'parc-line', type: 'line', source: 'parcelles', paint: { 'line-color': ['case', ['==', ['get', 'focus'], 1], '#ffffff', ['get', 'couleur']], 'line-width': ['case', ['==', ['get', 'focus'], 1], 4, 2] } });
+    map.addLayer({ id: 'parc-line', type: 'line', source: 'parcelles', paint: { 'line-color': ['case', ['==', ['get', 'focus'], 1], '#ffffff', ['==', ['get', 'morcele'], 1], '#fbbf24', ['get', 'couleur']], 'line-width': ['case', ['==', ['get', 'focus'], 1], 4, 2] } });
     var popup = function (e, html) { new maplibregl.Popup({ maxWidth: '320px' }).setLngLat(e.lngLat).setHTML(html).addTo(map); };
     map.on('click', 'zones-fill', function (e) { if (fonTerCliqueLibre()) return; var f = e.features && e.features[0]; if (!f) return; if (map.queryRenderedFeatures(e.point, { layers: ['parc-fill'] }).length) return; popup(e, fonTerPopupZone(f.properties, (DATA.couches_territoriales || []).find(function (c) { return c.id === f.properties.couche_id; }))); });
-    map.on('click', 'parc-fill', function (e) { if (fonTerCliqueLibre()) return; var f = e.features && e.features[0]; if (!f) return; popup(e, '<b>' + escHtml(f.properties.ref) + '</b><br><button type="button" style="margin-top:4px;" onclick="fonTerritoireControlerParcelle(\'' + escHtml(f.properties.id) + '\')">🌍 Contrôler cette parcelle</button>'); });
+    map.on('click', 'parc-fill', function (e) { if (fonTerCliqueLibre()) return; var f = e.features && e.features[0]; if (!f) return; popup(e, '<b>' + escHtml(f.properties.ref) + '</b>' + (f.properties.morcele ? '<br><small>✂ Issue du morcellement de ' + escHtml(f.properties.origine) + '</small>' : '') + '<br><button type="button" style="margin-top:4px;" onclick="fonTerritoireControlerParcelle(\'' + escHtml(f.properties.id) + '\')">🌍 Contrôler cette parcelle</button>'); });
     ['zones-fill', 'parc-fill'].forEach(function (l) { map.on('mouseenter', l, function () { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, function () { map.getCanvas().style.cursor = ''; }); });
     map.addLayer({ id: 'sond-pts', type: 'circle', source: 'sondages', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 17, 8], 'circle-color': ['get', 'couleur'], 'circle-stroke-color': ['case', ['==', ['get', 'portant'], 0], '#ef4444', '#0b1220'], 'circle-stroke-width': 2 } });
+    map.on('click', 'morcel-fill', function (e) { if (fonTerCliqueLibre()) return; if (map.queryRenderedFeatures(e.point, { layers: ['parc-fill'] }).length) return; var f = e.features && e.features[0]; if (f) popup(e, fonMorcelesPopupHtml(f.properties.id)); });
     map.on('click', 'sond-pts', function (e) { if (fonTerCliqueLibre()) return; var f = e.features && e.features[0]; if (!f) return; var x = fonSondagesActifs().find(function (y) { return y.id === f.properties.id; }); if (x) popup(e, fonSondageHtml(x)); });
     map.on('mouseenter', 'sond-pts', function () { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', 'sond-pts', function () { map.getCanvas().style.cursor = ''; });
     map.addLayer({ id: 'dessin-line', type: 'line', source: 'dessin', filter: ['==', '$type', 'LineString'], paint: { 'line-color': '#facc15', 'line-width': 3 } });
@@ -119049,6 +119082,7 @@ function fonTerritoireDonnees(cadrer) {
   ['zones-fill', 'zones-line', 'zones-3d'].forEach(function (l) { if (map.getLayer(l)) map.setFilter(l, filtre); });
   try { map.getSource('secteurs').setData(fonSecteursGeoJSON()); } catch (e) {}
   try { map.getSource('sondages').setData(fonSondagesGeo()); } catch (e) {}
+  try { map.getSource('morcel').setData(fonMorcelesGeo()); } catch (e) {}
   fonTerritoirePlansMaj();
   fonTerritoireAppliquerOptions();
   var foc = FON_TER.focus && FON_TER.geoParc.features.filter(function (f) { return f.properties.id === FON_TER.focus; })[0];
@@ -119058,7 +119092,7 @@ function fonTerritoireDonnees(cadrer) {
 function fonTerritoireAppliquerOptions() {
   var map = FON_TER.map; if (!map || !FON_TER.pret) return;
   var vis = function (l, oui) { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', oui ? 'visible' : 'none'); };
-  vis('sect-fill', FON_TER.secteurs); vis('sect-line', FON_TER.secteurs); vis('sond-pts', FON_TER.sondages); vis('plans-vec-fill', FON_TER.plans); vis('plans-vec-line', FON_TER.plans); fonTerritoirePlansMaj(); vis('bati3d', FON_TER.batiments); vis('relief', FON_TER.relief); vis('zones-3d', FON_TER.volumes); vis('parc-3d', FON_TER.volumes && FON_TER.parcelles); vis('parc-fill', FON_TER.parcelles); vis('parc-line', FON_TER.parcelles);
+  vis('sect-fill', FON_TER.secteurs); vis('sect-line', FON_TER.secteurs); vis('sond-pts', FON_TER.sondages); vis('morcel-fill', FON_TER.morceles); vis('morcel-line', FON_TER.morceles); vis('plans-vec-fill', FON_TER.plans); vis('plans-vec-line', FON_TER.plans); fonTerritoirePlansMaj(); vis('bati3d', FON_TER.batiments); vis('relief', FON_TER.relief); vis('zones-3d', FON_TER.volumes); vis('parc-3d', FON_TER.volumes && FON_TER.parcelles); vis('parc-fill', FON_TER.parcelles); vis('parc-line', FON_TER.parcelles);
   fonTerritoireCourbes();
   var pn = document.getElementById('fon-ter-panneau'); if (pn) pn.style.display = FON_TER.panneau ? '' : 'none';
   try { if (map.getSource('dem')) map.setTerrain(FON_TER.relief ? { source: 'dem', exaggeration: 1.3 } : null); } catch (e) { /* relief indisponible */ }

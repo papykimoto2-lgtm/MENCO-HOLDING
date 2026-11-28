@@ -272,3 +272,11 @@ Lignes **refusées** : nom vide, position illisible, hors Côte d'Ivoire (lat/ln
 **Rattachement et usage.** Le plan peut être lié à une parcelle et à un programme. Il s'affiche sous les zones (opacité réglable), se masque (bouton 🗂 Plans de la barre, ⏸ par plan), se cadre (Voir) et se supprime (administrateur, motif de 10 caractères). Journal : `FONCIER_PLAN_IMPORT`, `FONCIER_PLAN_SUPPRESSION`.
 
 **Limites.** Un plan est un **fond de lecture** : il n'entre dans aucun contrôle territorial et ne vaut pas plan approuvé. La **vectorisation d'un PDF** (lecture de ses tracés) n'est pas faite : le PDF sert de fond calé. Table cloud : `supabase/foncier_plans_fonciers.sql` (à exécuter pour partager les plans entre appareils).
+
+## 3 undecies. Parcelles morcelées sur la carte
+
+Une parcelle **découpée** par le SIG (ligne de coupe) n'est plus active : seules ses pièces le sont. La carte du Territoire les rend lisibles :
+- **✂ Morcelées** (barre d'outils) : le **contour d'origine** de la parcelle découpée s'affiche en **pointillé ambre** ; ses **pièces** ont un contour **ambre**. Clic sur le contour d'origine : nombre de pièces, références, surfaces. Clic sur une pièce : « Issue du morcellement de … ».
+- Panneau **✂ Parcelles morcelées (n)** : parcelle d'origine, nombre de pièces, **écart de surface** entre la somme des pièces et l'origine, pièces introuvables signalées, bouton **Voir**.
+- Le contrôle territorial, le badge 🌍 et les alertes s'appliquent à chaque **pièce** (parcelle active), pas au parent.
+- Ne couvre pas les parcelles **fusionnées** (non affichées ici).
