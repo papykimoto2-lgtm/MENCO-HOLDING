@@ -280,3 +280,11 @@ Une parcelle **découpée** par le SIG (ligne de coupe) n'est plus active : seul
 - Panneau **✂ Parcelles morcelées (n)** : parcelle d'origine, nombre de pièces, **écart de surface** entre la somme des pièces et l'origine, pièces introuvables signalées, bouton **Voir**.
 - Le contrôle territorial, le badge 🌍 et les alertes s'appliquent à chaque **pièce** (parcelle active), pas au parent.
 - Ne couvre pas les parcelles **fusionnées** (non affichées ici).
+
+## 3 duodecies. Lots et îlots sur la carte
+
+Bouton **🏘 Lots** de la carte du Territoire : les **lots géoréférencés** des programmes (ceux qui ont un polygone, `geo_polygon`) s'affichent, colorés par **statut** : disponible (vert), réservé (ambre), vendu (rouge), autre (gris). Le numéro de lot apparaît dès le zoom 17.
+- **Îlots** : lots regroupés par **programme + numéro d'îlot**, tracés en pointillé blanc avec le nom de l'îlot (zoom 15). Le tracé est l'**enveloppe convexe** des lots : approximation, un îlot en L ou en U est englobé (le plan de lotissement fait foi).
+- Clic sur un lot : numéro, îlot, programme, statut. Panneau **🏘 Lots et îlots** : nombre de lots par statut, nombre d'îlots, **filtre par programme** et bouton **Voir**.
+- Lots sans polygone ou sans îlot : les premiers ne sont pas affichés, les seconds le sont mais n'entrent dans aucun îlot.
+- Lecture seule ; les polygones de lots viennent du SIG (plan de masse, simulateur d'aménagement, import).

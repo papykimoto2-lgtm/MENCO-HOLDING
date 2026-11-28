@@ -118674,6 +118674,7 @@ function fonTerritoireBarreHtml() {
     + b('〰 Courbes', 'fonTerritoireOption(\'courbes\')', FON_TER.courbes, 'Courbes de niveau (calculées à partir du relief AWS, équidistance selon le zoom)')
     + b('🔭 Secteurs', 'fonTerritoireOption(\'secteurs\')', FON_TER.secteurs, 'Afficher les secteurs surveillés')
     + b('🪨 Sols', 'fonTerritoireOption(\'sondages\')', FON_TER.sondages, 'Afficher les sondages géotechniques (indicatif)')
+    + b('🏘 Lots', 'fonTerritoireOption(\'lots\')', FON_TER.lots, 'Afficher les lots et îlots du plan de masse')
     + b('✂ Morcelées', 'fonTerritoireOption(\'morceles\')', FON_TER.morceles, 'Afficher le contour d\'origine des parcelles morcelées')
     + b('🗂 Plans', 'fonTerritoireOption(\'plans\')', FON_TER.plans, 'Afficher les plans importés (DXF, PDF, images)')
     + b('▦ Parcelles', 'fonTerritoireOption(\'parcelles\')', FON_TER.parcelles, 'Afficher les parcelles')
@@ -118713,7 +118714,7 @@ function fonTerritoirePanneauHtml() {
   h += '<div style="margin-top:8px;color:#8aa0c8;font-size:11px;">' + Object.keys(FON_TER_CATEGORIES).map(function (k) { return '<span style="color:' + FON_TER_COULEURS[k] + ';">■</span> ' + E(FON_TER_CATEGORIES[k]); }).join('<br>') + '</div>';
   h += '<div style="margin-top:8px;color:#8aa0c8;font-size:11px;">Parcelles après analyse : <span style="color:#ef4444;">■</span> critique <span style="color:#f59e0b;">■</span> majeur <span style="color:#3b82f6;">■</span> information <span style="color:#22c55e;">■</span> aucun croisement (≠ conforme) <span style="color:#64748b;">■</span> non analysée</div>';
   if (FON_TER.resultat) h += '<div style="margin-top:10px;border:1px solid #2a3b5e;border-radius:8px;padding:8px;"><b>🌍 Contrôle de la parcelle</b><br><small style="color:#8aa0c8;">Indicatif : il alerte, il n\'autorise rien</small><br>' + fonTerritoireResumeHtml(FON_TER.resultat) + (FON_TER.resultat.contour ? '<div style="margin-top:6px;"><button type="button" style="background:#16233b;color:#dbe7ff;border:1px solid #2a3b5e;border-radius:6px;padding:3px 8px;cursor:pointer;" onclick="fonTerritoireControleExact(\'' + escHtml(FON_TER.resultat.parcelle_id) + '\')">🎯 Calcul exact (serveur)</button></div>' : '') + (FON_TER.resultat.exact ? fonTerritoireExactHtml(FON_TER.resultat, FON_TER.resultat.exact) : '') + '</div>';
-  return h + fonTerritoireAlertesHtml() + fonMorcelesPanneauHtml() + fonSondagesPanneauHtml() + fonPlansPanneauHtml();
+  return h + fonTerritoireAlertesHtml() + fonLotsPanneauHtml() + fonMorcelesPanneauHtml() + fonSondagesPanneauHtml() + fonPlansPanneauHtml();
 }
 function fonTerritoireCarteMaj() {
   var zone = document.getElementById('fon-ter-carte-zone'); if (!zone) return;
@@ -119030,6 +119031,47 @@ function fonPlansPanneauHtml() {
         + (p.image ? '<br><input type="range" min="10" max="100" value="' + Math.round((p.opacite || 0.7) * 100) + '" style="width:90px;" oninput="fonPlanOpacite(\'' + E(p.id) + '\', this.value)" onchange="fonPlanOpacite(\'' + E(p.id) + '\', this.value, true)" title="Opacité">' : '') + '</td>'
         + '<td align="right" style="white-space:nowrap;"><button type="button" style="font-size:11px;" onclick="fonPlanVoir(\'' + E(p.id) + '\')">Voir</button> <button type="button" style="font-size:11px;" onclick="fonPlanBasculer(\'' + E(p.id) + '\')">' + (p.actif === false ? '▶' : '⏸') + '</button>' + (fcEstAdmin() ? ' <button type="button" style="font-size:11px;" onclick="fonPlanSupprimer(\'' + E(p.id) + '\')">🗑</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '') + '</div>';
 }
+/* ═══ Lots et îlots du plan de masse sur la carte du Territoire ═══
+   Lots : polygones géoréférencés (geo_polygon) des programmes, colorés par statut commercial. Îlots : regroupement des lots par programme
+   et numéro d'îlot, tracés par leur ENVELOPPE CONVEXE (approximation : un îlot en L ou en U est englobé). Lecture seule. */
+FON_TER.lots = true; FON_TER.lotsProg = '';
+var FON_LOT_COUL = { disponible: '#22c55e', reserve: '#f59e0b', vendu: '#ef4444' };
+function fonHullConvexe(pts) {
+  var P = pts.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }), u = []; if (P.length < 3) return P;
+  var cr = function (o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }, bas = [], haut = [];
+  P.forEach(function (p) { while (bas.length >= 2 && cr(bas[bas.length - 2], bas[bas.length - 1], p) <= 0) bas.pop(); bas.push(p); });
+  for (var i = P.length - 1; i >= 0; i--) { var p = P[i]; while (haut.length >= 2 && cr(haut[haut.length - 2], haut[haut.length - 1], p) <= 0) haut.pop(); haut.push(p); }
+  haut.pop(); bas.pop(); return bas.concat(haut);
+}
+function fonLotsAvecGeo() { return (DATA.lots || []).filter(function (l) { return l && !l._deleted && Array.isArray(l.geo_polygon) && l.geo_polygon.length >= 3 && (!FON_TER.lotsProg || l.programme_id === FON_TER.lotsProg); }); }
+function fonLotsGeo() {
+  var prog = {}; (DATA.programmes || []).forEach(function (p) { prog[p.id] = p.nom || p.id; });
+  var lots = [], groupes = {}, stats = { total: 0, disponible: 0, reserve: 0, vendu: 0, autre: 0 };
+  fonLotsAvecGeo().forEach(function (l) {
+    var ring = l.geo_polygon.map(function (q) { return [q[1], q[0]]; }); if (ring.some(function (q) { return !isFinite(q[0]) || !isFinite(q[1]); })) return;
+    var st = l.statut || '', col = FON_LOT_COUL[st] || '#64748b'; stats.total++; if (FON_LOT_COUL[st]) stats[st]++; else stats.autre++;
+    var ilot = String(l.ilot || '').trim();
+    lots.push({ type: 'Feature', properties: { id: l.id, numero: String(l.numero || ''), ilot: ilot, statut: st || '—', couleur: col, programme: prog[l.programme_id] || '', nature: l.nature || '' }, geometry: { type: 'Polygon', coordinates: [ring.concat([ring[0]])] } });
+    if (ilot) { var k = (l.programme_id || '') + '|' + ilot, g = groupes[k] || (groupes[k] = { ilot: ilot, programme: prog[l.programme_id] || '', pts: [], nb: 0, surface: 0 }); ring.forEach(function (q) { g.pts.push(q); }); g.nb++; g.surface += parseFloat(l.surface) || 0; }
+  });
+  var ilots = Object.keys(groupes).map(function (k) { var g = groupes[k], h = fonHullConvexe(g.pts); if (h.length < 3) return null;
+    return { type: 'Feature', properties: { nom: 'Îlot ' + g.ilot, ilot: g.ilot, programme: g.programme, nb: g.nb, surface: Math.round(g.surface) }, geometry: { type: 'Polygon', coordinates: [h.concat([h[0]])] } }; }).filter(Boolean);
+  return { lots: { type: 'FeatureCollection', features: lots }, ilots: { type: 'FeatureCollection', features: ilots }, stats: stats };
+}
+function fonLotPopupHtml(p) {
+  var E = escHtml; return '<b>Lot ' + E(p.numero || '—') + '</b>' + (p.ilot ? ' · Îlot ' + E(p.ilot) : '') + (p.programme ? '<br>' + E(p.programme) : '') + '<br>Statut : <b style="color:' + (FON_LOT_COUL[p.statut] || '#64748b') + ';">' + E(p.statut) + '</b>' + (p.nature === 'terrain' ? '<br>Terrain nu' : '');
+}
+function fonLotsPanneauHtml() {
+  var E = escHtml, G = fonLotsGeo(), S = G.stats; if (!S.total && !(DATA.lots || []).some(function (l) { return Array.isArray(l.geo_polygon) && l.geo_polygon.length >= 3; })) return '';
+  var progs = (DATA.programmes || []).filter(function (p) { return (DATA.lots || []).some(function (l) { return l.programme_id === p.id && Array.isArray(l.geo_polygon) && l.geo_polygon.length >= 3; }); });
+  return '<div style="margin-top:10px;"><b>🏘 Lots et îlots</b><br><small style="color:#8aa0c8;">' + S.total + ' lot(s) géoréférencé(s), ' + G.ilots.features.length + ' îlot(s) (enveloppe convexe : approximation).</small>'
+    + '<div style="font-size:11px;margin:4px 0;"><span style="color:' + FON_LOT_COUL.disponible + ';">●</span> disponible ' + S.disponible + ' · <span style="color:' + FON_LOT_COUL.reserve + ';">●</span> réservé ' + S.reserve + ' · <span style="color:' + FON_LOT_COUL.vendu + ';">●</span> vendu ' + S.vendu + (S.autre ? ' · <span style="color:#64748b;">●</span> autre ' + S.autre : '') + '</div>'
+    + (progs.length ? '<select style="font-size:11px;max-width:100%;" onchange="fonLotsProgramme(this.value)"><option value="">Tous les programmes</option>' + progs.map(function (p) { return '<option value="' + E(p.id) + '"' + (FON_TER.lotsProg === p.id ? ' selected' : '') + '>' + E(p.nom || p.id) + '</option>'; }).join('') + '</select> <button type="button" style="font-size:11px;" onclick="fonLotsVoir()">Voir</button>' : '') + '</div>';
+}
+function fonLotsProgramme(id) { FON_TER.lotsProg = id || ''; fonTerritoireDonnees(false); var pn = document.getElementById('fon-ter-panneau'); if (pn) pn.innerHTML = fonTerritoirePanneauHtml(); fonLotsVoir(); }
+function fonLotsVoir() {
+  var g = fonLotsGeo().lots; if (!g.features.length || !FON_TER.map) return; var b = fonTerBbox(g); if (b) FON_TER.map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 80, maxZoom: 19, duration: 700 });
+}
 function fonTerritoireCarteBuild() {
   var el = document.getElementById('fon-ter-map'); if (!el) return;
   var map = new maplibregl.Map({ container: el, style: fonTerStyle(), center: FON_TER.vue ? FON_TER.vue.c : [-4.02, 5.35], zoom: FON_TER.vue ? FON_TER.vue.z : 10, pitch: FON_TER.pitch ? 55 : 0, bearing: FON_TER.vue ? FON_TER.vue.b : -15, maxPitch: 80, attributionControl: { compact: true }, antialias: !FON_TER_BAS, fadeDuration: FON_TER_BAS ? 0 : 150, renderWorldCopies: false, pixelRatio: Math.min(window.devicePixelRatio || 1, FON_TER.leger ? 1 : 2) });
@@ -119040,11 +119082,18 @@ function fonTerritoireCarteBuild() {
     map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': ['get', 'couleur'], 'fill-opacity': ['case', ['==', ['get', 'active'], 1], 0.34, 0.16] } });
     map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': ['get', 'couleur'], 'line-width': 1.6 } });
     map.addLayer({ id: 'zones-3d', type: 'fill-extrusion', source: 'zones', layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': ['get', 'couleur'], 'fill-extrusion-height': ['get', 'hauteur'], 'fill-extrusion-opacity': 0.45 } });
-    map.addSource('secteurs', { type: 'geojson', data: vide }); map.addSource('dessin', { type: 'geojson', data: vide }); map.addSource('sondages', { type: 'geojson', data: vide }); map.addSource('plans-vec', { type: 'geojson', data: vide }); map.addSource('morcel', { type: 'geojson', data: vide });
+    map.addSource('secteurs', { type: 'geojson', data: vide }); map.addSource('dessin', { type: 'geojson', data: vide }); map.addSource('sondages', { type: 'geojson', data: vide }); map.addSource('plans-vec', { type: 'geojson', data: vide }); map.addSource('morcel', { type: 'geojson', data: vide }); map.addSource('lots', { type: 'geojson', data: vide }); map.addSource('ilots', { type: 'geojson', data: vide });
     map.addLayer({ id: 'plans-vec-fill', type: 'fill', source: 'plans-vec', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.08 } });
     map.addLayer({ id: 'plans-vec-line', type: 'line', source: 'plans-vec', paint: { 'line-color': '#38bdf8', 'line-width': 1.4 } });
     map.addLayer({ id: 'sect-fill', type: 'fill', source: 'secteurs', paint: { 'fill-color': '#a855f7', 'fill-opacity': 0.1 } });
     map.addLayer({ id: 'sect-line', type: 'line', source: 'secteurs', paint: { 'line-color': ['case', ['==', ['get', 'non_lu'], 1], '#f43f5e', '#a855f7'], 'line-width': 2.5, 'line-dasharray': [3, 2] } });
+    map.addLayer({ id: 'lots-fill', type: 'fill', source: 'lots', paint: { 'fill-color': ['get', 'couleur'], 'fill-opacity': 0.42 } });
+    map.addLayer({ id: 'lots-line', type: 'line', source: 'lots', paint: { 'line-color': '#0b1220', 'line-width': 0.8 } });
+    map.addLayer({ id: 'ilots-line', type: 'line', source: 'ilots', paint: { 'line-color': '#e2e8f0', 'line-width': 2, 'line-dasharray': [2, 2] } });
+    if (map.getStyle().glyphs) {
+      map.addLayer({ id: 'lots-lbl', type: 'symbol', source: 'lots', minzoom: 17, layout: { 'text-field': ['get', 'numero'], 'text-size': 11, 'text-font': ['Noto Sans Regular'], 'text-allow-overlap': false }, paint: { 'text-color': '#ffffff', 'text-halo-color': '#0b1220', 'text-halo-width': 1.4 } });
+      map.addLayer({ id: 'ilots-lbl', type: 'symbol', source: 'ilots', minzoom: 15, layout: { 'text-field': ['get', 'nom'], 'text-size': 13, 'text-font': ['Noto Sans Regular'], 'symbol-placement': 'point' }, paint: { 'text-color': '#f8fafc', 'text-halo-color': '#0b1220', 'text-halo-width': 1.8 } });
+    }
     map.addLayer({ id: 'morcel-fill', type: 'fill', source: 'morcel', paint: { 'fill-color': '#fbbf24', 'fill-opacity': 0.06 } });
     map.addLayer({ id: 'morcel-line', type: 'line', source: 'morcel', paint: { 'line-color': '#fbbf24', 'line-width': 2.5, 'line-dasharray': [4, 3] } });
     map.addLayer({ id: 'parc-fill', type: 'fill', source: 'parcelles', paint: { 'fill-color': ['get', 'couleur'], 'fill-opacity': ['case', ['==', ['get', 'analysee'], 1], 0.45, 0.2] } });
@@ -119056,6 +119105,7 @@ function fonTerritoireCarteBuild() {
     ['zones-fill', 'parc-fill'].forEach(function (l) { map.on('mouseenter', l, function () { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, function () { map.getCanvas().style.cursor = ''; }); });
     map.addLayer({ id: 'sond-pts', type: 'circle', source: 'sondages', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 17, 8], 'circle-color': ['get', 'couleur'], 'circle-stroke-color': ['case', ['==', ['get', 'portant'], 0], '#ef4444', '#0b1220'], 'circle-stroke-width': 2 } });
     map.on('click', 'morcel-fill', function (e) { if (fonTerCliqueLibre()) return; if (map.queryRenderedFeatures(e.point, { layers: ['parc-fill'] }).length) return; var f = e.features && e.features[0]; if (f) popup(e, fonMorcelesPopupHtml(f.properties.id)); });
+    map.on('click', 'lots-fill', function (e) { if (fonTerCliqueLibre()) return; if (map.queryRenderedFeatures(e.point, { layers: ['parc-fill'] }).length) return; var f = e.features && e.features[0]; if (f) popup(e, fonLotPopupHtml(f.properties)); });
     map.on('click', 'sond-pts', function (e) { if (fonTerCliqueLibre()) return; var f = e.features && e.features[0]; if (!f) return; var x = fonSondagesActifs().find(function (y) { return y.id === f.properties.id; }); if (x) popup(e, fonSondageHtml(x)); });
     map.on('mouseenter', 'sond-pts', function () { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', 'sond-pts', function () { map.getCanvas().style.cursor = ''; });
     map.addLayer({ id: 'dessin-line', type: 'line', source: 'dessin', filter: ['==', '$type', 'LineString'], paint: { 'line-color': '#facc15', 'line-width': 3 } });
@@ -119083,6 +119133,7 @@ function fonTerritoireDonnees(cadrer) {
   try { map.getSource('secteurs').setData(fonSecteursGeoJSON()); } catch (e) {}
   try { map.getSource('sondages').setData(fonSondagesGeo()); } catch (e) {}
   try { map.getSource('morcel').setData(fonMorcelesGeo()); } catch (e) {}
+  try { var gl = fonLotsGeo(); map.getSource('lots').setData(gl.lots); map.getSource('ilots').setData(gl.ilots); } catch (e) {}
   fonTerritoirePlansMaj();
   fonTerritoireAppliquerOptions();
   var foc = FON_TER.focus && FON_TER.geoParc.features.filter(function (f) { return f.properties.id === FON_TER.focus; })[0];
@@ -119092,7 +119143,7 @@ function fonTerritoireDonnees(cadrer) {
 function fonTerritoireAppliquerOptions() {
   var map = FON_TER.map; if (!map || !FON_TER.pret) return;
   var vis = function (l, oui) { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', oui ? 'visible' : 'none'); };
-  vis('sect-fill', FON_TER.secteurs); vis('sect-line', FON_TER.secteurs); vis('sond-pts', FON_TER.sondages); vis('morcel-fill', FON_TER.morceles); vis('morcel-line', FON_TER.morceles); vis('plans-vec-fill', FON_TER.plans); vis('plans-vec-line', FON_TER.plans); fonTerritoirePlansMaj(); vis('bati3d', FON_TER.batiments); vis('relief', FON_TER.relief); vis('zones-3d', FON_TER.volumes); vis('parc-3d', FON_TER.volumes && FON_TER.parcelles); vis('parc-fill', FON_TER.parcelles); vis('parc-line', FON_TER.parcelles);
+  vis('sect-fill', FON_TER.secteurs); vis('sect-line', FON_TER.secteurs); vis('sond-pts', FON_TER.sondages); vis('lots-fill', FON_TER.lots); vis('lots-line', FON_TER.lots); vis('lots-lbl', FON_TER.lots); vis('ilots-line', FON_TER.lots); vis('ilots-lbl', FON_TER.lots); vis('morcel-fill', FON_TER.morceles); vis('morcel-line', FON_TER.morceles); vis('plans-vec-fill', FON_TER.plans); vis('plans-vec-line', FON_TER.plans); fonTerritoirePlansMaj(); vis('bati3d', FON_TER.batiments); vis('relief', FON_TER.relief); vis('zones-3d', FON_TER.volumes); vis('parc-3d', FON_TER.volumes && FON_TER.parcelles); vis('parc-fill', FON_TER.parcelles); vis('parc-line', FON_TER.parcelles);
   fonTerritoireCourbes();
   var pn = document.getElementById('fon-ter-panneau'); if (pn) pn.style.display = FON_TER.panneau ? '' : 'none';
   try { if (map.getSource('dem')) map.setTerrain(FON_TER.relief ? { source: 'dem', exaggeration: 1.3 } : null); } catch (e) { /* relief indisponible */ }
