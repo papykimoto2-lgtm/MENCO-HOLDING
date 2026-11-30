@@ -460,3 +460,21 @@ Limites : la toute première évaluation est l'état de départ (aucune alerte) 
 **Où la voir** : badge de la parcelle (info-bulle), panneau de contrôle, rapport imprimé (colonne « Certitude »), alerte à l'enregistrement, tableau de bord (parcelles exposées ventilées confirmées / probables / signaux), journal de veille. La synthèse d'une parcelle prend la meilleure certitude parmi ses alertes de gravité maximale : un seul critique confirmé suffit à agir ; un critique issu d'un simple projet reste « à vérifier ».
 
 Tests : `tests-caisse/foncier-territoire-certitude.test.js`.
+
+## 3 quatervicies. Moteur de recommandations
+
+Sous le tableau de bord, le module liste des **recommandations issues de règles explicites et versionnées** (jamais une boîte noire). Chacune indique la règle et sa version, l'objet, la **justification** (faits relevés), la **source**, les **hypothèses**, la **certitude** (voir §3 tervicies) et l'**action suggérée**. Le moteur ne décide rien.
+
+| Règle | Déclencheur | Certitude |
+|---|---|---|
+| Projet à réévaluer | parcelle critique/majeure avec dossier foncier ouvert | celle de la couche (un « signal » appelle une vérification, pas un blocage) |
+| Parcelle à régulariser | contour, superficie ou système géodésique manquant | confirmé (fait de nos données) |
+| Terrain à expertiser | rural sans audit pré-acquisition | confirmé |
+| Secteur à surveiller | recherche enregistrée dont le résultat a évolué (non lu) | probable |
+| Opportunité à étudier | secteur à potentiel élevé d'une recherche enregistrée | **signal** (pondérations de l'indice non calibrées ; aucun avis de valeur) |
+
+**Garde-fous** : aucune recommandation sans couche territoriale active ; les plus graves d'abord.
+
+**Décision de la direction** : *Retenir*, *Écarter* ou *Reporter*, **motif obligatoire**, conservé (qui, quand, version de règle), journalisé (`FONCIER_RECOMMANDATION`) et partagé entre postes (`params.territoire_reco_decisions`). « Reportée » reste à décider ; si la règle change de version, la décision est à reconsidérer.
+
+Tests : `tests-caisse/foncier-territoire-recommandations.test.js`.
