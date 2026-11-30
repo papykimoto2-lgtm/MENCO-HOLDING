@@ -22101,6 +22101,7 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
           <div class="form-group"><label>Commune</label><input type="text" class="form-control" id="parc-commune" placeholder="Ex: Cocody, Yopougon..."></div>
           <div class="form-group"><label>Sous-préfecture / Département</label><input type="text" class="form-control" id="parc-sous-prefecture"></div>
           <div class="form-group"><label>Zone UTM (levé)</label><select class="form-control" id="parc-utm-zone"><option value="30">30N — Centre/Est (Abidjan, Yamoussoukro, Bouaké…)</option><option value="29">29N — Ouest (San Pedro, Man, Daloa, Odienné…)</option></select></div>
+          <div class="form-group"><label>Système géodésique des bornes</label><select class="form-control" id="parc-datum" title="Un relevé de géomètre est souvent en Abidjan 1987 : lu comme du WGS84, il serait décalé d'environ 470 m. Précisez le système indiqué sur le plan de bornage."><option value="">À confirmer (WGS84 supposé)</option><option value="wgs84">WGS 84 (UTM)</option><option value="abidjan87">Abidjan 1987 (Clarke 1880, UTM) — levé de géomètre</option></select><small style="color:var(--dim);">Décalage d'environ 470 m si le système est mal choisi : vérifier sur le plan de bornage.</small></div>
           <div class="form-group"><label>📐 Superficie totale (m²) *</label><input type="number" class="form-control" id="parc-sf-totale" oninput="updateParcelleFinSummary()"></div>
           <div class="form-group"><label>Superficie constructible (m²)</label><input type="number" class="form-control" id="parc-superficie-const"></div>
           <div class="form-group span-2"><label>Description / Limites</label><textarea class="form-control" id="parc-description" placeholder="Bornage, limites géographiques, accès..."></textarea></div>
@@ -76130,7 +76131,7 @@ function sigSetFond(v){
 }
 function _sigParcellePath(p){
   if(p.geo_polygon && p.geo_polygon.length>=3) return p.geo_polygon.map(function(pt){ return [pt[0],pt[1]]; });
-  if(p.bornes && p.bornes.length>=3) return p.bornes.filter(function(b){return b.x||b.y;}).map(function(b){ return utm30ToLatLng(b.x,b.y,p.utm_zone||30); });
+  if(p.bornes && p.bornes.length>=3) return p.bornes.filter(function(b){return b.x||b.y;}).map(function(b){ return fonUtmVersLatLng(b.x,b.y,p.utm_zone||30,fonDatumParcelle(p)); });
   return null;
 }
 function _sigStatut(p){
@@ -80206,6 +80207,7 @@ async function _importBornesGrouped(rows, strategy, mod) {
     if (sys) {
       parc.systeme_geodesique = String(sys).trim();
       if (/29/.test(sys)) parc.utm_zone = 29; else if (/30/.test(sys)) parc.utm_zone = 30;
+      var _dt = fonDatumDepuisTexte(sys); if (_dt) parc.datum = _dt;   /* « Abidjan-Clarke1880 » → Abidjan 1987 ; sinon WGS84 si précisé */
     } else if (!parc.systeme_geodesique) {
       warns.push(refRaw+' : système géodésique non précisé');
     }
@@ -97541,6 +97543,7 @@ async function saveParcelle() {
     commune: document.getElementById('parc-commune').value.trim(),
     sous_prefecture: document.getElementById('parc-sous-prefecture').value.trim(),
     utm_zone: parseInt((document.getElementById('parc-utm-zone')||{}).value)||30,
+    datum: ((document.getElementById('parc-datum')||{}).value)||'',
     superficie: parseFloat(document.getElementById('parc-sf-totale').value)||0,
     superficie_const: parseFloat(document.getElementById('parc-superficie-const').value)||0,
     description: document.getElementById('parc-description').value.trim(),
@@ -116643,6 +116646,7 @@ function fonLoadCadastreBornes(id) {
     el.value = p ? (p[FONC_CADASTRE_MAP[fid]] || '') : '';
   });
   var _zEl=document.getElementById('parc-utm-zone'); if(_zEl)_zEl.value=String((p&&p.utm_zone)||30);
+  var _dEl=document.getElementById('parc-datum'); if(_dEl)_dEl.value=(p&&(p.datum==='wgs84'||p.datum==='abidjan87'))?p.datum:'';
   _brnList = (p && p.bornes) ? JSON.parse(JSON.stringify(p.bornes)) : [];
   _topoPoints = (p && p.points_altimetriques) ? JSON.parse(JSON.stringify(p.points_altimetriques)) : [];
   _brnShowContours = false;
@@ -117643,7 +117647,7 @@ function fonGpsPosition() {
   });
 }
 function fonGpsVersBorne(pos, parcelle) {
-  var zone = parcelle.utm_zone || (pos.lng < -6 ? 29 : 30), u = latLngToUtm(pos.lat, pos.lng, zone), r2 = function (v) { return Math.round(v * 100) / 100; };
+  var zone = parcelle.utm_zone || (pos.lng < -6 ? 29 : 30), u = fonLatLngVersUtm(pos.lat, pos.lng, zone, fonDatumParcelle(parcelle)), r2 = function (v) { return Math.round(v * 100) / 100; };
   var b = { nom: 'B' + (((parcelle.bornes || []).length) + 1), x: r2(u.E), y: r2(u.N), precision_m: Math.round((pos.acc || 0) * 10) / 10, source: 'gps', le: new Date().toISOString() };
   if (typeof pos.alt === 'number' && isFinite(pos.alt)) b.z = Math.round(pos.alt * 10) / 10;
   return b;
@@ -119439,7 +119443,8 @@ var FON_RELEVE_ALIAS = {
   parcelle: ['parcelle', 'ref', 'reference', 'ref parcelle', 'reference parcelle', 'numero parcelle', 'n parcelle', 'parcelle ref', 'id parcelle'],
   borne: ['borne', 'point', 'sommet', 'nom', 'nom borne', 'nom point', 'numero borne', 'n borne', 'id'],
   x: ['x', 'e', 'est', 'easting', 'abscisse'], y: ['y', 'n', 'nord', 'northing', 'ordonnee'], z: ['z', 'altitude', 'alt', 'cote', 'elevation'],
-  lat: ['lat', 'latitude'], lng: ['lng', 'lon', 'long', 'longitude'], zone: ['zone', 'fuseau', 'zone utm', 'utm']
+  lat: ['lat', 'latitude'], lng: ['lng', 'lon', 'long', 'longitude'], zone: ['zone', 'fuseau', 'zone utm', 'utm'],
+  systeme: ['systeme', 'systeme geodesique', 'datum', 'projection', 'referentiel', 'referentiel geodesique']
 };
 function _fonReleveNorm(t) { return String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[°.'_\-]+/g, ' ').replace(/\s+/g, ' ').trim(); }
 function fonReleveNombre(v) {
@@ -119470,6 +119475,7 @@ function fonReleveDepuisTableau(rows, zoneDefaut) {
     var ro = rows[r], ref = String(ro[col.parcelle] == null ? '' : ro[col.parcelle]).trim(); if (!ref && !ro.some(function (x) { return String(x).trim(); })) continue;
     var l = { ligne: r + 1, parcelle: ref, borne: col.borne !== undefined ? String(ro[col.borne] == null ? '' : ro[col.borne]).trim() : '', z: col.z !== undefined ? fonReleveNombre(ro[col.z]) : NaN, zone: col.zone !== undefined ? parseInt(fonReleveNombre(ro[col.zone]), 10) : NaN };
     if (geo) { l.lat = fonReleveNombre(ro[col.lat]); l.lng = fonReleveNombre(ro[col.lng]); } else { l.x = fonReleveNombre(ro[col.x]); l.y = fonReleveNombre(ro[col.y]); }
+    if (col.systeme !== undefined) l.systeme = String(ro[col.systeme] == null ? '' : ro[col.systeme]).trim();
     l.zone = (l.zone === 29 || l.zone === 30) ? l.zone : (zoneDefaut === 29 ? 29 : 30); res.lignes.push(l);
   }
   if (!res.lignes.length) res.erreurs.push('Aucune ligne de données.'); return res;
@@ -119478,7 +119484,8 @@ function fonReleveParser(texte, zoneDefaut) { return fonReleveDepuisTableau(fonR
 function _fonReleveCroise(a, b, c, d) { var o = function (p, q, r) { return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); }; var d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b); return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)) && d1 !== 0 && d2 !== 0 && d3 !== 0 && d4 !== 0; }
 function fonReleveContourCroise(M) { var n = M.length; for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) { if (j === i + 1 || (i === 0 && j === n - 1)) continue; if (_fonReleveCroise(M[i], M[(i + 1) % n], M[j], M[(j + 1) % n])) return true; } return false; }
 function fonReleveEnPays(lat, lng) { return lat >= 4.2 && lat <= 10.8 && lng >= -8.7 && lng <= -2.4; }
-function fonReleveAnalyser(lignes) {
+function fonReleveAnalyser(lignes, opts) {
+  opts = opts || {};
   var groupes = {}, ordre = []; lignes.forEach(function (l) { var k = _fonReleveNorm(l.parcelle); if (!groupes[k]) { groupes[k] = []; ordre.push(k); } groupes[k].push(l); });
   var admin = false; try { admin = fcEstAdmin(); } catch (e) {}
   return ordre.map(function (k) {
@@ -119488,11 +119495,16 @@ function fonReleveAnalyser(lignes) {
     else if (!p) a.erreurs.push('Parcelle introuvable dans le portefeuille : le relevé ne crée pas de parcelle (créez-la d\'abord).');
     else if (p.fusionnee_dans || p.decoupee_dans) a.erreurs.push('Parcelle fusionnée ou découpée : relevé refusé.');
     var zone = L[0].zone, pts = [];
+    /* Système des coordonnées : colonne du relevé > choix à l'écran > système déjà réglé sur la parcelle > WGS84 supposé (à confirmer) */
+    var sysCol = fonDatumDepuisTexte((L.find(function (x) { return x.systeme; }) || {}).systeme), datum = sysCol || opts.datum || (p && fonDatumConfirme(p) ? fonDatumParcelle(p) : 'wgs84'), explicite = !!(sysCol || opts.datum || (p && fonDatumConfirme(p)));
+    a.datum = datum; a.datum_explicite = explicite;
+    if (!explicite) a.avertissements.push('Système géodésique non précisé : WGS84 supposé. Un relevé de géomètre est souvent en Abidjan 1987 (écart d\'environ 470 m) : précisez-le (colonne « système » ou choix ci-dessus).');
+    else if (p && fonDatumConfirme(p) && fonDatumParcelle(p) !== datum && p.bornes && p.bornes.length) a.avertissements.push('Le système du relevé (' + FON_DATUMS[datum] + ') diffère de celui enregistré sur la parcelle (' + FON_DATUMS[fonDatumParcelle(p)] + ') : le contour sera déplacé d\'environ 470 m.');
     L.forEach(function (l, i) {
       var nom = l.borne || ('B' + (i + 1)), lat, lng, x, y;
-      if (l.lat !== undefined) { lat = l.lat; lng = l.lng; if (!isFinite(lat) || !isFinite(lng)) { a.erreurs.push('Ligne ' + l.ligne + ' : latitude ou longitude illisible.'); return; } var u = latLngToUtm(lat, lng, zone); x = u.E; y = u.N; }
-      else { x = l.x; y = l.y; if (!isFinite(x) || !isFinite(y)) { a.erreurs.push('Ligne ' + l.ligne + ' : coordonnée x ou y illisible.'); return; } var ll = utm30ToLatLng(x, y, zone); lat = ll[0]; lng = ll[1]; }
-      if (!fonReleveEnPays(lat, lng)) { var sw = (l.x !== undefined) ? utm30ToLatLng(y, x, zone) : null; a.erreurs.push('Ligne ' + l.ligne + ' : point hors de la Côte d\'Ivoire (zone UTM ' + zone + ' ou coordonnées à vérifier' + (sw && fonReleveEnPays(sw[0], sw[1]) ? ' ; x et y semblent inversés' : '') + ').'); return; }
+      if (l.lat !== undefined) { lat = l.lat; lng = l.lng; if (!isFinite(lat) || !isFinite(lng)) { a.erreurs.push('Ligne ' + l.ligne + ' : latitude ou longitude illisible.'); return; } var u = fonLatLngVersUtm(lat, lng, zone, datum); x = u.E; y = u.N; }
+      else { x = l.x; y = l.y; if (!isFinite(x) || !isFinite(y)) { a.erreurs.push('Ligne ' + l.ligne + ' : coordonnée x ou y illisible.'); return; } var ll = fonUtmVersLatLng(x, y, zone, datum); lat = ll[0]; lng = ll[1]; }
+      if (!fonReleveEnPays(lat, lng)) { var sw = (l.x !== undefined) ? fonUtmVersLatLng(y, x, zone, datum) : null; a.erreurs.push('Ligne ' + l.ligne + ' : point hors de la Côte d\'Ivoire (zone UTM ' + zone + ' ou coordonnées à vérifier' + (sw && fonReleveEnPays(sw[0], sw[1]) ? ' ; x et y semblent inversés' : '') + ').'); return; }
       pts.push({ nom: nom, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, z: isFinite(l.z) ? l.z : undefined, lat: Math.round(lat * 1e7) / 1e7, lng: Math.round(lng * 1e7) / 1e7 });
     });
     if (pts.length > 1 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 0.05) { pts.pop(); a.avertissements.push('Point de fermeture identique au premier : retiré.'); }
@@ -119526,7 +119538,7 @@ async function fonReleveAppliquer(analyses, opts) {
   for (var i = 0; i < ok.length; i++) {
     var a = ok[i], p = a.parcelle;
     (p.historique_bornes = p.historique_bornes || []).unshift({ le: new Date().toISOString(), par: qui, nb: (p.bornes || []).length, bornes: p.bornes || [], geo_polygon: p.geo_polygon || null, utm_zone: p.utm_zone || 30, superficie: p.superficie || 0 }); p.historique_bornes = p.historique_bornes.slice(0, 5);
-    p.bornes = a.bornes; p.utm_zone = a.utm_zone; p.geo_polygon = a.path; p.systeme_geodesique = 'UTM' + a.utm_zone + 'N-WGS84 (relevé importé)'; if (opts.superficie && a.aire_m2 > 0) p.superficie = a.aire_m2;
+    p.bornes = a.bornes; p.utm_zone = a.utm_zone; p.geo_polygon = a.path; if (a.datum_explicite) p.datum = a.datum; p.systeme_geodesique = 'UTM' + a.utm_zone + 'N-' + (a.datum === 'abidjan87' ? 'Abidjan87 (Clarke 1880)' : 'WGS84') + ' (relevé importé)'; if (opts.superficie && a.aire_m2 > 0) p.superficie = a.aire_m2;
     _sigLogHist(p, 'Relevé de bornes importé', a.bornes.length + ' bornes, ' + a.aire_m2 + ' m² calculés' + (a.chevauchements.length ? ' — chevauchement accepté : ' + motif.trim() : '') + ' — par ' + qui);
     try { await dbPut('parcelles', p); if (typeof syncToSupabase === 'function') syncToSupabase('pi_parcelles', p); n++; sauve.push(p); delete FON_TER_BADGE.cache[p.id]; } catch (e) { toast('Écriture refusée pour ' + a.ref + ' : ' + e.message, 'error'); }
   }
@@ -119540,8 +119552,8 @@ function fonReleveModele() {
 }
 function fonReleveOuvrir() {
   FON_RELEVE.analyses = null; var c = document.getElementById('releve-corps'); if (!c) return;
-  c.innerHTML = '<p style="font-size:12px;color:var(--dim);margin:0 0 8px;">Importez le relevé du géomètre : colonnes <b>parcelle</b>, <b>borne</b>, <b>x</b>, <b>y</b> (UTM, mètres) ou <b>lat</b>, <b>lng</b>, et facultativement <b>z</b>, <b>zone</b>. Formats : CSV (; , ou tabulation), TXT, Excel (.xlsx, première feuille). Le relevé <b>remplace les bornes de parcelles existantes</b> ; il ne crée rien. Contrôles et aperçu avant toute écriture.</p>'
-    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;"><input type="file" id="releve-fichier" accept=".csv,.txt,.xlsx,text/csv,text/plain"> <label style="font-size:12px;">Zone UTM par défaut <select id="releve-zone" class="form-control" style="width:auto;display:inline-block;"><option value="30">30 Nord (Abidjan, centre)</option><option value="29">29 Nord (ouest)</option></select></label> <button class="btn btn-secondary btn-sm" onclick="fonReleveModele()">⬇ Modèle CSV</button></div>'
+  c.innerHTML = '<p style="font-size:12px;color:var(--dim);margin:0 0 8px;">Importez le relevé du géomètre : colonnes <b>parcelle</b>, <b>borne</b>, <b>x</b>, <b>y</b> (UTM, mètres) ou <b>lat</b>, <b>lng</b>, et facultativement <b>z</b>, <b>zone</b>, <b>système</b> (« Abidjan 1987 » ou « WGS84 » : un relevé de géomètre est souvent en Abidjan 1987). Formats : CSV (; , ou tabulation), TXT, Excel (.xlsx, première feuille). Le relevé <b>remplace les bornes de parcelles existantes</b> ; il ne crée rien. Contrôles et aperçu avant toute écriture.</p>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;"><input type="file" id="releve-fichier" accept=".csv,.txt,.xlsx,text/csv,text/plain"> <label style="font-size:12px;">Zone UTM par défaut <select id="releve-zone" class="form-control" style="width:auto;display:inline-block;"><option value="30">30 Nord (Abidjan, centre)</option><option value="29">29 Nord (ouest)</option></select></label> <label style="font-size:12px;">Système des coordonnées <select id="releve-datum" class="form-control" style="width:auto;display:inline-block;" title="Sans choix : colonne « système » du fichier, sinon système de la parcelle, sinon WGS84 supposé."><option value="">Selon fichier / parcelle</option><option value="abidjan87">Abidjan 1987 (géomètre)</option><option value="wgs84">WGS 84</option></select></label> <button class="btn btn-secondary btn-sm" onclick="fonReleveModele()">⬇ Modèle CSV</button></div>'
     + '<textarea id="releve-texte" class="form-control" rows="5" placeholder="… ou collez le relevé ici (avec la ligne d\'en-têtes)"></textarea><div style="margin-top:8px;"><button class="btn btn-primary" onclick="fonReleveAnalyserUI()">🔍 Analyser</button></div><div id="releve-apercu" style="margin-top:12px;"></div>';
   document.getElementById('modal-releve').classList.add('open');
 }
@@ -119552,13 +119564,13 @@ async function fonReleveAnalyserUI() {
     else { var txt = f ? await f.text() : ((document.getElementById('releve-texte') || {}).value || ''); res = fonReleveParser(txt, zone); }
   } catch (e) { apercu.innerHTML = '<div style="color:#b91c1c;">' + escHtml(e.message) + '</div>'; return; }
   if (res.erreurs.length) { apercu.innerHTML = '<div style="color:#b91c1c;">' + res.erreurs.map(escHtml).join('<br>') + '</div>'; return; }
-  FON_RELEVE.analyses = fonReleveAnalyser(res.lignes); apercu.innerHTML = fonReleveApercuHtml(FON_RELEVE.analyses);
+  FON_RELEVE.analyses = fonReleveAnalyser(res.lignes, { datum: (document.getElementById('releve-datum') || {}).value || '' }); apercu.innerHTML = fonReleveApercuHtml(FON_RELEVE.analyses);
 }
 function fonReleveApercuHtml(an) {
   var E = escHtml, ok = an.filter(function (a) { return !a.erreurs.length; }).length, st = FON_TER_BADGE_STYLE;
   var h = '<div style="font-size:12px;margin-bottom:6px;"><b>' + an.length + ' parcelle(s) lue(s)</b> · ' + ok + ' applicable(s) · ' + (an.length - ok) + ' refusée(s)</div><div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Parcelle</th><th>Bornes</th><th>Surface calculée</th><th>🌍 Territoire</th><th>Contrôles</th></tr></thead><tbody>' + an.map(function (a) {
     var t = a.territoire ? (st[a.territoire.niveau] || st.sans) : null;
-    return '<tr' + (a.erreurs.length ? ' style="background:#fef2f2;"' : '') + '><td><b>' + E(a.ref) + '</b></td><td>' + a.nb + '</td><td>' + (a.aire_m2 ? E(String(a.aire_m2)) + ' m²' : '—') + '</td><td>' + (t ? '<span style="color:' + t[1] + ';font-weight:600;">' + t[0] + ' ' + E(t[2]) + '</span>' : '—') + '</td><td>' + (a.erreurs.length ? a.erreurs.map(function (m) { return '<span style="color:#b91c1c;">⛔ ' + E(m) + '</span>'; }).join('<br>') : '<span style="color:#16a34a;">✅ prête</span>') + (a.avertissements.length ? '<br>' + a.avertissements.map(function (m) { return '<span style="color:#b45309;">⚠ ' + E(m) + '</span>'; }).join('<br>') : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    return '<tr' + (a.erreurs.length ? ' style="background:#fef2f2;"' : '') + '><td><b>' + E(a.ref) + '</b></td><td>' + a.nb + (a.datum ? ' <small style="color:' + (a.datum_explicite ? '#475569' : '#b45309') + ';">' + (a.datum === 'abidjan87' ? 'Abidjan 87' : 'WGS84') + (a.datum_explicite ? '' : ' ?') + '</small>' : '') + '</td><td>' + (a.aire_m2 ? E(String(a.aire_m2)) + ' m²' : '—') + '</td><td>' + (t ? '<span style="color:' + t[1] + ';font-weight:600;">' + t[0] + ' ' + E(t[2]) + '</span>' : '—') + '</td><td>' + (a.erreurs.length ? a.erreurs.map(function (m) { return '<span style="color:#b91c1c;">⛔ ' + E(m) + '</span>'; }).join('<br>') : '<span style="color:#16a34a;">✅ prête</span>') + (a.avertissements.length ? '<br>' + a.avertissements.map(function (m) { return '<span style="color:#b45309;">⚠ ' + E(m) + '</span>'; }).join('<br>') : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
   if (ok) h += '<label style="display:block;margin-top:8px;font-size:12px;"><input type="checkbox" id="releve-superficie"> Mettre à jour la superficie enregistrée avec la surface calculée</label><div style="margin-top:8px;"><button class="btn btn-primary" onclick="fonReleveAppliquerUI()">✔ Appliquer à ' + ok + ' parcelle(s)</button> <span style="font-size:11px;color:var(--dim);">L\'ancien contour est conservé dans l\'historique de la parcelle. Indicatif : le géomètre fait foi.</span></div>';
   return h;
 }
@@ -119856,6 +119868,7 @@ function fonTerritoireRapportHtml(alertes, analyseLe, par) {
   var h = '<!doctype html><meta charset="utf-8"><title>Rapport territorial</title><style>' + FON_TER_RAPPORT_CSS + '</style>'
     + '<h2>MENKO GESTION IMMOBILIÈRE — Rapport de contrôle territorial</h2><p>Analyse du ' + E(String(analyseLe || '').slice(0, 16).replace('T', ' ')) + ' · établi par ' + E(par || '—') + ' · ' + liste.length + ' parcelle(s) analysée(s)</p>'
     + '<div class="avert">' + E(FON_TER_AVERTISSEMENT) + '</div>'
+    + (function () { var dc = liste.filter(function (x) { return x.a.res && x.a.res.datum_a_confirmer; }); return dc.length ? '<div class="avert"><b>Système géodésique à confirmer (' + dc.length + ' parcelle(s)) :</b> les bornes de ' + dc.map(function (x) { return E(String(x.ref)); }).join(', ') + ' n\'ont pas de système géodésique confirmé ; WGS84 est supposé. Un relevé de géomètre est souvent en Abidjan 1987 : en cas d\'erreur, le contour est décalé d\'environ 470 m et les croisements ci-dessous peuvent être faux.</div>' : ''; })()
     + '<h3>1. Couches territoriales contrôlées</h3>' + fonTerritoireCouchesTableHtml(couches)
     + '<h3>2. Synthèse</h3><table><tr><th>Critique</th><th>Majeur</th><th>Information</th><th>Aucun croisement</th><th>Non contrôlable</th></tr><tr><td class="n-critique">' + cnt.critique + '</td><td class="n-majeur">' + cnt.majeur + '</td><td>' + cnt.info + '</td><td>' + cnt.aucun + '</td><td>' + cnt.inconnu + '</td></tr></table>';
   var alertesL = liste.filter(function (x) { return x.a.niveau === 'critique' || x.a.niveau === 'majeur' || x.a.niveau === 'info'; });
@@ -119910,7 +119923,7 @@ function fonTerritoireRender() {
 }
 /* Contrôle d'une parcelle contre les couches actives (aucune écriture). */
 function fonTerritoireControle(p) {
-  var res = { parcelle_id: p.id, ref: p.ref || p.id, le: new Date().toISOString(), par: (APP.currentUser && APP.currentUser.nom) || '—', aire_m2: 0, contour: false, croisements: [] };
+  var res = { parcelle_id: p.id, ref: p.ref || p.id, le: new Date().toISOString(), par: (APP.currentUser && APP.currentUser.nom) || '—', aire_m2: 0, contour: false, croisements: [], datum: fonDatumParcelle(p), datum_a_confirmer: !!(p.bornes && p.bornes.length >= 3 && !(p.geo_polygon && p.geo_polygon.length >= 3) && !fonDatumConfirme(p)) };
   var couches = fonTerritoireCouchesActives(), idx = {}; couches.forEach(function (c) { idx[c.id] = c; });
   res.couches = couches.map(function (c) { return { id: c.id, reference: c.reference || '', nom: c.nom, type: c.type, version: c.version || '', statut: c.statut, date_source: c.date_source || '', source: c.source || '' }; });
   var path = _sigParcellePath(p); if (!path || path.length < 3) return res;
@@ -124414,13 +124427,64 @@ function utm30ToLatLng(E, N, zone) {
   return [lat * 180 / Math.PI, lon * 180 / Math.PI];
 }
 
+/* ── Système géodésique des bornes : WGS84 ou Abidjan 1987 (Clarke 1880) ─────────────────────────────────────────────
+   Les relevés de géomètre en Côte d'Ivoire sont souvent établis en Abidjan 1987 / UTM 30N. Lus comme du WGS84, ils sont décalés d'environ 468 m
+   (vers le sud) : un contrôle territorial ferait alors croiser la mauvaise zone. Le système est un réglage de la PARCELLE (champ « datum ») ;
+   sans valeur, WGS84 est supposé (comportement historique) et le contrôle l'indique. Abidjan 1987 → WGS84 : translation géocentrique
+   (-124,76 ; 53 ; 466,79 m), transformation EPSG « Abidjan 1987 to WGS 84 (1) », précision ≈ 2 m. Vérifié contre pyproj/PROJ (écart < 1 cm). */
+var FON_DATUMS = { wgs84: 'WGS 84 (UTM)', abidjan87: 'Abidjan 1987 (Clarke 1880, UTM)' };
+var FON_DATUM_CLARKE = { a: 6378249.145, f: 1 / 293.465 }, FON_DATUM_WGS84 = { a: 6378137.0, f: 1 / 298.257223563 }, FON_DATUM_ABIDJAN87_DELTA = [-124.76, 53, 466.79];
+function fonDatumDepuisTexte(t) {
+  var x = String(t == null ? '' : t); if (/abidjan|clarke|locodjo|\b87\b/i.test(x)) return 'abidjan87'; if (/wgs/i.test(x)) return 'wgs84'; return '';
+}
+function fonDatumConfirme(p) { return !!(p && (p.datum === 'wgs84' || p.datum === 'abidjan87' || fonDatumDepuisTexte(p.systeme_geodesique))); }
+function fonDatumParcelle(p) {
+  if (p && (p.datum === 'wgs84' || p.datum === 'abidjan87')) return p.datum;
+  return (p && fonDatumDepuisTexte(p.systeme_geodesique)) || 'wgs84';
+}
+function _fonTmInverse(E, N, zone, el) {
+  var a = el.a, f = el.f, k0 = 0.9996, e2 = f * (2 - f), e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2)), lon0 = (zone * 6 - 183) * Math.PI / 180, x = E - 500000, M = N / k0;
+  var mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256));
+  var phi1 = mu + (3 * e1 / 2 - 27 * e1 * e1 * e1 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 * e1 * e1 * e1 / 32) * Math.sin(4 * mu) + (151 * e1 * e1 * e1 / 96) * Math.sin(6 * mu) + (1097 * e1 * e1 * e1 * e1 / 512) * Math.sin(8 * mu);
+  var ep2 = e2 / (1 - e2), C1 = ep2 * Math.pow(Math.cos(phi1), 2), T1 = Math.pow(Math.tan(phi1), 2), N1 = a / Math.sqrt(1 - e2 * Math.pow(Math.sin(phi1), 2)), R1 = a * (1 - e2) / Math.pow(1 - e2 * Math.pow(Math.sin(phi1), 2), 1.5), D = x / (N1 * k0);
+  var lat = phi1 - (N1 * Math.tan(phi1) / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * Math.pow(D, 4) / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * Math.pow(D, 6) / 720);
+  var lon = lon0 + (D - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / Math.cos(phi1);
+  return [lat, lon];
+}
+function _fonTmDirect(latR, lonR, zone, el) {
+  var a = el.a, f = el.f, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2), lon0 = (zone * 6 - 183) * Math.PI / 180;
+  var N = a / Math.sqrt(1 - e2 * Math.sin(latR) * Math.sin(latR)), T = Math.tan(latR) * Math.tan(latR), C = ep2 * Math.cos(latR) * Math.cos(latR), A = Math.cos(latR) * (lonR - lon0);
+  var M = a * ((1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256) * latR - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 * e2 * e2 / 1024) * Math.sin(2 * latR) + (15 * e2 * e2 / 256 + 45 * e2 * e2 * e2 / 1024) * Math.sin(4 * latR) - (35 * e2 * e2 * e2 / 3072) * Math.sin(6 * latR));
+  return { E: k0 * N * (A + (1 - T + C) * A * A * A / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * Math.pow(A, 5) / 120) + 500000,
+           N: k0 * (M + N * Math.tan(latR) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4) / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * Math.pow(A, 6) / 720)) };
+}
+function _fonGeoXyz(latR, lonR, el) { var e2 = el.f * (2 - el.f), s = Math.sin(latR), c = Math.cos(latR), N = el.a / Math.sqrt(1 - e2 * s * s); return [N * c * Math.cos(lonR), N * c * Math.sin(lonR), N * (1 - e2) * s]; }
+function _fonXyzGeo(X, Y, Z, el) {
+  var e2 = el.f * (2 - el.f), p = Math.sqrt(X * X + Y * Y), lat = Math.atan2(Z, p * (1 - e2));
+  for (var i = 0; i < 12; i++) { var s = Math.sin(lat), N = el.a / Math.sqrt(1 - e2 * s * s), h = p / Math.cos(lat) - N; lat = Math.atan2(Z, p * (1 - e2 * N / (N + h))); }
+  return [lat, Math.atan2(Y, X)];
+}
+/* Coordonnées projetées d'une borne → [lat, lng] WGS84 (degrés). */
+function fonUtmVersLatLng(E, N, zone, datum) {
+  if (datum !== 'abidjan87') return utm30ToLatLng(E, N, zone);
+  var g = _fonTmInverse(E, N, zone || 30, FON_DATUM_CLARKE), v = _fonGeoXyz(g[0], g[1], FON_DATUM_CLARKE), d = FON_DATUM_ABIDJAN87_DELTA, w = _fonXyzGeo(v[0] + d[0], v[1] + d[1], v[2] + d[2], FON_DATUM_WGS84);
+  return [w[0] * 180 / Math.PI, w[1] * 180 / Math.PI];
+}
+/* [lat, lng] WGS84 → coordonnées projetées {E, N, zone} dans le système de la parcelle. */
+function fonLatLngVersUtm(lat, lng, zone, datum) {
+  if (datum !== 'abidjan87') return latLngToUtm(lat, lng, zone);
+  zone = zone || Math.floor((lng + 180) / 6) + 1;
+  var v = _fonGeoXyz(lat * Math.PI / 180, lng * Math.PI / 180, FON_DATUM_WGS84), d = FON_DATUM_ABIDJAN87_DELTA, g = _fonXyzGeo(v[0] - d[0], v[1] - d[1], v[2] - d[2], FON_DATUM_CLARKE), u = _fonTmDirect(g[0], g[1], zone, FON_DATUM_CLARKE);
+  return { E: u.E, N: u.N, zone: zone };
+}
+
 /* Convertit les bornes (X/Y projetés) d'une parcelle en chemin lat/lng */
 function parcelleLatLngs(p) {
   if (!p || !p.bornes || p.bornes.length < 3) return null;
   var path = [];
   p.bornes.forEach(function(b) {
     if (!(b.x || b.y)) return;
-    path.push(utm30ToLatLng(b.x, b.y, p.utm_zone||30));
+    path.push(fonUtmVersLatLng(b.x, b.y, p.utm_zone||30, fonDatumParcelle(p)));
   });
   return path.length >= 3 ? path : null;
 }

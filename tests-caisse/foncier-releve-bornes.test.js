@@ -54,7 +54,7 @@ test('contrôles : parcelle introuvable, moins de 3 bornes, hors pays (x/y inver
     DATA.zones_territoriales = [{ id: 'z1', couche_id: 'cp', nom: 'Réserve', categorie: 'interdit', anneaux: [[[a[0], a[1]], [a[0], b[1]], [b[0], b[1]], [b[0], a[1]]]], bbox: [a[0], a[1], b[0], b[1]] }]; FON_TER_BADGE.cache = {};
     o.terr = an(__carre('P-001', 100, 4000, 4000))[0].territoire; return o;
   }, { st: stub.toString(), ou: OUTILS.toString() });
-  assert.deepEqual(r.ok, [0, 0, 10000, 4, 'B1']); assert.match(r.inconnu, /introuvable/); assert.match(r.deux, /3 bornes au moins/); assert.equal(r.hors, true); assert.equal(r.inverse, true); assert.match(r.croise, /Contour croisé/);
+  assert.deepEqual(r.ok, [0, 1, 10000, 4, 'B1']);   /* 1 avertissement : système géodésique non précisé (WGS84 supposé) */ assert.match(r.inconnu, /introuvable/); assert.match(r.deux, /3 bornes au moins/); assert.equal(r.hors, true); assert.equal(r.inverse, true); assert.match(r.croise, /Contour croisé/);
   assert.deepEqual(r.ferm, [5, 4, true]); assert.equal(r.dbl, true); assert.deepEqual(r.ecart, [0, -75, true]); assert.deepEqual(r.chevNon, [1, true, true, 1]); assert.deepEqual(r.chevAdmin, [0, true]); assert.equal(r.terr.niveau, 'critique');
 });
 
