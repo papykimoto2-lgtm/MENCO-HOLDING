@@ -68,3 +68,20 @@ test('compléter depuis l\'interface : chaque manque mène à l\'écran qui le c
   assert.match(r.html, /fonTerritoireCompleter\('pa1','financier'\)/); assert.match(r.html, /✏️ P-A/); assert.match(r.html, /Ouvrir les couches/); assert.match(r.html, /Ouvrir les lots/);
   assert.deepEqual(r.ouvert, ['ouvre:pa1', 'onglet:financier']); assert.match(r.toast, /Parcelle introuvable/);
 });
+
+test('file de saisie : « Compléter une par une » enchaîne les fiches, une par enregistrement, sans contourner l\'enregistrement habituel', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(async () => {
+    window.toast = function (m) { (window.__T = window.__T || []).push(m); }; window.fcDroitEcriture = function () { return true; }; window.fonTerritoireTableauMaj = function () { window.__maj = 1; };
+    DATA.parcelles = ['a', 'b', 'c'].map((id) => ({ id: id, ref: 'P-' + id, statut: 'acquis' })); var ouv = []; window.openParcelle = function (id) { ouv.push(id); }; window.switchTab = function (m, t) { ouv.push('@' + t); };
+    var html = fonTerritoirePreparationHtml(fonTerritoirePreparation(DATA.parcelles.map((p) => ({ id: p.id, ref: p.ref, sans_contour: false, sans_superficie: false, datum_a_confirmer: false })), { n: 3, sans_cout: DATA.parcelles.map((p) => ({ id: p.id, ref: p.ref })), valeur: { nb_cout: 0 } }, [], [], []));
+    fonTerritoireCompleterFile(['a', 'b', 'c'], 'financier'); var apres0 = ouv.slice();
+    fonTerritoireCompleterSuite('zzz'); var horsFile = ouv.length;                         /* enregistrement d'une parcelle hors file : rien */
+    fonTerritoireCompleterSuite('a'); await new Promise((r) => setTimeout(r, 300)); var apresA = ouv.slice();
+    fonTerritoireCompleterSuite('b'); await new Promise((r) => setTimeout(r, 300)); fonTerritoireCompleterSuite('c');
+    return { html: html, apres0: apres0, horsFile: horsFile, apresA: apresA, fin: FON_TER.fileCompl, maj: window.__maj, t: (window.__T || []).join('|') };
+  });
+  assert.match(r.html, /Compléter une par une \(3\)/); assert.match(r.html, /fonTerritoireCompleterFile\(\[/);
+  assert.deepEqual(r.apres0, ['a', '@financier']); assert.equal(r.horsFile, 2); assert.deepEqual(r.apresA.slice(2), ['b', '@financier']);
+  assert.equal(r.fin, null); assert.equal(r.maj, 1); assert.match(r.t, /2 restante\(s\) sur 3/); assert.match(r.t, /1 restante\(s\) sur 3/); assert.match(r.t, /Toutes les fiches de la file sont saisies/);
+});
