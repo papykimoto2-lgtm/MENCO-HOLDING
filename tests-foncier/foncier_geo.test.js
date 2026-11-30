@@ -16,6 +16,9 @@ function extraire(nom) {
 const ctx = { Math, JSON, Number, isFinite, String, Infinity, DATA: { parcelles: [] }, toast() {}, fonRegimeParcelle: (p) => p.regime || 'urbain' };
 vm.createContext(ctx);
 vm.runInContext('var FON_GEO_TOL_M = 0.5;', ctx);
+/* Système géodésique des bornes : constantes et fonctions utilisées par _sigParcellePath */
+vm.runInContext(html.match(/var FON_DATUMS = [^;]*;/)[0] + html.match(/var FON_DATUM_CLARKE = [^;]*;/)[0], ctx);
+['_fonTmInverse', '_fonTmDirect', '_fonGeoXyz', '_fonXyzGeo', 'fonDatumDepuisTexte', 'fonDatumConfirme', 'fonDatumParcelle', 'fonUtmVersLatLng', 'fonLatLngVersUtm'].forEach((n) => vm.runInContext(extraire(n), ctx));
 ['latLngToUtm', 'utm30ToLatLng', '_sigParcellesActives', '_sigParcellePath', 'fonGeoMetres', 'fonGeoBbox', 'fonGeoDansPoly', 'fonGeoDistBord',
   'fonGeoChevauchement', 'fonGeoChevauchements', 'fonGeoParse'].forEach((n) => vm.runInContext(extraire(n), ctx));
 

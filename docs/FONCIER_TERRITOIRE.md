@@ -316,3 +316,15 @@ Bouton **📚 SDUGA 2014** (Foncier › Territoire › en-tête des couches). Il
 - **Aires protégées** : le calque `aires_protegees` et les hachures `AIRES PROTEGEES` (fusionnées) se recouvrent : une parcelle peut remonter deux croisements identiques.
 - **Non repris dans l'application** : textes et noms de lieux, grille de carroyage, symboles (points, cercles), cotes. Ils figurent dans les livrables d'extraction (DXF intégral et GeoJSON complet).
 - Le fichier est servi en clair par le site (donnée publique de planification, pas de donnée client).
+
+## 3 quaterdecies. Système géodésique des bornes (WGS84 ou Abidjan 1987)
+
+Un relevé de géomètre en Côte d'Ivoire est souvent établi en **Abidjan 1987 / UTM 30N** (Clarke 1880). Lu comme du WGS84, il est décalé d'environ **468 m** (vers le sud) : le contrôle territorial peut alors croiser la mauvaise zone (constaté sur le SDUGA, voir plus haut, et sur le site d'Oguedoume dont 19 bornes sur 44 tombaient dans la lagune).
+
+- **Réglage par parcelle** : champ **« Système géodésique des bornes »** de la fiche (À confirmer / WGS 84 / Abidjan 1987). Sans valeur, WGS84 est supposé (comportement historique) et le contrôle l'indique.
+- **Conversion** : `fonUtmVersLatLng` et `fonLatLngVersUtm` (translation géocentrique −124,76 ; 53 ; 466,79 m, transformation EPSG « Abidjan 1987 to WGS 84 (1) », ≈ 2 m ; écart avec pyproj < 1 cm, testé). Elles servent à la carte, au contrôle territorial, au chevauchement, et à la **borne relevée au GPS** (convertie dans le système de la parcelle).
+- **Import de relevé** : colonne facultative **système** (« Abidjan 1987 », « Abidjan-Clarke1880 », « WGS84 »…) ou choix à l'écran ; à défaut, le système déjà réglé sur la parcelle, sinon WGS84 supposé avec avertissement. Le système est enregistré sur la parcelle quand il est précisé. Import Excel des bornes : la colonne « Système géodésique » est reconnue.
+- **Contrôle territorial et rapport** : les parcelles dont les bornes n'ont pas de système confirmé sont signalées (« Système géodésique à confirmer »). Une parcelle dessinée sur la carte (contour sans bornes) n'est pas concernée.
+- **Serveur** : `supabase/foncier_datum_parcelles.sql` (non exécuté) fait lire le même système au contrôle de chevauchement PostGIS (EPSG 2041 / 2043). À exécuter en même temps que le déploiement de l'ERP.
+- **À faire par l'utilisateur** : relever, sur chaque plan de bornage, le système indiqué, et le régler sur les parcelles existantes. Un GPS posé sur une borne confirme le choix.
+- Limite connue : enregistrer la fiche d'une parcelle depuis le formulaire ne reprend pas les champs hors formulaire (contour `geo_polygon`, historique des bornes) ; le contour est alors recalculé depuis les bornes, avec le système réglé.
