@@ -366,7 +366,7 @@ En tête de l'onglet **Territoire**, un tableau de bord lit le **portefeuille de
 
 Principes : **indicatif** (il alerte, n'autorise rien ; l'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées) ; sans couche active, le tableau le dit au lieu d'afficher « tout va bien » ; le calcul se fait par tranches de 30 ms pour ne pas figer l'écran et réutilise le cache des badges de parcelle. Code : `fonTerritoireTableauLigne` (une parcelle), `fonTerritoireTableauAgreger` (totaux), `fonTerritoireTableauHtml`, `fonTerritoireTableauMaj`. Tests : `tests-caisse/foncier-territoire-tableau.test.js`.
 
-Hors périmètre (étapes suivantes de la feuille de route) : indice de potentiel, simulateur d'aménagement, veille élargie.
+Hors périmètre (étapes suivantes de la feuille de route) : simulateur d'aménagement, veille élargie.
 
 ## 3 septdecies. Recherche de secteurs
 
@@ -377,3 +377,32 @@ Sous le tableau de bord, la carte **Recherche de secteurs** trouve, dans les zon
 - **Retenu** : le secteur indique ses contraintes (zone, couche, catégorie, % touché), la distance à l'infrastructure la plus proche, les parcelles MENCO dont le centre est dans le secteur, et un bouton 🗺 qui centre la carte. Tri : moins d'inconstructible, puis infrastructure la plus proche, puis plus de parcelles MENCO.
 - **Honnêteté des données** : sans couche d'infrastructure active, la distance est « non évaluable » et le critère n'est **pas appliqué** (jamais « 0 km » ni « conforme »). Les voiries du schéma directeur de Yamoussoukro sont des plans de lecture, pas des zones : elles ne servent pas à ce calcul. La distance est mesurée du centre du secteur au bord de l'infrastructure.
 - **Limites** : indicatif, ni autorisation d'urbanisme ni avis de valeur ; l'absence de contrainte ne vaut pas conformité, seules les couches chargées sont croisées. Calcul par tranches de 30 ms. Code : `fonTerritoireRechercher`, `fonTerritoireRechercheZone`, `fonTerritoireRechercheHtml`. Tests : `tests-caisse/foncier-territoire-recherche.test.js`.
+
+## 3 octodecies. Repositionnement manuel d'une couche
+
+Quand une couche est mal calée (décalage de datum, fichier mal géoréférencé), un **administrateur** peut la repositionner **sans toucher aux contours importés**. Bouton **↔ Repositionner** sur la ligne de la couche (onglet Territoire).
+
+- **Décalage** : Est (m), Nord (m) et rotation (°) autour d'un point d'ancrage (centre de la couche), stockés sur la couche (`decalage`) ; les contours d'origine restent intacts.
+- **Trois façons de régler** : saisie des valeurs, flèches (pas de 1, 10, 50 ou 100 m), ou **« Caler sur 2 clics »** (1 : cliquer un repère de la couche tel qu'affiché ; 2 : cliquer sa vraie position, la différence est ajoutée). **Aperçu en direct** sur la carte ; « Annuler » rétablit.
+- **Garde-fous** : réservé aux administrateurs ; **motif obligatoire** ; avertissement au-delà de 2 km ; journal `FONCIER_COUCHE_REPOSITIONNEE` et historique des 30 derniers réglages sur la couche ; veille des secteurs relancée après application.
+- **Partout où les zones sont lues** : carte, contrôle des parcelles, audit, secteurs surveillés, tableau de bord, recherche de secteurs, rapports (qui mentionnent « couche repositionnée à la main » avec le décalage et le motif) et liste des couches.
+- **Calcul exact du serveur (PostGIS)** : il ne connaît que les contours importés ; il est **refusé tant qu'une couche active est repositionnée** (message explicite) au lieu de donner un résultat contradictoire.
+- **Nouvel import** dans la couche : le décalage est **annulé** (contours neufs), avec avertissement et trace dans l'historique.
+- **À savoir** : le décalage est calculé sur un repère local autour de l'ancre (précision métrique sur quelques dizaines de km) ; ce n'est pas une transformation géodésique. Pour un décalage de datum connu (Abidjan 1987 / WGS84), préférer la reprojection du fichier. Tests : `tests-caisse/foncier-territoire-repositionner.test.js`.
+
+## 3 novodecies. Indice de potentiel territorial
+
+Chaque **secteur retenu** par la recherche reçoit un **indice de potentiel de 0 à 100**, explicable critère par critère (bouton « détail » dans le tableau).
+
+| Critère | Poids de départ | Calcul (0 à 100) | Donnée requise |
+|---|---|---|---|
+| Accessibilité routière | 20 | 100 à ≤ 500 m, 0 à ≥ 10 km de l'infrastructure la plus proche | couche d'infrastructure active |
+| Compatibilité urbanistique | 25 | 100 − % inconstructible − ½ % sous condition − ¼ % à surveiller | toujours (couches actives) |
+| Disponibilité foncière | 20 | part du secteur couverte par des parcelles MENCO (centre dans le secteur) | parcelles du portefeuille |
+| Proximité des équipements | 15 | 100 à ≤ 1 km, 0 à ≥ 8 km d'un équipement existant | couche d'équipements active (« équipements » SDUGA, « équipements existants » schéma directeur) |
+| Risques environnementaux | 10 | 100 − 1,5 × % du secteur en zone d'eau ou inondable | couche d'hydrologie active |
+| Potentiel économique | 10 | — | **aucune donnée chargée : toujours non évaluable aujourd'hui** |
+
+**Règles** : pondérations de départ **à calibrer avec la direction** (modifiables dans « Pondérations », poids relatifs) ; les **contraintes éliminatoires restent hors du score** (un secteur trop recouvert d'inconstructible est écarté, jamais « mal noté ») ; un critère sans donnée est **non évaluable**, sort du calcul (poids renormalisés) et la **couverture** est affichée ; sous 60 % de couverture le secteur est « non évaluable faute de données » ; un secteur dont le risque d'eau dépasse 60 % (score risque < 40) est classé « à risque ». **Classes** : élevé (≥ 70), intermédiaire (45–69), faible (< 45), à risque, non évaluable. Les secteurs retenus sont triés par classe puis par score.
+
+Indicatif : ni avis de valeur ni autorisation d'urbanisme. Code : `fonTerritoirePotentiel` (pure, testable), `FON_TER_POT_CRITERES`. Tests : `tests-caisse/foncier-territoire-potentiel.test.js`.
