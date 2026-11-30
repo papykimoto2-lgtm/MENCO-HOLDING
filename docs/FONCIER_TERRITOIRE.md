@@ -48,7 +48,7 @@ La catégorie par défaut s'applique à l'import ; la propriété `categorie` d'
 
 **Contrôles avant import** (affichés à la confirmation) : nombre de zones et de points, zones ignorées, **zones situées hors de la Côte d'Ivoire** (signe d'un mauvais système de coordonnées ou de latitude et longitude inversées), conversion UTM appliquée, zones actuelles qui seront remplacées.
 
-**Datum** : la conversion UTM suppose le datum **WGS84**. Une source établie dans un autre système (par exemple Abidjan 87) peut décaler les contours de quelques dizaines de mètres : à **confirmer auprès de la source**, et à vérifier sur une parcelle connue avant tout usage.
+**Datum** : la conversion UTM suppose le datum **WGS84**. Une source établie dans un autre système (par exemple Abidjan 87) peut décaler les contours de plusieurs centaines de mètres (environ 470 m à Abidjan) : à **confirmer auprès de la source**, et à vérifier sur une parcelle connue avant tout usage.
 
 **Fiche de qualification d'une couche** (à remplir avant « officiel »)
 
@@ -265,7 +265,7 @@ Lignes **refusées** : nom vide, position illisible, hors Côte d'Ivoire (lat/ln
 | **PDF** | Non (un PDF n'est pas une couche) | **Oui, en fond calé** : la page choisie est rendue en image (pdf.js, chargé à la demande) puis calée sur la carte |
 | PNG, JPEG, WebP | Non | **Oui, en fond calé** |
 
-**DXF.** Lus : polylignes fermées (LWPOLYLINE, POLYLINE), polylignes ouvertes dont les extrémités se rejoignent, segments LINE refermés en contours (extrémités à 1 cm). **Ignorés et comptés** : blocs (INSERT), arcs, cercles, hachures, textes → exploser les blocs et convertir les arcs avant export. Unité lue dans `$INSUNITS` (mm, cm, m, pouce, pied, km). Coordonnées UTM (zone 29 ou 30 demandée, datum supposé WGS84 : écart possible de quelques dizaines de mètres si le plan est en Abidjan 87) ou degrés WGS84. Calques à choisir (vide = tous). 25 Mo et 60 000 points au plus ; tracés hors de la Côte d'Ivoire ignorés.
+**DXF.** Lus : polylignes fermées (LWPOLYLINE, POLYLINE), polylignes ouvertes dont les extrémités se rejoignent, segments LINE refermés en contours (extrémités à 1 cm). **Ignorés et comptés** : blocs (INSERT), arcs, cercles, hachures, textes → exploser les blocs et convertir les arcs avant export. Unité lue dans `$INSUNITS` (mm, cm, m, pouce, pied, km). Coordonnées UTM (zone 29 ou 30 demandée, datum supposé WGS84 : écart possible de plusieurs centaines de mètres (environ 470 m à Abidjan) si le plan est en Abidjan 87) ou degrés WGS84. Calques à choisir (vide = tous). 25 Mo et 60 000 points au plus ; tracés hors de la Côte d'Ivoire ignorés.
 
 **Calage d'un PDF ou d'une image.** Foncier › Territoire › carte › panneau **🗂 Plans › 📎 Importer un plan**. Cliquer sur le plan à un point dont on connaît les coordonnées, saisir `lat ; lng` (degrés) ou `E ; N` (UTM, mètres). **2 points au moins**, éloignés ; 3 ou 4 pour contrôler. Calage par similitude (échelle, rotation, translation, sans déformation). L'**écart moyen** est affiché et enregistré ; au-delà de 15 m, confirmation demandée. Échelle improbable, points confondus ou plan hors pays : refusés ou confirmés. Image réduite à 2 400 px (JPEG) ; PDF multipage : page à choisir.
 
