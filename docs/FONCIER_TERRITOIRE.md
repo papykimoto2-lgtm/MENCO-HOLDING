@@ -291,16 +291,18 @@ Bouton **🏘 Lots** de la carte du Territoire : les **lots géoréférencés** 
 
 ## 3 terdecies. SDUGA 2014 inclus dans l'application
 
-Bouton **📚 SDUGA 2014** (Foncier › Territoire › en-tête des couches). Il charge le **Plan Cadre de l'Occupation des Sols du Grand Abidjan 2030 (SDUGA 2014)** inclus dans l'application (`donnees/sduga-2014.json`, extrait du DWG d'origine) : **6 couches, 783 zones, 2 plans vectoriels**. Les écritures sont celles d'un import manuel (droits du module, historique des versions, journal `FONCIER_SDUGA_CHARGEMENT`). Relancer le bouton est sans effet sur ce qui est déjà chargé (reconnu par `origine_donnees`) : il ne charge que ce qui manque.
+Bouton **📚 SDUGA 2014** (Foncier › Territoire › en-tête des couches). Il charge le **Plan Cadre de l'Occupation des Sols du Grand Abidjan 2030 (SDUGA 2014)** inclus dans l'application (`donnees/sduga-2014.json`, extrait du DWG d'origine) : **6 couches, 794 zones, 2 plans vectoriels**. Les écritures sont celles d'un import manuel (droits du module, historique des versions, journal `FONCIER_SDUGA_CHARGEMENT`). Relancer le bouton est sans effet sur ce qui est déjà chargé (reconnu par `origine_donnees`) : il ne charge que ce qui manque.
 
 | Couche | Type | Catégorie | Zones |
 |---|---|---|---|
 | SDUGA 2014 — zonage (densités, usage mixte, industriel) | SDUGA | Information | 344 |
 | SDUGA 2014 — zones d'aménagement différé (ZAD) | ZAD | Constructible sous condition | 31 |
-| SDUGA 2014 — aires protégées | Zone protégée | Inconstructible / réservé | 114 |
+| SDUGA 2014 — aires protégées | Zone protégée | Inconstructible / réservé | 125 |
 | SDUGA 2014 — plans d'eau | Hydrologie | Constructible sous condition | 32 |
 | SDUGA 2014 — équipements et espaces verts | SDUGA | Information | 254 |
 | SDUGA 2014 — port et infrastructures | Infrastructure | À surveiller | 8 |
+
+**Dédoublonnage des aires protégées.** 3 zones du calque `AIRES PROTEGEES` (n° 54, 86, 87) sont retirées du fichier : elles doublent `aires_protegees 1` et `23`, de catégorie égale ou plus stricte. Les petites zones contenues dans les grandes hachures régionales (`AIRES PROTEGEES 10` et `12`) sont conservées : ces hachures ont un sens juridique non confirmé (catégorie abaissée à « à surveiller » en base le 30/11/2026), ce sont les petites zones qui portent la protection réelle. Ne pas les supprimer comme doublons.
 
 **Contrôle d'envoi.** « Enregistré » ne veut pas dire « en base » : l'écriture locale réussit même si Supabase ne reçoit rien. Après le chargement, l'ERP tente l'envoi puis affiche le résultat (et le journalise : `FONCIER_SDUGA_ENVOI`). Causes signalées : base non configurée, poste hors ligne, aucune session du personnel, enregistrements refusés par la base (quarantaine), ou en attente (une erreur 404 / « relation does not exist » indique que `foncier_territoire_l18.sql` ou `foncier_plans_fonciers.sql` n'a pas été exécuté sur le projet).
 
