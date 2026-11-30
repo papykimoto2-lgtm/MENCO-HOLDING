@@ -515,3 +515,9 @@ Les projections à 5, 10 ou 20 ans **ne sont pas produites** : un simulateur bâ
 Tests : `tests-caisse/foncier-territoire-preparation.test.js`.
 
 **Compléter depuis l'interface (§3 septvicies, suite).** Le bloc de préparation n'est pas qu'un constat : chaque critère non satisfait propose son remède dans l'écran même. Les parcelles concernées s'affichent en boutons (✏️ référence, 8 au plus) qui ouvrent **la fiche parcelle sur le bon onglet** (contour : *Bornage* ; système géodésique et superficie : *Identification* ; coût d'acquisition : *Financier*). Les couches manquantes mènent à **l'écran des couches**, les prix de lots à **l'écran des lots**. La saisie passe par la fiche habituelle : ses contrôles, son droit d'écriture et ses écritures comptables d'acquisition restent en vigueur (aucune saisie parallèle qui les contournerait).
+
+**Tarifer les lots sans prix (§3 septvicies, suite).** Sur le critère « Lots avec prix de vente » du bloc de préparation, **💰 Tarifer les lots sans prix** ouvre une fenêtre : par programme, le nombre de lots sans prix et leur surface, et **une seule saisie, le prix au m²**. L'aperçu (nombre de lots, total) se met à jour en direct ; **Appliquer** (avec confirmation) donne à chaque lot surface × prix au m² (`prix_mode` « m2 », autres champs conservés) et journalise `LOTS_TARIFICATION_GROUPEE`.
+
+**Garde-fous** : aucun prix n'est inventé (un programme sans prix saisi n'est pas touché) ; seuls les lots **disponibles, sans prix, avec surface** sont tarifés ; les lots **réservés, vendus ou rattachés à un souscripteur ne sont jamais modifiés** (leur prix relève de la négociation ou du contrat) ; un lot déjà tarifé n'est pas modifié ; droit d'accès au module Lots requis.
+
+Tests : `tests-caisse/foncier-territoire-tarif-lots.test.js`.
