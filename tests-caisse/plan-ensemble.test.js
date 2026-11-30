@@ -116,11 +116,10 @@ test('cohérence : mentions juridiques identiques dans l\'ERP et le portail ; SQ
   assert.match(sql, /data:image\/\(jpeg\|png\|webp\)/); assert.match(sql, /<> 'approuve' or length\(trim/);
 });
 
-test('aucune fonction de premier niveau n\'est déclarée deux fois dans l\'ERP (la seconde écrase silencieusement la première : « fonPlanRetirer » a ainsi cassé le retrait d\'un plan publié)', () => {
+test('aucune fonction de premier niveau n\'est déclarée deux fois dans l\'ERP (la seconde écrase silencieusement la première : « fonPlanRetirer » a ainsi cassé le retrait d\'un plan publié ; un remplacement voulu se fait en renommant l\'ancienne, comme chargerPrixAncien)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'menko-immo.html'), 'utf8'), vus = {}, doubles = [];
   src.split('\n').forEach((l, i) => { const m = /^(?:async )?function ([A-Za-z_$][\w$]*)\(/.exec(l); if (m) { if (vus[m[1]]) doubles.push(m[1] + ' (lignes ' + vus[m[1]] + ' et ' + (i + 1) + ')'); else vus[m[1]] = i + 1; } });
-  /* Doublon connu, hors périmètre de ce test : chargerPrix (prix unitaires / ressources EDS). À corriger séparément puis retirer d'ici. */
-  const inconnus = doubles.filter((d) => !/^chargerPrix /.test(d)); assert.deepEqual(inconnus, []);
+  assert.deepEqual(doubles, []);
 });
 test('calage d\'un plan : le retrait d\'un point de calage ne touche pas la publication d\'un plan d\'ensemble', async () => {
   const app = await ouvrirApp();
