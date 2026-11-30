@@ -40571,7 +40571,7 @@ async function ventilerCoutFoncierProgramme(progId) {
   var parc = (DATA.parcelles || []).find(function(p){ return p.id === prog.parcelle_id; });
   if (!parc) { toast('Aucune parcelle liée à ce programme (renseignez parcelle_id).', 'error'); return 0; }
   var N = function(v){ return parseFloat(v) || 0; };
-  var coutFoncier = N(parc.cout_total) || (N(parc.prix_acq)+N(parc.frais_mutation)+N(parc.frais_bornage)+N(parc.frais_notaire));
+  var coutFoncier = N(parc.cout_total) || fonCoutAcquisition(parc).total;
   if (coutFoncier <= 0) { toast('Coût foncier de la parcelle nul — rien à ventiler.', 'error'); return 0; }
 
   var lots = (DATA.lots || []).filter(function(l){ return l.programme_id === progId; });
@@ -74909,6 +74909,65 @@ function bpInit() {
   bpRender();
 }
 
+/* ═══ Interconnexions comptabilité ↔ droits et procédures foncières ↔ bilan de promotion ═══
+   Une seule règle du coût d'acquisition (fonCoutAcquisition) alimente la comptabilité, le bilan de promotion et la ventilation par lot.
+   Les coûts fonciers HORS acquisition sont lus à part : indemnités de purge des protocoles signés ou réitérés, et frais du titre à la charge du promoteur
+   (hors TVA déductible, hors frais avancés pour un souscripteur, hors frais annulés). Ils ne sont inclus dans la marge que si le programme le demande
+   (inclure_couts_fonciers_compl) : la politique d'incorporation (charge ou coût du terrain) est à trancher avec l'expert-comptable (cahier FUR-502). */
+function fonCoutsFonciersComplementaires(parcelleId, progId) {
+  var N = function (v) { return parseFloat(v) || 0; }, purge = { total: 0, lignes: [] }, titre = { total: 0, lignes: [], non_comptabilise: 0 };
+  (DATA.protocoles_purge_fonciers || []).forEach(function (x) {
+    if (!(x.statut === 'signe' || x.statut === 'reitere') || !(N(x.montant) > 0)) return;
+    if (!((parcelleId && x.parcelle_id === parcelleId) || (progId && x.programme_id === progId))) return;
+    purge.total += N(x.montant); purge.lignes.push({ ref: x.reference || x.id, montant: N(x.montant), statut: x.statut });
+  });
+  var lotIds = (DATA.lots || []).filter(function (l) { return progId && l.programme_id === progId; }).map(function (l) { return l.id; });
+  (DATA.dossiers_fonciers || []).forEach(function (d) {
+    if (d.niveau !== 'individuel' || d.statut === 'annule') return;
+    var lie = (parcelleId && d.parcelle_id === parcelleId) || (d.lots_ids || [d.lot_id]).some(function (id) { return id && lotIds.indexOf(id) !== -1; }); if (!lie) return;
+    (d.frais_titre || []).forEach(function (f) {
+      if (f.statut === 'annule' || f.charge === 'souscripteur') return;
+      var ht = N(f.montant_ht); titre.total += ht; titre.lignes.push({ ref: d.reference || d.id, nature: (FC_FRAIS_TITRE[f.nature] || {}).lib || f.nature, ht: ht, statut: f.statut });
+      if (f.statut === 'saisi') titre.non_comptabilise += ht;
+    });
+  });
+  return { purge: purge, titre: titre, total: purge.total + titre.total };
+}
+/* Rapproche le coût foncier du bilan et l'écriture d'acquisition passée en comptabilité. */
+function bpReconciliationFoncier(progId) {
+  var prog = (DATA.programmes || []).find(function (p) { return p.id === progId; }) || {}, parc = prog.parcelle_id ? (DATA.parcelles || []).find(function (p) { return p.id === prog.parcelle_id; }) : null;
+  if (!parc) return { etat: 'sans_parcelle', bilan: 0, compta: 0, ecart: 0 };
+  var bilan = fonCoutAcquisition(parc).total, mode = fonTraitementCompta(parc), e = (DATA.ecritures || []).find(function (x) { return x.id === 'ecr_acq_parcelle_' + parc.id; });
+  if (!mode) return { etat: 'sans_traitement', bilan: bilan, compta: 0, ecart: 0, parcelle: parc.ref || parc.id };
+  if (!e) return { etat: bilan > 0 ? 'non_comptabilisee' : 'rien', bilan: bilan, compta: 0, ecart: bilan, mode: mode, parcelle: parc.ref || parc.id };
+  var compta = parseFloat(e.montant) || 0, ecart = Math.round(bilan - compta);
+  return { etat: ecart === 0 ? 'egal' : 'ecart', bilan: bilan, compta: compta, ecart: ecart, mode: mode, parcelle: parc.ref || parc.id, ref: e.ref || e.id };
+}
+async function bpBasculerComplements(progId) {
+  var prog = (DATA.programmes || []).find(function (p) { return p.id === progId; }); if (!prog) return;
+  if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier ce programme.', 'error'); return; }
+  prog.inclure_couts_fonciers_compl = prog.inclure_couts_fonciers_compl !== true; await dbPut('programmes', prog); if (typeof syncToSupabase === 'function') syncToSupabase('pi_programmes', prog);
+  try { logAction('BILAN_COUTS_FONCIERS_COMPL', (prog.nom || prog.id) + ' : ' + (prog.inclure_couts_fonciers_compl ? 'inclus dans la marge' : 'exclus de la marge')); } catch (e) {}
+  bpRender();
+}
+function bpComplementsHtml(b, progId, row) {
+  var c = b.compl; if (!c || !(c.total > 0)) return '';
+  var h = '', inc = b.inclureCompl, nota = inc ? '' : ' <small style="color:var(--dim);">(hors marge)</small>';
+  if (c.purge.total > 0) h += row('Indemnités de purge (protocoles signés)' + nota, fmtF(c.purge.total) + ' F', inc ? 'var(--rouge)' : 'var(--or)');
+  if (c.titre.total > 0) h += row('Frais du titre à la charge du promoteur (HT)' + nota, fmtF(c.titre.total) + ' F' + (c.titre.non_comptabilise > 0 ? ' · dont ' + fmtF(c.titre.non_comptabilise) + ' F non encore comptabilisés' : ''), inc ? 'var(--rouge)' : 'var(--or)');
+  h += '<div style="font-size:11px;color:var(--dim);padding:6px 0;"><label style="cursor:pointer;"><input type="checkbox" ' + (inc ? 'checked ' : '') + 'onchange="bpBasculerComplements(\'' + escHtml(progId) + '\')"> Inclure ces coûts dans la marge</label>'
+    + (inc ? '' : ' — marge si inclus : <b>' + fmtF(b.marge - c.total) + ' F</b> (au lieu de ' + fmtF(b.marge) + ' F)') + '. Politique d\'incorporation à valider avec l\'expert-comptable.</div>';
+  return h;
+}
+function bpReconciliationHtml(progId, row) {
+  var r = bpReconciliationFoncier(progId), txt, col = 'var(--dim)';
+  if (r.etat === 'egal') { txt = 'comptabilisée : ' + fmtF(r.compta) + ' F — identique au bilan'; col = 'var(--vert)'; }
+  else if (r.etat === 'ecart') { txt = 'écriture ' + fmtF(r.compta) + ' F ≠ bilan ' + fmtF(r.bilan) + ' F (écart ' + fmtF(r.ecart) + ' F) : le coût a changé depuis l\'écriture, passer une écriture corrective'; col = 'var(--rouge)'; }
+  else if (r.etat === 'non_comptabilisee') { txt = 'non comptabilisée (' + fmtF(r.bilan) + ' F au bilan)'; col = 'var(--or)'; }
+  else if (r.etat === 'sans_traitement') txt = 'traitement comptable de la parcelle non choisi (immobilisation ou stock)';
+  else return '';
+  return row('Acquisition en comptabilité' + (r.parcelle ? ' — ' + escHtml(r.parcelle) : ''), '<span style="font-size:11px;">' + txt + '</span>', col);
+}
 function bpCompute(progId) {
   var prog = (DATA.programmes || []).find(function(p){ return p.id === progId; }) || {};
   var lots = (DATA.lots || []).filter(function(l){ return l.programme_id === progId; });
@@ -74961,7 +75020,9 @@ function bpCompute(progId) {
 
   /* Coût foncier : parcelle d'origine (acquisition + frais) */
   var parc = parcelleId ? (DATA.parcelles || []).find(function(p){ return p.id === parcelleId; }) : null;
-  var coutFoncier = parc ? ((parseFloat(parc.prix_acq)||0)+(parseFloat(parc.frais_mutation)||0)+(parseFloat(parc.frais_bornage)||0)+(parseFloat(parc.frais_notaire)||0)) : 0;
+  var coutFoncier = parc ? fonCoutAcquisition(parc).total : 0;   /* règle unique : la même que la comptabilité (fonCoutAcquisition) */
+  /* Coûts fonciers hors acquisition (purge, frais du titre à la charge du promoteur) : affichés à part ; inclus dans la marge seulement si le programme le demande. */
+  var compl = fonCoutsFonciersComplementaires(parcelleId, progId), inclureCompl = prog.inclure_couts_fonciers_compl === true, coutFoncierCompl = inclureCompl ? compl.total : 0;
 
   /* Coût travaux : conventions du programme (montant_ht = marché HT) */
   var convs = (DATA.conventions || []).filter(function(c){ return c.programme_id === progId; });
@@ -75005,7 +75066,7 @@ function bpCompute(progId) {
   var caLotsReserves = Math.max(0, caLotsVendus - caLotsVendusReel);
   var produitsRealises = caLotsVendusReel + caCessions;
   var produitsPotentiel = caLotsPotentiel + caCessions;
-  var couts = coutFoncier + coutTravaux + coutsAnnexes;
+  var couts = coutFoncier + coutFoncierCompl + coutTravaux + coutsAnnexes;
   var marge = produits - couts;
   var margeRealisee = produitsRealises - couts;
   var tauxMargeRealisee = produitsRealises > 0 ? (margeRealisee / produitsRealises * 100) : 0;
@@ -75042,7 +75103,7 @@ function bpCompute(progId) {
     caLogementReel:caLogementReel, caTerrainReel:caTerrainReel,
     lotsVilla:lotsVilla, lotsImmeuble:lotsImmeuble, lotsVendusVilla:lotsVendusVilla, lotsVendusImmeuble:lotsVendusImmeuble,
     caVillaEngage:caVillaEngage, caImmeubleEngage:caImmeubleEngage,
-    cessions:cessions, caCessions:caCessions, encaisse:encaisse, coutFoncier:coutFoncier, coutTravaux:coutTravaux,
+    cessions:cessions, caCessions:caCessions, encaisse:encaisse, coutFoncier:coutFoncier, coutTravaux:coutTravaux, compl:compl, inclureCompl:inclureCompl, coutFoncierCompl:coutFoncierCompl,
     caLotsVendusReel:caLotsVendusReel, caLotsReserves:caLotsReserves, produitsRealises:produitsRealises, margeRealisee:margeRealisee, tauxMargeRealisee:tauxMargeRealisee,
     coutHonoTech:coutHonoTech, coutCommercial:coutCommercial, coutFinancier:coutFinancier, coutAleas:coutAleas, coutsAnnexes:coutsAnnexes,
     situationsPayees:situationsPayees, situationsReglees:situationsReglees, produits:produits, produitsPotentiel:produitsPotentiel, couts:couts,
@@ -75100,6 +75161,7 @@ function bpRender() {
 
   document.getElementById('bp-couts').innerHTML =
     row('Foncier (acquisition + frais)', fmtF(b.coutFoncier)+' F', 'var(--rouge)')
+    + bpReconciliationHtml(progId, row) + bpComplementsHtml(b, progId, row)
     + row('Marchés travaux (conventions)', fmtF(b.coutTravaux)+' F', 'var(--rouge)')
     + (b.coutHonoTech>0 ? row('Conception / honoraires techniques', fmtF(b.coutHonoTech)+' F', 'var(--rouge)') : '')
     + (b.coutCommercial>0 ? row('Frais commerciaux (commissions)', fmtF(b.coutCommercial)+' F', 'var(--rouge)') : '')

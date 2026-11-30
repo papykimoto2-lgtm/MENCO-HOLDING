@@ -139,8 +139,13 @@ Légende : **E** existant · **A** à adapter · **N** nouveau. Priorité : P1 i
 | FUR-506 | Comptes par défaut paramétrables ; écriture bloquée si compte manquant | E | P1 |
 | FUR-507 | Pas de suppression d'écriture validée ; contre-passation uniquement | E | P1 |
 | FUR-508 | Taux fiscaux (enregistrement 4 %, conservation 0,4 %) saisis au poste et mémorisés sur le navigateur ; paramétrage partagé par année : **non réalisé** ; taux à faire valider par l'expert-comptable | E (partiel) | P2 |
+| FUR-509 | **Règle unique du coût d'acquisition** : le bilan de promotion, la comptabilité et la ventilation par lot utilisent la même fonction (`fonCoutAcquisition`) | A | P1 |
+| FUR-510 | **Bilan de promotion — coûts fonciers hors acquisition** : indemnités de purge (protocoles signés ou réitérés) et frais du titre à la charge du promoteur (HT, hors frais avancés pour un souscripteur, hors annulés, dossiers individuels) affichés **à part** ; inclus dans la marge seulement par choix du programme (case « Inclure ces coûts dans la marge »), avec la marge « si inclus » affichée. Politique d'incorporation à valider avec l'expert-comptable (voir FUR-502) | A | P1 |
+| FUR-511 | **Réconciliation bilan ↔ comptabilité** : l'acquisition du bilan est comparée à l'écriture `ecr_acq_parcelle_<id>` : identique, écart (le coût a changé depuis l'écriture : passer une écriture corrective), non comptabilisée, traitement comptable non choisi | A | P1 |
+| FUR-512 | Frais du titre **mère** (ACD, TF mère), redevances de contrats fonciers encaissées, droits sur transfert de propriété : **non saisis / non comptabilisés** aujourd'hui, en attente de la décision comptable | E | P2 |
 
 > Les numéros de comptes et la politique stock/immobilisation sont à confirmer avec l'expert-comptable avant mise en production.
+> Les 8 décisions en attente (purge, droits, titre individuel et mère, redevances, contrepartie, transfert, taux) sont rassemblées dans la note `docs/NOTE_EXPERT_COMPTABLE_FONCIER.md`.
 
 ## 5. Modèle de données (cible)
 
