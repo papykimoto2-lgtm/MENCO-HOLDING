@@ -302,6 +302,8 @@ Bouton **📚 SDUGA 2014** (Foncier › Territoire › en-tête des couches). Il
 | SDUGA 2014 — équipements et espaces verts | SDUGA | Information | 254 |
 | SDUGA 2014 — port et infrastructures | Infrastructure | À surveiller | 8 |
 
+**Contrôle d'envoi.** « Enregistré » ne veut pas dire « en base » : l'écriture locale réussit même si Supabase ne reçoit rien. Après le chargement, l'ERP tente l'envoi puis affiche le résultat (et le journalise : `FONCIER_SDUGA_ENVOI`). Causes signalées : base non configurée, poste hors ligne, aucune session du personnel, enregistrements refusés par la base (quarantaine), ou en attente (une erreur 404 / « relation does not exist » indique que `foncier_territoire_l18.sql` ou `foncier_plans_fonciers.sql` n'a pas été exécuté sur le projet).
+
 **Plans** (🗂 Plans, fonds de lecture sans contrôle) : « voirie, réseaux et limites » (172 tracés) et « plan de masse : lots, îlots, traits de construction » (961 tracés).
 
 **À valider avant de s'y fier**
