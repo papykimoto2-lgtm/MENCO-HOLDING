@@ -120688,6 +120688,7 @@ function fonTerritoireSimuler(r, type, prm) {
   if (r.interdit_pct) m.alertes.push(r.interdit_pct + ' % du secteur est sous inconstructible (retiré de la surface aménageable).');
   if (pc.sous_condition) m.alertes.push(Math.round(pc.sous_condition) + ' % du secteur est constructible sous condition : ' + (100 - Math.min(100, pcSc)) + ' % de cette part est retiré (hypothèse à confirmer auprès de l\'urbanisme).');
   if (pc.alerte) m.alertes.push(Math.round(pc.alerte) + ' % du secteur est classé « à surveiller » : non retiré, à vérifier.');
+  m.vrd = vrd; m.acq = acq;
   m.hypotheses = ['Part constructible des zones sous condition : ' + pcSc + ' %', 'Voirie ' + pv + ' %, espaces verts ' + pg + ' %, équipements ' + pe + ' % de la surface aménageable', 'Coût des VRD ' + vrd + ' FCFA/m² aménageable', 'Acquisition ' + acq + ' FCFA/m² de secteur'];
   return m;
 }
@@ -120712,10 +120713,68 @@ function fonTerritoireSimuOuvrir(zoneId) {
   el.innerHTML = '<div style="font-weight:700;font-size:14px;margin-bottom:4px;">🏗 Simuler « ' + escHtml(r.nom) + ' » (' + r.ha + ' ha)</div>'
     + '<label>Typologie <select id="fon-sim-type">' + Object.keys(FON_TER_SIMU_TYPES).map(function (k) { return '<option value="' + k + '">' + escHtml(FON_TER_SIMU_TYPES[k].lib) + '</option>'; }).join('') + '</select></label>'
     + '<div style="margin-top:6px;">' + I('sc', 'Sous condition constructible (%)', 100) + I('voirie', 'Voirie (%)') + I('vert', 'Espaces verts (%)') + I('equip', 'Équipements (%)') + I('lot', 'Taille de lot (m²)') + I('cos', 'COS') + I('logement', 'Logement (m²)') + I('prix', 'Prix FCFA/m²') + I('vrd', 'VRD FCFA/m²') + I('acq', 'Acquisition FCFA/m²', 110) + '</div>'
-    + '<div id="fon-sim-res" style="margin-top:6px;"></div><div style="margin-top:8px;"><button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'fon-ter-simu\').remove()">Fermer</button></div>';
+    + '<div id="fon-sim-res" style="margin-top:6px;"></div><div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="fonTerritoireScenarioAjouter()">+ Mémoriser comme scénario</button> <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'fon-ter-simu\').remove()">Fermer</button></div><div id="fon-sim-comp"></div>';
   document.body.appendChild(el);
   var charger = function () { var T = FON_TER_SIMU_TYPES[document.getElementById('fon-sim-type').value]; ['voirie', 'vert', 'equip', 'lot', 'cos', 'logement', 'prix', 'vrd'].forEach(function (k) { var i = document.getElementById('fon-sim-' + k); i.value = T[k] === undefined ? '' : T[k]; i.disabled = T[k] === undefined && k !== 'prix'; }); document.getElementById('fon-sim-sc').value = 50; document.getElementById('fon-sim-acq').value = fonTerritoireSimuAcq(r) || 0; fonTerritoireSimuCalculer(); };
   document.getElementById('fon-sim-type').addEventListener('change', charger); el.querySelectorAll('input').forEach(function (i) { i.addEventListener('input', fonTerritoireSimuCalculer); }); charger();
+}
+/* ═══ Comparaison de scénarios d'aménagement sur un même secteur ═══
+   Jusqu'à 4 scénarios (typologie + hypothèses) calculés par le même simulateur, présentés côte à côte avec leurs hypothèses, un test de sensibilité
+   (prix −10 %, VRD +20 %) et une fiabilité. Un scénario n'est jamais « confirmé » : c'est une simulation. Il est « probable » quand prix ET acquisition
+   sont des chiffres saisis, « signal à vérifier » quand le prix est celui par défaut du simulateur SIG, absent, ou que l'acquisition est à 0.
+   Le classement ne porte que sur les scénarios dont la marge est calculable ; il aide à discuter, il ne désigne pas « le bon » programme.
+   Indicatif : ni permis de lotir, ni autorisation d'urbanisme, ni avis de valeur ; aucune projection dans le temps. */
+var FON_TER_SCEN_MAX = 4;
+function fonTerritoireScenarioCalculer(r, sc) {
+  var T = FON_TER_SIMU_TYPES[sc.type]; if (!T) return null; var prm = Object.assign({}, sc.prm || {}), m = fonTerritoireSimuler(r, sc.type, prm); if (!m) return null;
+  var prixSaisi = prm.prix !== undefined && prm.prix !== '' && parseFloat(prm.prix) !== parseFloat(T.prix), acqSaisie = parseFloat(prm.acq) > 0, raisons = [];
+  if (m.marge === null) raisons.push('prix de vente non renseigné');
+  else if (!prixSaisi) raisons.push('prix de vente par défaut du simulateur (à remplacer par vos chiffres)');
+  if (!acqSaisie) raisons.push('coût d\'acquisition à 0 ou inconnu');
+  var sens = { prix: null, vrd: null };
+  if (m.marge !== null) { sens.prix = fonTerritoireSimuler(r, sc.type, Object.assign({}, prm, { prix: m.prix * 0.9 })).marge; }
+  sens.vrd = fonTerritoireSimuler(r, sc.type, Object.assign({}, prm, { vrd: m.vrd * 1.2 })).marge;
+  return { nom: sc.nom || T.lib, type: sc.type, prm: prm, m: m, fiab: raisons.length ? 'signal' : 'probable', raisons: raisons.length ? raisons : ['prix et acquisition saisis ; reste une simulation'], sens: sens };
+}
+function fonTerritoireScenariosComparer(r, scenarios) {
+  var L = (scenarios || []).slice(0, FON_TER_SCEN_MAX).map(function (s) { return fonTerritoireScenarioCalculer(r, s); }).filter(Boolean);
+  var classables = L.filter(function (x) { return x.m.marge !== null; }).sort(function (a, b) { return b.m.marge - a.m.marge; });
+  L.forEach(function (x) { var i = classables.indexOf(x); x.rang = i < 0 ? null : i + 1; });
+  var ref = L[0]; L.forEach(function (x) { x.ecart_marge = (ref && x !== ref && x.m.marge !== null && ref.m.marge !== null) ? x.m.marge - ref.m.marge : null; });
+  var notes = []; if (L.length < 2) notes.push('Ajoutez au moins deux scénarios pour comparer.');
+  if (L.length && classables.length < L.length) notes.push('Scénario(s) sans marge calculable : exclus du classement.');
+  if (L.some(function (x) { return x.m.type === 'equipements'; })) notes.push('Les équipements collectifs n\'ont pas de recette : ils ne se comparent pas sur la marge.');
+  return { secteur: r.nom, ha: r.ha, scenarios: L, meilleur: classables[0] ? classables[0].nom : null, notes: notes };
+}
+function fonTerritoireScenariosHtml(c) {
+  var E = escHtml, F = function (v) { return v === null || v === undefined ? '—' : Math.round(v).toLocaleString('fr-FR'); }, S = c.scenarios; if (!S.length) return '<div style="font-size:12px;color:var(--dim);">Aucun scénario mémorisé.</div>';
+  var ligne = function (lib, fn) { return '<tr><td>' + lib + '</td>' + S.map(function (x) { return '<td style="text-align:right;">' + fn(x) + '</td>'; }).join('') + '</tr>'; };
+  var vol = function (x) { return x.m.nb_logements !== undefined ? x.m.nb_logements + ' logt' : x.m.nb_lots !== undefined ? x.m.nb_lots + ' lots' : '—'; };
+  var h = '<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th></th>' + S.map(function (x) { return '<th style="text-align:right;">' + E(x.nom) + '<br><small style="font-weight:400;">' + E(FON_TER_SIMU_TYPES[x.type].lib) + '</small></th>'; }).join('') + '</tr></thead><tbody>'
+    + ligne('Surface cessible (m²)', function (x) { return F(x.m.cessible_m2); }) + ligne('Lots / logements', vol) + ligne('Investissement (FCFA)', function (x) { return F(x.m.investissement); }) + ligne('Recette (FCFA)', function (x) { return x.m.recette === null ? 'non calculée' : F(x.m.recette); })
+    + ligne('<b>Marge (FCFA)</b>', function (x) { return x.m.marge === null ? '—' : '<b style="color:' + (x.m.marge < 0 ? '#dc2626' : '#16a34a') + ';">' + F(x.m.marge) + '</b>' + (x.m.taux_marge !== null ? '<br><small>' + x.m.taux_marge + ' %</small>' : ''); })
+    + ligne('Écart de marge vs « ' + E(S[0].nom) + ' »', function (x) { return x.ecart_marge === null ? '—' : (x.ecart_marge > 0 ? '+' : '') + F(x.ecart_marge); })
+    + ligne('Marge si prix −10 %', function (x) { return F(x.sens.prix); }) + ligne('Marge si VRD +20 %', function (x) { return F(x.sens.vrd); })
+    + ligne('Rang (marge)', function (x) { return x.rang === null ? 'non classé' : x.rang + (x.rang === 1 ? ' ★' : ''); })
+    + ligne('Fiabilité', function (x) { return fonTerritoireFiabBadge(x.fiab) || '—'; }) + '</tbody></table></div>'
+    + '<ul style="font-size:11px;color:#475569;margin:6px 0 0 16px;">' + S.map(function (x) { return '<li><b>' + E(x.nom) + '</b> : ' + E(x.raisons.join(' ; ')) + ' — ' + x.m.hypotheses.map(E).join(' · ') + '</li>'; }).join('') + '</ul>';
+  if (c.notes.length) h += '<ul style="font-size:11px;color:#b45309;margin:4px 0 0 16px;">' + c.notes.map(function (n) { return '<li>' + E(n) + '</li>'; }).join('') + '</ul>';
+  return h + '<div style="font-size:11px;color:#475569;margin-top:6px;"><b>Comparaison technique : elle aide à discuter, elle ne désigne pas le « bon » programme et ne vaut ni autorisation d\'urbanisme ni avis de valeur.</b></div>';
+}
+function fonTerritoireScenarioAjouter() {
+  var s = FON_TER.simu; if (!s || !s.resultat) return; s.scenarios = s.scenarios || [];
+  if (s.scenarios.length >= FON_TER_SCEN_MAX) { toast('Quatre scénarios au plus : retirez-en un.', 'error'); return; }
+  var V = function (k) { var el = document.getElementById('fon-sim-' + k); return el && !el.disabled ? el.value : undefined; }, type = document.getElementById('fon-sim-type').value;
+  s.scenarios.push({ nom: String(prompt('Nom du scénario :', FON_TER_SIMU_TYPES[type].lib + ' ' + (s.scenarios.length + 1)) || '').trim() || (FON_TER_SIMU_TYPES[type].lib + ' ' + (s.scenarios.length + 1)), type: type,
+    prm: { sc_constructible: V('sc'), voirie: V('voirie'), vert: V('vert'), equip: V('equip'), lot: V('lot'), cos: V('cos'), logement: V('logement'), prix: V('prix'), vrd: V('vrd'), acq: V('acq') } });
+  fonTerritoireScenariosMaj();
+}
+function fonTerritoireScenarioRetirer(i) { var s = FON_TER.simu; if (!s || !s.scenarios) return; s.scenarios.splice(i, 1); fonTerritoireScenariosMaj(); }
+function fonTerritoireScenariosMaj() {
+  var s = FON_TER.simu, host = document.getElementById('fon-sim-comp'); if (!s || !host) return; var r = ((FON_TER.rech && FON_TER.rech.retenus) || []).filter(function (x) { return x.zone_id === s.zone_id; })[0]; if (!r) return;
+  var c = fonTerritoireScenariosComparer(r, s.scenarios || []); s.comparaison = c; var dlg = document.getElementById('fon-ter-simu'); if (dlg) dlg.style.width = c.scenarios.length > 1 ? '880px' : '400px';
+  host.innerHTML = '<div style="font-weight:600;margin:8px 0 4px;">Scénarios mémorisés (' + c.scenarios.length + ' / ' + FON_TER_SCEN_MAX + ')</div>' + fonTerritoireScenariosHtml(c)
+    + (c.scenarios.length ? '<div style="margin-top:4px;">' + c.scenarios.map(function (x, i) { return '<button type="button" class="btn btn-secondary btn-sm" onclick="fonTerritoireScenarioRetirer(' + i + ')">Retirer « ' + escHtml(x.nom) + ' »</button> '; }).join('') + '</div>' : '');
 }
 /* Coût d'acquisition moyen au m² des parcelles MENCO du secteur, s'il est connu (sinon 0, signalé dans la simulation). */
 function fonTerritoireSimuAcq(r) {
