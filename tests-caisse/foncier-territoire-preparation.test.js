@@ -1,0 +1,53 @@
+/* Territoire : état de préparation des données avant toute projection (aucune projection produite). */
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { ouvrirApp, fermerNavigateur } = require('./harness');
+after(fermerNavigateur);
+
+const L = (o) => Object.assign({ sans_contour: false, sans_superficie: false, datum_a_confirmer: false }, o);
+const COUCHE = (o) => Object.assign({ id: 'c', nom: 'C', type: 'sduga', statut: 'officiel', source: 'Décret', date_source: '2023-01-01', version: '1' }, o);
+
+test('rien de chargé : projection non recommandée, critères bloquants nommés avec leur remède', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(() => { DATA.lots = []; DATA.cessions_foncieres = []; var R = fonTerritoirePreparation([], { n: 0, valeur: {} }, [], [], []); return { v: R.verdict, b: R.bloquants, ids: R.criteres.filter((c) => c.etat === 'bloquant').map((c) => c.id), act: R.criteres.every((c) => c.etat === 'ok' || (c.pourquoi && c.action)) }; });
+  assert.equal(r.v, 'non_recommandee'); assert.ok(r.ids.includes('couches') && r.ids.includes('officiel') && r.ids.includes('routes') && r.ids.includes('comparables')); assert.equal(r.act, true);
+});
+
+test('seuils : ≥ 80 % = partiel, en dessous = bloquant ; datum à confirmer et zones en doublon détectés', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(([c]) => {
+    var mk = function (o) { return Object.assign({ sans_contour: false, sans_superficie: false, datum_a_confirmer: false }, o); }; 
+    DATA.lots = []; DATA.cessions_foncieres = [];
+    var lignes = []; for (var i = 0; i < 10; i++) lignes.push(mk({ datum_a_confirmer: i < 3, sans_contour: i < 1 }));      /* datum : 7/10 = 70 % → bloquant ; contour : 9/10 → partiel */
+    var z = { id: 'z1', couche_id: 'c', nom: 'Zone B', bbox: [5.0, -4.0, 5.2, -3.8] }, zones = [z, Object.assign({}, z, { id: 'z2' }), { id: 'z3', couche_id: 'c', nom: 'Autre', bbox: [5.0, -4.0, 5.2, -3.8] }];
+    var R = fonTerritoirePreparation(lignes, { n: 10, valeur: { nb_cout: 10 } }, [c], zones, []), g = function (id) { return R.criteres.filter((x) => x.id === id)[0]; };
+    return { contour: g('contour').etat, datum: g('datum').etat, datumPct: g('datum').pct, dbl: g('doublons').etat, dblTxt: g('doublons').pourquoi, cout: g('cout').etat, doublonsFn: fonTerritoireZonesDoublons(zones) };
+  }, [COUCHE()]);
+  assert.equal(r.contour, 'partiel'); assert.equal(r.datum, 'bloquant'); assert.equal(r.datumPct, 70); assert.equal(r.dbl, 'partiel'); assert.match(r.dblTxt, /1 zone\(s\) en doublon/); assert.equal(r.doublonsFn, 1); assert.equal(r.cout, 'ok');
+});
+
+test('verdict : « avec réserves » quand il ne reste que du partiel ; « possible » quand tout est ok', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(([c, route]) => {
+    var mk = function (o) { return Object.assign({ sans_contour: false, sans_superficie: false, datum_a_confirmer: false }, o); }; 
+    DATA.cessions_foncieres = []; DATA.lots = []; for (var i = 0; i < 6; i++) DATA.lots.push({ id: 'l' + i, type: 'terrain', surface: 100, prix: 2000000, prix_m2: 20000 });
+    var bon = []; for (var j = 0; j < 10; j++) bon.push(mk({}));
+    var tout = fonTerritoirePreparation(bon, { n: 10, valeur: { nb_cout: 10 } }, [c, route], [{ id: 'z', couche_id: 'c', nom: 'A', bbox: [5, -4, 5.1, -3.9] }], DATA.lots);
+    var res = fonTerritoirePreparation(bon.map((l, i) => mk({ sans_contour: i === 0 })), { n: 10, valeur: { nb_cout: 10 } }, [c, route], [], DATA.lots);
+    var html = fonTerritoirePreparationHtml(tout), html2 = fonTerritoirePreparationHtml(res);
+    return { tout: tout.verdict, res: res.verdict, html: html, html2: html2, blo: res.bloquants };
+  }, [COUCHE(), COUCHE({ id: 'r', type: 'infrastructure', nom: 'Routes' })]);
+  assert.equal(r.tout, 'possible'); assert.equal(r.res, 'reserves'); assert.equal(r.blo, 0);
+  assert.match(r.html, /Données suffisantes pour une projection/); assert.match(r.html2, /Projection possible avec réserves/); assert.match(r.html2, /Parcelles avec contour/); assert.match(r.html, /Aucune projection n'est produite/);
+});
+
+test('comparables : moins de 5 = bloquant sous 40 %, partiel au-delà ; lots sans prix signalés', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(([c]) => {
+    var mk = function (o) { return Object.assign({ sans_contour: false, sans_superficie: false, datum_a_confirmer: false }, o); }; 
+    DATA.cessions_foncieres = []; DATA.lots = [{ id: 'a', type: 'terrain', surface: 100, prix: 1, prix_m2: 20000 }, { id: 'b', type: 'terrain', surface: 100, prix: 1, prix_m2: 21000 }, { id: 'c', type: 'terrain', surface: 100, prix: 1, prix_m2: 22000 }, { id: 'd', type: 'terrain', surface: 100 }];
+    var R = fonTerritoirePreparation([mk({})], { n: 1, valeur: { nb_cout: 1 } }, [c], [], DATA.lots), g = function (id) { return R.criteres.filter((x) => x.id === id)[0]; };
+    return { comp: g('comparables'), lots: g('prix_lots') };
+  }, [COUCHE()]);
+  assert.equal(r.comp.ok, 3); assert.equal(r.comp.etat, 'partiel'); assert.equal(r.lots.ok, 3); assert.equal(r.lots.total, 4); assert.equal(r.lots.etat, 'bloquant', '75 % < 80 %');
+});
