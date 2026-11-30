@@ -366,7 +366,7 @@ En tête de l'onglet **Territoire**, un tableau de bord lit le **portefeuille de
 
 Principes : **indicatif** (il alerte, n'autorise rien ; l'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées) ; sans couche active, le tableau le dit au lieu d'afficher « tout va bien » ; le calcul se fait par tranches de 30 ms pour ne pas figer l'écran et réutilise le cache des badges de parcelle. Code : `fonTerritoireTableauLigne` (une parcelle), `fonTerritoireTableauAgreger` (totaux), `fonTerritoireTableauHtml`, `fonTerritoireTableauMaj`. Tests : `tests-caisse/foncier-territoire-tableau.test.js`.
 
-Hors périmètre : conserver une recherche de secteurs et alerter quand un secteur devient plus intéressant (la recherche n'est pas enregistrée aujourd'hui).
+
 
 ## 3 septdecies. Recherche de secteurs
 
@@ -429,3 +429,18 @@ Code : `fonTerritoireSimuler` (pure), `fonTerritoireSimuHtml`, `fonTerritoireSim
 Chaque entrée porte : la **cause**, la **version**, la **source** et la **date de la source** ; une **lecture** du changement selon le type de couche (nouvelles infrastructures, infrastructures retirées, périmètres protégés ou d'utilité publique modifiés, zones d'eau modifiées, changements de zonage, avec les noms) ; et les parcelles MENCO **nouvellement exposées** (« aucun → critique » avec la zone, la couche et le % touché) ou **allégées**. Un message d'alerte et une ligne de journal `FONCIER_TERRITOIRE_IMPACT` signalent les parcelles plus exposées.
 
 Limites assumées : une parcelle **sans contour** n'est pas comparée (jamais comptée « sans changement ») ; le niveau « sans couche active » est non contrôlable, donc **activer la toute première couche active ne produit aucune comparaison** ; indicatif, il alerte et n'autorise rien. Les secteurs surveillés gardent leur propre veille (analyse et alertes de secteur, inchangée). Code : `fonTerritoireInstantane`, `fonTerritoireImpact`, `fonTerritoireLectureChangements`, `fonTerritoireVeillePortefeuille`, `fonTerritoireJournalHtml`. Tests : `tests-caisse/foncier-territoire-veille-impact.test.js`.
+
+## 3 duovicies. Recherches enregistrées et alerte « secteur devenu plus intéressant »
+
+Après une recherche de secteurs, **💾 Enregistrer cette recherche** (nom obligatoire) mémorise le cahier des charges (surfaces, inconstructible toléré, distance, couches, pondérations) et la **dernière évaluation**. Elle est ensuite **ré-évaluée en arrière-plan après chaque import, activation ou repositionnement de couche**, et comparée à l'évaluation précédente :
+
+| Évolution | Définition |
+|---|---|
+| 🆕 Nouveau | secteur retenu qui ne l'était pas |
+| ⬆ Plus intéressant | classe supérieure, ou indice +10 points ou plus |
+| ⬇ Dégradé | classe inférieure, ou indice −10 points ou plus |
+| ✖ Perdu | secteur qui n'est plus retenu |
+
+Un secteur est identifié par sa **couche, son nom et sa position (≈ 1 km)** : les zones changent d'identifiant à chaque import. La recherche passe « à examiner » (liste surlignée, alerte dans le message d'import, ligne de journal `FONCIER_RECHERCHE_VEILLE`) ; **✔ Lu** la remet à jour. On peut **relancer** (affiche le résultat), **suspendre / reprendre**, **supprimer** (administrateur, motif).
+
+Limites : la toute première évaluation est l'état de départ (aucune alerte) ; un changement d'indice peut venir d'une pondération ou d'une donnée nouvelle, ce n'est pas un avis de valeur ; indicatif, il alerte et n'autorise rien. **Table cloud** : `supabase/foncier_recherches_territoriales.sql` (**préparé, non exécuté** : à exécuter sur chaque projet avant de s'en servir en ligne ; sans lui, la recherche enregistrée reste dans l'ERP du poste). Magasin local `recherches_territoriales` (base v180). Code : `fonTerritoireRechercheEnregistrer`, `fonTerritoireRecherchesVeille`, `fonTerritoireRechercheDiff`. Tests : `tests-caisse/foncier-territoire-recherches-enregistrees.test.js`.
