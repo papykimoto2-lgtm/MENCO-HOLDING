@@ -29358,7 +29358,7 @@ async function syncFromSupabase() {
    Liste blanche volontaire : tout ce qui n'y figure pas reste local
    (jetons de session, marqueurs propres au poste). */
 var PARAMS_PARTAGES = [
-  'comptes_defaut','caisse_ventilation_map','territoire_reco_decisions','sections_analytiques','exercice_annee',
+  'comptes_defaut','caisse_ventilation_map','territoire_reco_decisions','territoire_projection_hyp','sections_analytiques','exercice_annee',
   'paie_ci','prime_presence','paie_notif_employes','grille_overrides',
   'stock_compta','stock_seuils','stock_reutilisable','dqe_types_custom',
   'af_relance','auto_compta_commissions','pilotage','consolidation','tva',
@@ -120566,6 +120566,90 @@ function fonTerritoirePreparationHtml(R) {
     + R.criteres.map(function (c) { return '<tr><td>' + E(c.lib) + '</td><td style="text-align:right;">' + c.ok + ' / ' + c.total + ' (' + c.pct + ' %)</td><td style="color:' + coul[c.etat] + ';font-weight:600;">' + lib[c.etat] + '</td><td>' + (c.pourquoi ? E(c.pourquoi) + '<br><small style="color:var(--dim);">→ ' + E(c.action) + '</small>' + fonTerritoireCompleterHtml(c) : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
     + '<div style="font-size:11px;color:var(--dim);margin-top:4px;">Aucune projection n\'est produite ici. Les pondérations de l\'indice de potentiel restent à calibrer avec la direction avant toute projection.</div>';
 }
+/* ═══ Projections à 5, 10 et 20 ans : le module fonctionne dès maintenant, avec ses limites AFFICHÉES ═══
+   Trois scénarios (prudent, central, favorable), chacun défini par des HYPOTHÈSES MODIFIABLES et enregistrées (hausse annuelle des prix, part des lots disponibles vendue chaque
+   année, coût de portage annuel). Les valeurs de départ sont arbitraires : à CALIBRER avec la direction ; elles ne viennent d'aucune étude de marché.
+   Résultats par horizon : valeur du foncier détenu (valeur estimée par comparables, sinon « non évaluable »), lots vendus et restants, recette cumulée des lots (prix moyen des lots
+   tarifés), coût de portage cumulé, solde. La valeur du foncier et la recette des lots décrivent les MÊMES terrains : elles ne s'additionnent pas.
+   Fiabilité : jamais « confirmée » ; « probable » seulement si l'état de préparation des données est « possible », sinon « signal à vérifier » avec la liste de ce qui manque.
+   Aucun blocage : une projection non recommandée est calculée ET étiquetée comme telle. Indicatif : ni avis de valeur ni engagement. */
+var FON_TER_PROJ_HORIZONS = [5, 10, 20];
+var FON_TER_PROJ_DEFAUT = { prudent: { lib: 'Prudent', g: 2, abs: 8, portage: 1 }, central: { lib: 'Central', g: 5, abs: 15, portage: 1 }, favorable: { lib: 'Favorable', g: 8, abs: 25, portage: 1 } };
+function fonTerritoireProjectionHyp() {
+  var sauve = ((DATA.params || {}).territoire_projection_hyp) || {}, H = {};
+  Object.keys(FON_TER_PROJ_DEFAUT).forEach(function (k) {
+    var d = FON_TER_PROJ_DEFAUT[k], s = sauve[k] || {}, N = function (v, def, max) { var x = parseFloat(v); return isFinite(x) && x >= 0 && x <= max ? x : def; };
+    H[k] = { lib: d.lib, g: N(s.g, d.g, 50), abs: N(s.abs, d.abs, 100), portage: N(s.portage, d.portage, 50) };
+  }); return H;
+}
+function fonTerritoireProjectionBase(patri, lots) {
+  var V = (patri && patri.valeur) || {}, dispo = (lots || []).filter(function (l) { return l.statut === 'disponible' && !l.client_id; }), tarifes = dispo.filter(function (l) { return (parseFloat(l.prix) || 0) > 0; });
+  return { valeur_estimee: V.nb_estimees ? V.estimee : null, nb_estimees: V.nb_estimees || 0, cout: V.cout || 0, nb_parcelles: (patri && patri.n) || 0, nb_lots: dispo.length, nb_lots_tarifes: tarifes.length,
+    prix_lot_moyen: tarifes.length ? tarifes.reduce(function (s, l) { return s + (parseFloat(l.prix) || 0); }, 0) / tarifes.length : null };
+}
+function fonTerritoireProjeter(base, hyp, horizons) {
+  var H = horizons || FON_TER_PROJ_HORIZONS, max = Math.max.apply(null, H), out = {};
+  Object.keys(hyp).forEach(function (k) {
+    var h = hyp[k], g = 1 + h.g / 100, a = h.abs / 100, restants = base.nb_lots, vendus = 0, recette = 0, rows = {};
+    for (var t = 1; t <= max; t++) {
+      var v = restants * a; vendus += v; restants -= v; if (base.prix_lot_moyen !== null) recette += v * base.prix_lot_moyen * Math.pow(g, t);
+      if (H.indexOf(t) >= 0) { var portage = base.cout * h.portage / 100 * t;
+        rows[t] = { annee: t, valeur: base.valeur_estimee === null ? null : base.valeur_estimee * Math.pow(g, t), lots_vendus: vendus, lots_restants: restants, recette: base.prix_lot_moyen === null ? null : recette, portage: portage, solde: base.prix_lot_moyen === null ? null : recette - portage }; }
+    }
+    out[k] = rows;
+  }); return out;
+}
+function fonTerritoireProjection(patri, lots, prep) {
+  var base = fonTerritoireProjectionBase(patri, lots), hyp = fonTerritoireProjectionHyp(), notes = [], verdict = prep ? prep.verdict : 'non_recommandee';
+  if (base.valeur_estimee === null) notes.push('Valeur du foncier non évaluable : aucune parcelle détenue n\'a d\'estimation (superficie manquante ou moins de 2 comparables).');
+  if (base.prix_lot_moyen === null) notes.push('Recette des lots non évaluable : aucun lot disponible n\'a de prix.');
+  else if (base.nb_lots_tarifes < base.nb_lots) notes.push('Le prix moyen vient de ' + base.nb_lots_tarifes + ' lot(s) tarifé(s) sur ' + base.nb_lots + ' disponible(s) : les lots sans prix sont supposés valoir le prix moyen.');
+  if (!base.nb_lots) notes.push('Aucun lot disponible : pas de ventes projetées.');
+  var manques = prep ? prep.criteres.filter(function (c) { return c.etat !== 'ok'; }).map(function (c) { return c.lib; }) : [];
+  return { base: base, hyp: hyp, res: fonTerritoireProjeter(base, hyp), verdict: verdict, fiab: verdict === 'possible' ? 'probable' : 'signal', manques: manques, notes: notes };
+}
+function fonTerritoireProjectionHtml(P) {
+  var E = escHtml, F = function (v) { return v === null || v === undefined ? '<span style="color:var(--dim);">non évaluable</span>' : Math.round(v).toLocaleString('fr-FR'); }, K = Object.keys(P.hyp);
+  var v = { non_recommandee: ['Projection non recommandée : données insuffisantes', '#dc2626'], reserves: ['Projection avec réserves', '#f59e0b'], possible: ['Données suffisantes : projection indicative', '#16a34a'] }[P.verdict] || ['—', '#64748b'];
+  var h = '<div style="border:1px solid ' + v[1] + ';border-left:4px solid ' + v[1] + ';border-radius:6px;padding:8px;margin-bottom:8px;font-size:12px;"><b style="color:' + v[1] + ';">' + v[0] + '</b> · fiabilité ' + (fonTerritoireFiabBadge(P.fiab) || '')
+    + (P.manques.length ? '<br><small>À compléter dans l\'onglet 🧭 Préparation : ' + P.manques.map(E).join(' · ') + '</small>' : '') + '<br><small>Calculée quand même, pour voir l\'ordre de grandeur : à ne pas utiliser comme engagement.</small></div>';
+  h += '<div style="font-size:12px;font-weight:600;margin:4px 0;">Hypothèses (modifiables, à calibrer avec la direction)</div><div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Scénario</th><th>Hausse annuelle des prix (%)</th><th>Lots vendus par an (% du stock)</th><th>Portage annuel (% du coût)</th></tr></thead><tbody>'
+    + K.map(function (k) { var x = P.hyp[k]; return '<tr><td><b>' + E(x.lib) + '</b></td>' + ['g', 'abs', 'portage'].map(function (c) { return '<td><input type="number" min="0" step="any" data-proj="' + k + '.' + c + '" value="' + x[c] + '" style="width:80px;" oninput="fonTerritoireProjectionMaj(true)"></td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'
+    + '<div style="margin:4px 0 8px;"><button type="button" class="btn btn-primary btn-sm" onclick="fonTerritoireProjectionEnregistrer()">Enregistrer les hypothèses</button> <button type="button" class="btn btn-secondary btn-sm" onclick="fonTerritoireProjectionReinitialiser()">Valeurs de départ</button></div>';
+  var ligne = function (lib, fn) { return '<tr><td>' + lib + '</td>' + K.map(function (k) { return FON_TER_PROJ_HORIZONS.map(function (n) { return '<td style="text-align:right;">' + fn(P.res[k][n]) + '</td>'; }).join(''); }).join('') + '</tr>'; };
+  h += '<div style="font-size:12px;font-weight:600;margin:4px 0;">Projection</div><div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th rowspan="2"></th>' + K.map(function (k) { return '<th colspan="3" style="text-align:center;">' + E(P.hyp[k].lib) + '</th>'; }).join('') + '</tr><tr>'
+    + K.map(function () { return FON_TER_PROJ_HORIZONS.map(function (n) { return '<th style="text-align:right;">' + n + ' ans</th>'; }).join(''); }).join('') + '</tr></thead><tbody>'
+    + ligne('Valeur du foncier détenu (FCFA)', function (r) { return F(r.valeur); }) + ligne('Lots vendus (cumul)', function (r) { return F(r.lots_vendus); }) + ligne('Lots restants', function (r) { return F(r.lots_restants); })
+    + ligne('Recette cumulée des lots (FCFA)', function (r) { return F(r.recette); }) + ligne('Portage cumulé (FCFA)', function (r) { return F(r.portage); }) + ligne('<b>Solde lots − portage (FCFA)</b>', function (r) { return F(r.solde); }) + '</tbody></table></div>';
+  if (P.notes.length) h += '<ul style="font-size:11px;color:#b45309;margin:6px 0 0 16px;">' + P.notes.map(function (n) { return '<li>' + E(n) + '</li>'; }).join('') + '</ul>';
+  return h + '<div style="font-size:11px;color:var(--dim);margin-top:6px;">Base : ' + P.base.nb_parcelles + ' parcelle(s) détenue(s), coût d\'acquisition ' + Math.round(P.base.cout).toLocaleString('fr-FR') + ' FCFA, ' + P.base.nb_lots + ' lot(s) disponible(s). <b>La valeur du foncier et la recette des lots décrivent les mêmes terrains : ne les additionnez pas.</b> Les hypothèses de départ sont arbitraires ; la projection est indicative, ni un avis de valeur ni un engagement.</div>';
+}
+function fonTerritoireProjectionLire() {
+  var o = {}; document.querySelectorAll('#fon-ter-projection-zone input[data-proj]').forEach(function (i) { var p = i.getAttribute('data-proj').split('.'); (o[p[0]] = o[p[0]] || {})[p[1]] = i.value; }); return o;
+}
+function fonTerritoireProjectionMaj(depuisSaisie) {
+  var host = document.getElementById('fon-ter-projection-zone'); if (!host) return;
+  var garde = depuisSaisie ? fonTerritoireProjectionLire() : null, ancien = (DATA.params || {}).territoire_projection_hyp;
+  if (garde) { DATA.params = DATA.params || {}; DATA.params.territoire_projection_hyp = garde; }          /* aperçu : non enregistré tant que l'utilisateur ne l'a pas demandé */
+  var P = fonTerritoireProjection(FON_TER.patrimoine || fonTerritoirePatrimoine(_sigParcellesActives()), DATA.lots, FON_TER.preparation || null); FON_TER.projection = P;
+  var foc = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-proj');
+  host.innerHTML = '<div class="card"><div class="card-title">📈 Projections à 5, 10 et 20 ans</div>' + fonTerritoireProjectionHtml(P) + '</div>';
+  if (garde) { DATA.params.territoire_projection_hyp = ancien; }
+  if (foc) { var i = host.querySelector('input[data-proj="' + foc + '"]'); if (i) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {} } }
+}
+async function fonTerritoireProjectionEnregistrer() {
+  if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier le module Foncier.', 'error'); return; }
+  var lu = fonTerritoireProjectionLire(), H = {}, bad = false;
+  Object.keys(FON_TER_PROJ_DEFAUT).forEach(function (k) { H[k] = {}; ['g', 'abs', 'portage'].forEach(function (c) { var x = parseFloat((lu[k] || {})[c]), max = c === 'abs' ? 100 : 50; if (!isFinite(x) || x < 0 || x > max) bad = true; H[k][c] = x; }); });
+  if (bad) { toast('Hypothèses invalides : pourcentages positifs (lots vendus ≤ 100 %, hausse et portage ≤ 50 %).', 'error'); return; }
+  DATA.params = DATA.params || {}; DATA.params.territoire_projection_hyp = H; DATA.params.id = 'main'; await dbPut('params', DATA.params); if (typeof syncToSupabase === 'function') syncToSupabase('pi_params', DATA.params);
+  try { await logAction('FONCIER_PROJECTION_HYPOTHESES', Object.keys(H).map(function (k) { return k + ' ' + H[k].g + '/' + H[k].abs + '/' + H[k].portage; }).join(' ; ')); } catch (e) {}
+  toast('Hypothèses de projection enregistrées.', 'success'); fonTerritoireProjectionMaj(false);
+}
+async function fonTerritoireProjectionReinitialiser() {
+  if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier le module Foncier.', 'error'); return; }
+  DATA.params = DATA.params || {}; delete DATA.params.territoire_projection_hyp; DATA.params.id = 'main'; await dbPut('params', DATA.params); if (typeof syncToSupabase === 'function') syncToSupabase('pi_params', DATA.params); fonTerritoireProjectionMaj(false);
+}
 /* Calcul par tranches (le contrôle d'une parcelle est coûteux) : l'écran reste réactif, le résultat s'affiche à la fin. */
 async function fonTerritoireTableauMaj() {
   var host = document.getElementById('fon-ter-tableau-zone'); if (!host) return;
@@ -120579,7 +120663,7 @@ async function fonTerritoireTableauMaj() {
   if (jeton !== FON_TER.tbJeton) return; var h2 = document.getElementById('fon-ter-tableau-zone'); if (!h2) return;
   FON_TER.tableau = fonTerritoireTableauAgreger(lignes); h2.innerHTML = cadre(fonTerritoireTableauHtml(FON_TER.tableau) + '<div style="font-size:13px;font-weight:700;margin:14px 0 4px;">🏘 Patrimoine : répartition, évolution, valeur</div>' + fonTerritoirePatrimoineHtml(FON_TER.patrimoine = fonTerritoirePatrimoine(parcelles)));
   var hp = document.getElementById('fon-ter-prep-zone'); if (hp) hp.innerHTML = '<div class="card"><div class="card-title">🧭 Préparation des données avant toute projection</div>' + fonTerritoirePreparationHtml(FON_TER.preparation = fonTerritoirePreparation(lignes, FON_TER.patrimoine, DATA.couches_territoriales, DATA.zones_territoriales, DATA.lots)) + '</div>';
-  fonTerritoireRecoMaj(); fonTerritoireOngletsBadges();
+  fonTerritoireProjectionMaj(false); fonTerritoireRecoMaj(); fonTerritoireOngletsBadges();
 }
 /* ═══ Moteur de recommandations : des règles EXPLICITES et VERSIONNÉES, jamais une boîte noire ═══
    Chaque recommandation dit : quelle règle (et sa version), sur quel objet, POURQUOI (faits relevés), d'après QUELLE source, sous quelles HYPOTHÈSES,
@@ -120978,7 +121062,7 @@ function fonTerritoireSimuCalculer() {
 /* ═══ Territoire en onglets : une tâche par onglet au lieu d'une longue page ═══
    Tableau de bord (portefeuille, patrimoine) · Préparation des données · Recommandations · Secteurs (recherche, simulation, scénarios) · Carte · Couches.
    Les onglets ne font que MONTRER ou CACHER des zones déjà calculées : aucun calcul n'est perdu en changeant d'onglet ; la carte est redimensionnée à son affichage. */
-var FON_TER_ONGLETS = [['tableau', '📊', 'Tableau de bord', 'tableau'], ['prep', '🧭', 'Préparation', 'prep'], ['reco', '💡', 'Recommandations', 'reco'], ['secteurs', '🔎', 'Secteurs', 'recherche'], ['carte', '🗺', 'Carte', 'carte'], ['couches', '🌍', 'Couches', 'liste']];
+var FON_TER_ONGLETS = [['tableau', '📊', 'Tableau de bord', 'tableau'], ['prep', '🧭', 'Préparation', 'prep'], ['reco', '💡', 'Recommandations', 'reco'], ['secteurs', '🔎', 'Secteurs', 'recherche'], ['projection', '📈', 'Projections', 'projection'], ['carte', '🗺', 'Carte', 'carte'], ['couches', '🌍', 'Couches', 'liste']];
 function fonTerritoireOngletsBadges() {
   var nav = document.getElementById('fon-ter-nav'); if (!nav) return; var B = {};
   var prep = FON_TER.preparation; if (prep && prep.bloquants) B.prep = { n: prep.bloquants, c: '#dc2626' }; else if (prep && prep.partiels) B.prep = { n: prep.partiels, c: '#f59e0b' };
@@ -121012,7 +121096,7 @@ function fonTerritoireRender() {
       + '<div style="font-size:12px;margin-bottom:6px;">' + Object.keys(FON_TER_CATEGORIES).map(function (k) { return compte[k] ? '<span style="color:' + FON_TER_COULEURS[k] + ';">●</span> ' + E(FON_TER_CATEGORIES[k]) + ' : <b>' + compte[k] + '</b>' : ''; }).filter(Boolean).join(' · ') + '</div>'
       + (Z.length ? fonTerritoireSvg(Z) + '<div class="table-wrap" style="margin-top:8px;max-height:320px;overflow:auto;"><table style="width:100%;font-size:12px;"><thead><tr><th>Zone</th><th>Catégorie</th><th>Contours</th></tr></thead><tbody>' + Z.slice(0, 200).map(function (z) { return '<tr><td>' + E(z.nom) + '</td><td>' + E(FON_TER_CATEGORIES[z.categorie] || z.categorie) + '</td><td>' + (z.anneaux || []).length + '</td></tr>'; }).join('') + '</tbody></table></div>' + (Z.length > 200 ? '<div style="font-size:11px;color:var(--dim);">200 premières zones affichées.</div>' : '') : '<div style="color:var(--dim);font-size:12px;">Aucune zone : importez un fichier GeoJSON.</div>') + fonTerritoireHistoriqueHtml(c) + '</div>';
   }
-  if (!document.getElementById('fon-ter-liste-zone') || !document.getElementById('fon-ter-tableau-zone') || !document.getElementById('fon-ter-recherche-zone') || !document.getElementById('fon-ter-carte-zone') || !document.getElementById('fon-ter-nav') || !document.getElementById('fon-ter-prep-zone') || !document.getElementById('fon-ter-reco-zone') || !root.contains(document.getElementById('fon-ter-carte-zone'))) {
+  if (!document.getElementById('fon-ter-liste-zone') || !document.getElementById('fon-ter-tableau-zone') || !document.getElementById('fon-ter-recherche-zone') || !document.getElementById('fon-ter-carte-zone') || !document.getElementById('fon-ter-nav') || !document.getElementById('fon-ter-prep-zone') || !document.getElementById('fon-ter-reco-zone') || !document.getElementById('fon-ter-projection-zone') || !root.contains(document.getElementById('fon-ter-carte-zone'))) {
     if (FON_TER.map) { try { FON_TER.map.remove(); } catch (e) {} FON_TER.map = null; FON_TER.pret = false; }
     root.innerHTML = '<div class="tab-nav" id="fon-ter-nav" role="tablist" aria-label="Territoire"></div>' + FON_TER_ONGLETS.map(function (o) { return '<div class="fon-ter-pane" id="fon-ter-p-' + o[0] + '" role="tabpanel" style="display:none;"><div id="fon-ter-' + o[3] + '-zone"></div></div>'; }).join('');
   }

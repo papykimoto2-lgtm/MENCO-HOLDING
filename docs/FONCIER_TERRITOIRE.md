@@ -526,7 +526,7 @@ Tests : `tests-caisse/foncier-territoire-tarif-lots.test.js`.
 
 ## 3 octovicies. Territoire en onglets
 
-Le module Territoire n'est plus une longue page : il s'organise en **six onglets**, une tâche par onglet.
+Le module Territoire n'est plus une longue page : il s'organise en **six onglets**, une tâche par onglet. Un septième, **📈 Projections**, s'y ajoute (voir §3 novovicies).
 
 | Onglet | Contenu |
 |---|---|
@@ -540,3 +540,15 @@ Le module Territoire n'est plus une longue page : il s'organise en **six onglets
 Les onglets ne font que **montrer ou cacher** des zones déjà calculées : changer d'onglet ne recalcule ni ne reconstruit rien, et la carte est redimensionnée à l'affichage de son onglet. Les raccourcis suivent : « Ouvrir les couches » (préparation) mène à l'onglet *Couches*, « Voir sur la carte » et l'audit d'une parcelle mènent à l'onglet *Carte*.
 
 Tests : `tests-caisse/foncier-territoire-tableau.test.js` (onglets). Au passage : correction de l'ordre des lignes de `saveParcelle` (l'alerte territoriale suit directement le toast ; la file de saisie vient après), exigé par `foncier-alerte-parcelle.test.js`.
+
+## 3 novovicies. Projections à 5, 10 et 20 ans
+
+Nouvel onglet **📈 Projections** (septième onglet). Il **calcule dès maintenant**, avec ses limites affichées : une projection « non recommandée » est calculée **et étiquetée comme telle**, avec la liste de ce qui manque dans l'onglet 🧭 Préparation.
+
+**Trois scénarios** (prudent, central, favorable), chacun défini par trois **hypothèses modifiables et enregistrées** (partagées entre postes, journalisées `FONCIER_PROJECTION_HYPOTHESES`) : hausse annuelle des prix (%), part du stock de lots disponibles vendue chaque année (%), coût de portage annuel (% du coût d'acquisition). Les valeurs de départ (2/8/1, 5/15/1, 8/25/1) sont **arbitraires** : elles ne viennent d'aucune étude de marché et sont à calibrer avec la direction.
+
+**Résultats par horizon (5, 10, 20 ans)** : valeur du foncier détenu (valeur estimée × (1 + hausse)^n), lots vendus et restants (absorption décroissante : chaque année, la part indiquée du stock restant), recette cumulée des lots (prix moyen des lots tarifés, indexé), portage cumulé, solde lots − portage. La valeur du foncier et la recette des lots décrivent **les mêmes terrains : elles ne s'additionnent pas**.
+
+**Garde-fous** : jamais « confirmée » ; « probable » seulement si la préparation des données est « possible », sinon « signal à vérifier » ; donnée absente = « non évaluable » (jamais un zéro inventé) ; hypothèses invalides refusées à l'enregistrement et corrompues ignorées ; l'aperçu pendant la saisie n'enregistre rien ; seuls les lots disponibles non rattachés à un souscripteur entrent dans le stock. Indicatif : ni avis de valeur ni engagement.
+
+Tests : `tests-caisse/foncier-territoire-projection.test.js` (calculs vérifiés à la main sur des jeux de test, indépendants des données réelles).
