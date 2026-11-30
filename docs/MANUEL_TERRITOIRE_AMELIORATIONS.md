@@ -2,14 +2,14 @@
 
 **Où** : menu **Foncier › onglet Territoire**. Tout ce qui suit est **indicatif** : le module alerte et aide à décider, il n'autorise jamais une opération (ni permis, ni avis de valeur).
 
-## Les six onglets du module
-**📊 Tableau de bord** · **🧭 Préparation** (pastille = critères bloquants) · **💡 Recommandations** (pastille = à décider) · **🔎 Secteurs** (pastille = recherches à examiner) · **🗺 Carte** · **🌍 Couches**. Changer d'onglet ne recalcule rien. Les boutons de remède mènent d'eux-mêmes au bon onglet.
+## Les sept onglets du module
+**📊 Tableau de bord** · **🧭 Préparation** (pastille = critères bloquants) · **💡 Recommandations** (pastille = à décider) · **🔎 Recherche** (parcelles et secteurs ; pastille = recherches à examiner) · **📈 Projections** · **🗺 Carte** · **🌍 Couches**. Changer d'onglet ne recalcule rien. Les boutons de remède mènent d'eux-mêmes au bon onglet.
 
 ## 0. Ordre conseillé (une fois, puis régulièrement)
 1. Ouvrir l'onglet **🧭 Préparation** : lire le verdict.
 2. Corriger les critères « Bloquant » (§1), puis les « Partiel ».
 3. Travailler avec les alertes, recommandations et simulations (§2 à §6).
-4. Les projections à 5, 10 et 20 ans ne sont **pas** proposées tant que le verdict est « non recommandée ».
+4. Consulter les **📈 Projections** (§6 bis) ; tant que le verdict de préparation est « non recommandée », elles sont calculées mais étiquetées « données insuffisantes ».
 
 ## 1. Mettre les données à niveau (onglet 🧭 Préparation)
 Chaque critère affiche *Mesure* (ex. 16 / 24), *État* (OK / Partiel / Bloquant), *Pourquoi* et un remède cliquable.
@@ -50,11 +50,23 @@ Chaque ligne indique la règle, la justification, la source, les hypothèses, la
 | Opportunité à étudier | secteur à potentiel élevé (toujours « signal » : indice non calibré) |
 
 ## 4. Rechercher un secteur, l'enregistrer, le simuler, comparer
-1. **Onglet 🔎 Secteurs** : fixer surface, inconstructible toléré, distance, couches ; **Chercher**.
+1. **Onglet 🔎 Recherche, carte « Recherche de secteurs »** : fixer surface, inconstructible toléré, distance, couches ; **Chercher**.
 2. **💾 Enregistrer cette recherche** (nom obligatoire) : elle est ré-évaluée après chaque import, activation ou repositionnement de couche ; le résultat « à examiner » est surligné ; **✔ Lu** le remet à jour.
 3. Sur un secteur retenu, **Simuler** : choisir la typologie, ajuster ratios, prix et acquisition ; lire le bilan.
 4. **+ Mémoriser comme scénario** (4 au plus), changer les hypothèses, mémoriser à nouveau : le tableau compare surface cessible, lots/logements, investissement, recette, marge, écart, marge si prix −10 % et VRD +20 %, rang et fiabilité.
 5. Un scénario n'est **jamais « confirmé »** : « probable » seulement si prix et acquisition sont saisis ; sans prix, il n'est pas classé. Les scénarios ne sont pas enregistrés (ils vivent le temps de la fenêtre).
+
+## 4 bis. Densité de population, recherche de parcelles, lotissement
+**Saisir la densité** (onglet 🌍 Couches, bloc 👥 Densité de population) : commune, densité en hab/km², **source** et **année** (obligatoires, ex. RGPH 2021), puis Enregistrer. On peut aussi importer une couche de type « Densité de population » dont chaque zone porte une densité (ou population et superficie). Sans l'un ni l'autre, la densité est « inconnue » et ne bloque rien.
+
+**Chercher une parcelle** (onglet 🔎 Recherche, carte « Recherche de parcelles ») :
+1. Renseigner les critères utiles (référence ou lieu, commune, régime, statut, surface, exposition tolérée, densité, « libre de tout programme »).
+2. **🔎 Chercher des parcelles**. Chaque ligne indique l'exposition et sa certitude, la densité et sa source, et le **lotissement** : *Lotissable* (vert), *À vérifier* (orange) ou *Non lotissable* (gris, avec la raison).
+3. **✏️** ouvre la fiche pour compléter ; **🏗 Lotir** ouvre la simulation de lotissement sur cette parcelle.
+
+**Lotir** : choisir la typologie, ajuster prix, acquisition et **personnes par ménage** ; lire la population attendue, la densité du programme et la densité environnante. Mémoriser plusieurs scénarios pour les comparer (la ligne « Habitants attendus » s'ajoute).
+
+**Chercher un secteur selon la densité** : renseigner densité min et/ou max. Un secteur de densité inconnue reste dans les résultats, avec la mention « critère non évalué ».
 
 ## 5. Repositionner une couche décalée
 Dans la liste des couches, **↔ Repositionner** (administrateur) : décalage, rotation et ancre, avec motif. La couche garde sa trace (« repositionnée à la main ») et ses croisements perdent un cran de certitude.
@@ -62,6 +74,13 @@ Dans la liste des couches, **↔ Repositionner** (administrateur) : décalage, r
 ## 6. Veille et patrimoine
 - Après chaque import ou repositionnement, le journal de veille indique les parcelles devenues exposées ou moins exposées, avec leur certitude.
 - Onglet **📊 Tableau de bord**, bloc **Patrimoine** : répartition par commune et sous-préfecture, acquisitions par année avec cumul, coût d'acquisition, valeur estimée par comparables et plus-value latente. Les totaux partiels sont signalés ; ce n'est **pas une valeur vénale**.
+
+## 6 bis. Projections à 5, 10 et 20 ans (onglet 📈)
+1. Lire le bandeau : verdict et ce qui manque (à compléter dans 🧭 Préparation).
+2. Ajuster les **hypothèses** des trois scénarios (prudent, central, favorable) : hausse annuelle des prix, part du stock de lots vendue par an, portage annuel. Le tableau se met à jour en direct ; **Enregistrer les hypothèses** les conserve (journalisé) ; **Valeurs de départ** les rétablit.
+3. Lire le tableau par horizon : valeur du foncier détenu, lots vendus / restants, recette cumulée, portage, solde. « Non évaluable » = donnée absente, pas un zéro.
+4. Ne pas additionner valeur du foncier et recette des lots : ce sont les mêmes terrains.
+5. Les valeurs de départ sont arbitraires : à calibrer avec la direction avant tout usage de décision.
 
 ## 7. À retenir
 - Aucune recommandation sans couche active ; aucune donnée inventée ; tout total partiel est dit.

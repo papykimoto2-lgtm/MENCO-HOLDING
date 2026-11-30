@@ -43,7 +43,7 @@ test('enregistrer une recherche : nom obligatoire, critères propres, dernière 
     document.getElementById('fon-rech-nom').value = '10–40 ha'; await fonTerritoireRechercheEnregistrer(); var rec = DATA.recherches_territoriales[0];
     return { sans: sans, t1: t1, n: DATA.recherches_territoriales.length, ref: rec.reference, crit: Object.keys(rec.criteres).sort(), nb: rec.dernier.nb, secteurs: Object.keys(rec.dernier.secteurs).length, html: z.textContent };
   }, CRIT);
-  assert.equal(r.sans, 0); assert.match(r.t1, /Donnez un nom/); assert.equal(r.n, 1); assert.match(r.ref, /^REC-\d{4}-001$/); assert.deepEqual(r.crit, ['couches', 'distance_max_km', 'interdit_max_pct', 'poids', 'surface_max_ha', 'surface_min_ha']);
+  assert.equal(r.sans, 0); assert.match(r.t1, /Donnez un nom/); assert.equal(r.n, 1); assert.match(r.ref, /^REC-\d{4}-001$/); assert.deepEqual(r.crit, ['couches', 'densite_max', 'densite_min', 'distance_max_km', 'interdit_max_pct', 'poids', 'surface_max_ha', 'surface_min_ha']);
   assert.equal(r.nb, 1); assert.equal(r.secteurs, 1); assert.match(r.html, /Recherches enregistrées/); assert.match(r.html, /10–40 ha/);
 });
 

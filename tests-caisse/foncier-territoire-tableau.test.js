@@ -76,9 +76,9 @@ test('Territoire en onglets : six onglets, un seul visible à la fois, badges, c
     fonTerritoireOnglet('carte'); var v2 = visibles(); fonTerritoireOnglet('couches'); fonTerritoireOnglet('inconnu');
     var badgeSecteurs = document.querySelector('[data-ter-onglet="secteurs"] .tbadge'); var v3 = visibles();
     fonTerritoireAllerA(5, -4); var v4 = visibles(); fonTerritoireRender();
-    return { noms: noms, depart: depart, v1: v1, actif1: actif1, v2: v2, resized: resized, bs: badgeSecteurs.textContent + '|' + badgeSecteurs.style.display, v3: v3, v4: v4, garde: document.getElementById('fon-ter-liste-zone').getAttribute('data-test'), apres: visibles(), zones: ['tableau', 'prep', 'reco', 'recherche', 'carte', 'liste'].every(function (z) { return !!document.getElementById('fon-ter-' + z + '-zone'); }) };
+    return { noms: noms, depart: depart, v1: v1, actif1: actif1, v2: v2, resized: resized, bs: badgeSecteurs.textContent + '|' + badgeSecteurs.style.display, v3: v3, v4: v4, garde: document.getElementById('fon-ter-liste-zone').getAttribute('data-test'), apres: visibles(), zones: ['tableau', 'prep', 'reco', 'recherche', 'projection', 'carte', 'liste'].every(function (z) { return !!document.getElementById('fon-ter-' + z + '-zone'); }) };
   });
-  assert.equal(r.err, undefined, r.err); assert.deepEqual(r.noms, ['tableau', 'prep', 'reco', 'secteurs', 'carte', 'couches']); assert.deepEqual(r.depart, ['tableau']); assert.deepEqual(r.v1, ['prep']); assert.equal(r.actif1, 'prep'); assert.deepEqual(r.v2, ['carte']);
+  assert.equal(r.err, undefined, r.err); assert.deepEqual(r.noms, ['tableau', 'prep', 'reco', 'secteurs', 'projection', 'carte', 'couches']); assert.deepEqual(r.depart, ['tableau']); assert.deepEqual(r.v1, ['prep']); assert.equal(r.actif1, 'prep'); assert.deepEqual(r.v2, ['carte']);
   assert.equal(r.resized >= 1, true, 'la carte est redimensionnée quand on affiche son onglet'); assert.equal(r.bs, '1|', 'recherche à examiner : badge sur Secteurs'); assert.deepEqual(r.v3, ['tableau'], 'onglet inconnu : retour au tableau de bord');
   assert.deepEqual(r.v4, ['carte'], 'aller à un point de la carte ouvre l\'onglet Carte'); assert.equal(r.garde, 'garde', 'changer d\'onglet ne reconstruit rien'); assert.deepEqual(r.apres, ['carte']); assert.equal(r.zones, true);
 });

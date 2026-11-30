@@ -526,7 +526,7 @@ Tests : `tests-caisse/foncier-territoire-tarif-lots.test.js`.
 
 ## 3 octovicies. Territoire en onglets
 
-Le module Territoire n'est plus une longue page : il s'organise en **six onglets**, une tâche par onglet.
+Le module Territoire n'est plus une longue page : il s'organise en **six onglets**, une tâche par onglet. Un septième, **📈 Projections**, s'y ajoute (voir §3 novovicies).
 
 | Onglet | Contenu |
 |---|---|
@@ -540,3 +540,36 @@ Le module Territoire n'est plus une longue page : il s'organise en **six onglets
 Les onglets ne font que **montrer ou cacher** des zones déjà calculées : changer d'onglet ne recalcule ni ne reconstruit rien, et la carte est redimensionnée à l'affichage de son onglet. Les raccourcis suivent : « Ouvrir les couches » (préparation) mène à l'onglet *Couches*, « Voir sur la carte » et l'audit d'une parcelle mènent à l'onglet *Carte*.
 
 Tests : `tests-caisse/foncier-territoire-tableau.test.js` (onglets). Au passage : correction de l'ordre des lignes de `saveParcelle` (l'alerte territoriale suit directement le toast ; la file de saisie vient après), exigé par `foncier-alerte-parcelle.test.js`.
+
+## 3 novovicies. Projections à 5, 10 et 20 ans
+
+Nouvel onglet **📈 Projections** (septième onglet). Il **calcule dès maintenant**, avec ses limites affichées : une projection « non recommandée » est calculée **et étiquetée comme telle**, avec la liste de ce qui manque dans l'onglet 🧭 Préparation.
+
+**Trois scénarios** (prudent, central, favorable), chacun défini par trois **hypothèses modifiables et enregistrées** (partagées entre postes, journalisées `FONCIER_PROJECTION_HYPOTHESES`) : hausse annuelle des prix (%), part du stock de lots disponibles vendue chaque année (%), coût de portage annuel (% du coût d'acquisition). Les valeurs de départ (2/8/1, 5/15/1, 8/25/1) sont **arbitraires** : elles ne viennent d'aucune étude de marché et sont à calibrer avec la direction.
+
+**Résultats par horizon (5, 10, 20 ans)** : valeur du foncier détenu (valeur estimée × (1 + hausse)^n), lots vendus et restants (absorption décroissante : chaque année, la part indiquée du stock restant), recette cumulée des lots (prix moyen des lots tarifés, indexé), portage cumulé, solde lots − portage. La valeur du foncier et la recette des lots décrivent **les mêmes terrains : elles ne s'additionnent pas**.
+
+**Garde-fous** : jamais « confirmée » ; « probable » seulement si la préparation des données est « possible », sinon « signal à vérifier » ; donnée absente = « non évaluable » (jamais un zéro inventé) ; hypothèses invalides refusées à l'enregistrement et corrompues ignorées ; l'aperçu pendant la saisie n'enregistre rien ; seuls les lots disponibles non rattachés à un souscripteur entrent dans le stock. Indicatif : ni avis de valeur ni engagement.
+
+Tests : `tests-caisse/foncier-territoire-projection.test.js` (calculs vérifiés à la main sur des jeux de test, indépendants des données réelles).
+
+## 3 tricies. Densité de population, recherche de parcelles et lotissement
+
+**Densité de population** (nouveau type de couche « Densité de population (hab/km²) » et table par commune). Deux sources, toutes deux **avec provenance** (source et année) :
+1. une **couche** importée comme les autres : chaque zone porte une densité (propriétés `densite`, `density`, `hab_km2`…) ou une population et une superficie (la densité est alors calculée : population ÷ superficie ; à défaut de superficie en km², la surface du contour) ;
+2. une **table par commune** saisie dans l'onglet 🌍 Couches, bloc **👥 Densité de population** (commune, densité, source obligatoire, année) ; enregistrée, journalisée (`FONCIER_DENSITE_COMMUNE`), partagée entre postes.
+
+Ordre de lecture d'un lieu : zone de couche contenant le point (la plus petite l'emporte), sinon commune, sinon **« densité inconnue »** (jamais une valeur par défaut). Classes de lecture : < 200 rural, < 1 000 périurbain, < 5 000 urbain, au-delà très dense. Une couche de densité **informe** : elle ne contrôle ni n'alerte et n'est pas comptée comme couche de contrainte.
+
+**Recherche de secteurs** : deux critères optionnels, densité min et max. Un secteur de densité inconnue n'est **jamais écarté** par ce critère (raison : « critère non évalué ») ; la densité s'affiche sous la surface.
+
+**Recherche de parcelles** (onglet 🔎 Recherche, au-dessus de la recherche de secteurs) : texte (référence, lieu, titre), commune, régime, statut (détenues, prospection, toutes), surface min/max, exposition territoriale tolérée, densité min/max, libre de programme et de lots. Chaque parcelle est qualifiée :
+- **Lotissable** : acquise ou disponible, au moins 2 000 m², libre de programme et de lots, sans contrainte critique opposable ;
+- **À vérifier** : contrainte critique en simple signal, contrainte majeure, contrôle impossible (sans contour ou sans couche) ou système géodésique à confirmer ;
+- **Non lotissable**, avec la raison (statut, surface, déjà rattachée, contrainte critique confirmée ou probable).
+
+**Lotissement** : **🏗 Lotir** ouvre la simulation sur la parcelle (surface, part inconstructible et sous condition, déjà lues). La simulation ajoute le **nombre d'habitants attendus** (lots ou logements × personnes par ménage, 5 par défaut, modifiable), la **densité du programme** (habitants ÷ surface aménageable) et la **densité environnante** ; une alerte signale un programme plus de trois fois plus dense que son environnement. Le tableau de comparaison des scénarios affiche aussi les habitants attendus.
+
+**Préparation des données** : nouveau critère **« Densité de population renseignée »**, *partiel* (jamais bloquant) tant qu'aucune couche de densité ni aucune densité par commune n'est saisie.
+
+Tests : `tests-caisse/foncier-territoire-densite-parcelles.test.js`.
