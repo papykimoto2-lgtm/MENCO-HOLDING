@@ -498,3 +498,18 @@ Sous le tableau de bord territorial, un bloc **Patrimoine** porte sur les parcel
 **Garde-fous** : la valeur estimée n'est jamais « confirmée » ; « probable » seulement si **toutes** les parcelles sont estimées avec au moins 5 comparables, sinon « signal à vérifier » ; sans comparable, « non évaluable ». Les parcelles sans coût ou sans estimation sont dénombrées : aucun total n'est présenté comme complet. Ce n'est **ni une valeur vénale ni une expertise**.
 
 Tests : `tests-caisse/foncier-territoire-patrimoine.test.js`.
+
+## 3 septvicies. État de préparation des données avant toute projection
+
+Les projections à 5, 10 ou 20 ans **ne sont pas produites** : un simulateur bâti sur des données territoriales insuffisantes donne une fausse précision. À la place, le bloc **🧭 Préparation des données** mesure, sous le tableau de bord, ce qui manque, avec le *pourquoi* et le *que faire* de chaque critère.
+
+| Critère | Seuil |
+|---|---|
+| Couche active avec provenance complète ; couche officielle ; couche routes | présent / absent (absent = bloquant) |
+| Zones sans doublon (même couche, nom, position) | doublon = partiel |
+| Parcelles avec contour ; système géodésique confirmé ; superficie ; coût d'acquisition ; lots avec prix | 100 % ok ; ≥ 80 % partiel ; sinon bloquant |
+| Comparables de marché (5 minimum) | ≥ 40 % partiel ; sinon bloquant |
+
+**Verdict** : *projection non recommandée* (au moins un critère bloquant), *possible avec réserves* (que du partiel), *données suffisantes* (tout ok : la projection restera indicative et devra afficher ses hypothèses). Les pondérations de l'indice de potentiel restent à calibrer avec la direction avant toute projection.
+
+Tests : `tests-caisse/foncier-territoire-preparation.test.js`.
