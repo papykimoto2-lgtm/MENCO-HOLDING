@@ -120086,32 +120086,50 @@ var FON_IMPORT_LISTES = {
   motif_blocage: ['Aucun blocage', 'Attente visa Urbaniste (ONUCI)', 'Attente dossier Géomètre', 'Chevauchement / Superposition', 'Opposition villageoise', 'Pièce client manquante', 'Retard paiement client (<30%)', 'Attente signature administration']
 };
 
-/* ── Lecteur .xlsx (ZIP + XML) ── */
+/* ── Lecteur .xlsx (ZIP + XML) ──
+   Plafonds anti « bombe de décompression » : une partie ne dépasse pas 30 Mo, le classeur 100 Mo au total, et la décompression est INTERROMPUE dès que
+   la taille réelle dépasse la taille annoncée par le fichier (un classeur honnête annonce exactement ce qu'il contient) : le fichier ne peut plus
+   saturer la mémoire du navigateur avant d'être contrôlé. */
+var FON_XLSX_MAX_PARTIE = 30 * 1024 * 1024, FON_XLSX_MAX_TOTAL = 100 * 1024 * 1024;
+async function _fonLireFluxLimite(flux, limite) {
+  var rd = flux.getReader(), morceaux = [], total = 0;
+  for (;;) {
+    var r = await rd.read(); if (r.done) break;
+    total += r.value.byteLength;
+    if (total > limite) { try { await rd.cancel(); } catch (e) {} throw new Error('Classeur anormal (partie plus volumineuse que la taille annoncée).'); }
+    morceaux.push(r.value);
+  }
+  var out = new Uint8Array(total), pos = 0; morceaux.forEach(function (m) { out.set(m, pos); pos += m.byteLength; }); return out;
+}
 function _fonZipLire(buf) {
   var dv = new DataView(buf), u8 = new Uint8Array(buf), n = u8.length, e = -1;
   for (var i = n - 22; i >= Math.max(0, n - 65557); i--) { if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; } }
   if (e < 0) throw new Error("Ce fichier n'est pas un classeur Excel (.xlsx).");
-  var nb = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true), entrees = {}, td = new TextDecoder();
+  var nb = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true), entrees = {}, td = new TextDecoder(), annonce = 0;
   if (nb > 200) throw new Error('Classeur anormal (trop de parties).');
   for (var k = 0; k < nb; k++) {
     if (dv.getUint32(off, true) !== 0x02014b50) throw new Error('Classeur corrompu (répertoire central).');
     var meth = dv.getUint16(off + 10, true), csz = dv.getUint32(off + 20, true), usz = dv.getUint32(off + 24, true), ln = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true), lh = dv.getUint32(off + 42, true);
     var nom = td.decode(u8.subarray(off + 46, off + 46 + ln));
-    if (usz > 30 * 1024 * 1024) throw new Error('Classeur anormal (partie trop volumineuse).');
+    if (usz > FON_XLSX_MAX_PARTIE) throw new Error('Classeur anormal (partie trop volumineuse).');
+    annonce += usz; if (annonce > FON_XLSX_MAX_TOTAL) throw new Error('Classeur anormal (taille totale annoncée trop volumineuse).');
     entrees[nom] = { meth: meth, csz: csz, usz: usz, lh: lh }; off += 46 + ln + xl + cl;
   }
-  return { u8: u8, dv: dv, entrees: entrees };
+  return { u8: u8, dv: dv, entrees: entrees, lu: 0 };
 }
 async function _fonZipPartie(z, nom) {
   var en = z.entrees[nom]; if (!en) return null;
   if (z.dv.getUint32(en.lh, true) !== 0x04034b50) throw new Error('Classeur corrompu (' + nom + ').');
   var ds = en.lh + 30 + z.dv.getUint16(en.lh + 26, true) + z.dv.getUint16(en.lh + 28, true), data = z.u8.subarray(ds, ds + en.csz);
-  if (en.meth === 0) return new TextDecoder().decode(data);
+  var limite = Math.min(en.usz, FON_XLSX_MAX_PARTIE);
+  if (en.meth === 0) { if (data.byteLength > limite) throw new Error('Classeur anormal (partie plus volumineuse que la taille annoncée).'); z.lu += data.byteLength; if (z.lu > FON_XLSX_MAX_TOTAL) throw new Error('Classeur anormal (taille totale trop volumineuse).'); return new TextDecoder().decode(data); }
   if (en.meth !== 8) throw new Error('Compression non prise en charge (' + en.meth + ').');
   if (typeof DecompressionStream === 'undefined') throw new Error('Navigateur trop ancien pour lire un .xlsx : utilisez une version récente de Chrome, Edge, Safari ou Firefox.');
-  var flux = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')), buf = await new Response(flux).arrayBuffer();
-  if (buf.byteLength > 30 * 1024 * 1024) throw new Error('Classeur anormal (partie trop volumineuse).');
-  return new TextDecoder().decode(buf);
+  var flux = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')), octets;
+  try { octets = await _fonLireFluxLimite(flux, limite); }
+  catch (e) { if (/^Classeur anormal/.test(e.message)) throw e; throw new Error('Classeur corrompu (' + nom + ').'); }
+  z.lu += octets.byteLength; if (z.lu > FON_XLSX_MAX_TOTAL) throw new Error('Classeur anormal (taille totale trop volumineuse).');
+  return new TextDecoder().decode(octets);
 }
 function _fonXml(txt) { var d = new DOMParser().parseFromString(txt, 'application/xml'); if (d.getElementsByTagName('parsererror').length) throw new Error('XML illisible dans le classeur.'); return d; }
 function _fonColIndex(ref) { var m = /^([A-Z]+)/.exec(ref || ''), c = 0; if (!m) return -1; for (var i = 0; i < m[1].length; i++) c = c * 26 + (m[1].charCodeAt(i) - 64); return c - 1; }

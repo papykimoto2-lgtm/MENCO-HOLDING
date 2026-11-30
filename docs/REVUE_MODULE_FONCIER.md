@@ -42,7 +42,7 @@ Référence détaillée : `docs/NOTE_DE_CALCUL_FONCIER.md` (générée par `node
 **Reporté (non traité dans L15)**
 - Règles « administrateur » appliquées seulement par l'ERP (la RLS accepte tout rôle applicatif) ; dépôt de fichiers du portail : métadonnées non vérifiées ; souscripteur pouvant réécrire sa demande ; consultation de pièce portail non journalisée.
 - Effets de bord écrits avant l'enregistrement du document (signature d'un protocole ou d'un PV, transfert de propriété) : atomicité à revoir.
-- Plafond de décompression avant contrôle dans le lecteur .xlsx ; ids dans les attributs `onclick` (non exploitable avec des ids locaux).
+- ~~Plafond de décompression avant contrôle dans le lecteur .xlsx~~ **traité le 30/11/2026** (décompression interrompue dès que la taille réelle dépasse la taille annoncée ; plafonds de 30 Mo par partie et 100 Mo au total ; tests `foncier_xlsx_bombe.test.js`) ; ids dans les attributs `onclick` (non exploitable avec des ids locaux).
 - Comptabilité : coût d'acquisition sans purge ni droits du titre ; un seul compte de contrepartie (401 / 481) ; taux fiscaux partagés par année.
 - Procédure : deux bornages « contradictoires » (enquête, cadastre) à distinguer ; définition unique d'ADU.
 - Ergonomie : saisies par `prompt()` natif, titres h1 à h3 des volets, doublons de libellés (« Pilotage », « Titres »), cartes empilées sur mobile (les tableaux défilent).
