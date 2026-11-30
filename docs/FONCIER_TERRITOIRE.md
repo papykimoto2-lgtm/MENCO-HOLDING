@@ -288,3 +288,27 @@ Bouton **🏘 Lots** de la carte du Territoire : les **lots géoréférencés** 
 - Clic sur un lot : numéro, îlot, programme, statut. Panneau **🏘 Lots et îlots** : nombre de lots par statut, nombre d'îlots, **filtre par programme** et bouton **Voir**.
 - Lots sans polygone ou sans îlot : les premiers ne sont pas affichés, les seconds le sont mais n'entrent dans aucun îlot.
 - Lecture seule ; les polygones de lots viennent du SIG (plan de masse, simulateur d'aménagement, import).
+
+## 3 terdecies. SDUGA 2014 inclus dans l'application
+
+Bouton **📚 SDUGA 2014** (Foncier › Territoire › en-tête des couches). Il charge le **Plan Cadre de l'Occupation des Sols du Grand Abidjan 2030 (SDUGA 2014)** inclus dans l'application (`donnees/sduga-2014.json`, extrait du DWG d'origine) : **6 couches, 797 zones, 2 plans vectoriels**. Les écritures sont celles d'un import manuel (droits du module, historique des versions, journal `FONCIER_SDUGA_CHARGEMENT`). Relancer le bouton est sans effet sur ce qui est déjà chargé (reconnu par `origine_donnees`) : il ne charge que ce qui manque.
+
+| Couche | Type | Catégorie | Zones |
+|---|---|---|---|
+| SDUGA 2014 — zonage (densités, usage mixte, industriel) | SDUGA | Information | 344 |
+| SDUGA 2014 — zones d'aménagement différé (ZAD) | ZAD | Constructible sous condition | 31 |
+| SDUGA 2014 — aires protégées | Zone protégée | Inconstructible / réservé | 128 |
+| SDUGA 2014 — plans d'eau | Hydrologie | Constructible sous condition | 32 |
+| SDUGA 2014 — équipements et espaces verts | SDUGA | Information | 254 |
+| SDUGA 2014 — port et infrastructures | Infrastructure | À surveiller | 8 |
+
+**Plans** (🗂 Plans, fonds de lecture sans contrôle) : « voirie, réseaux et limites » (172 tracés) et « plan de masse : lots, îlots, traits de construction » (961 tracés).
+
+**À valider avant de s'y fier**
+- **Catégories** : proposées, à valider par la direction (modifiables par réimport après vidage de la couche).
+- **Statut « indicatif »** : un plan cadre n'est pas un zonage opposable.
+- **Date de source** : date d'enregistrement du fichier DWG ; la date officielle du SDUGA est à renseigner sur chaque fiche de couche.
+- **Datum** : WGS 1984 UTM 30N d'après les métadonnées du DWG (dictionnaire ESRI_PRJ), **non vérifié sur points connus** : si le plan est en réalité en Abidjan 87, décalage d'environ **470 m**.
+- **Aires protégées** : le calque `aires_protegees` et les hachures `AIRES PROTEGEES` (fusionnées) se recouvrent : une parcelle peut remonter deux croisements identiques.
+- **Non repris dans l'application** : textes et noms de lieux, grille de carroyage, symboles (points, cercles), cotes. Ils figurent dans les livrables d'extraction (DXF intégral et GeoJSON complet).
+- Le fichier est servi en clair par le site (donnée publique de planification, pas de donnée client).
