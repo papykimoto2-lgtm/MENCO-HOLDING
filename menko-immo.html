@@ -118472,6 +118472,52 @@ function fonTerritoireImportUI(coucheId) {
     fonTerritoireImporter(coucheId, await fonTerritoireTexteDeFichier(f)); } catch (e) { toast(e.message, 'error', 8000); } };
   i.click();
 }
+/* ═══ Données officielles incluses : SDUGA 2014 (Plan Cadre de l'Occupation des Sols du Grand Abidjan 2030) ═══
+   Fichier statique « donnees/sduga-2014.json » (extrait du DWG d'origine : couches par thème + plans vectoriels). Le chargement passe par les
+   mêmes écritures qu'un import manuel (droits du module, historique, journal) ; il est sans effet si le thème est déjà chargé.
+   Statut « indicatif » : un plan cadre ne vaut pas zonage opposable. Le datum (WGS84 déclaré dans le DWG) n'est pas vérifié sur points connus. */
+var FON_SDUGA_URL = '/donnees/sduga-2014.json';
+async function fonSdugaLire() {
+  var r = await fetch(FON_SDUGA_URL, { cache: 'no-store', credentials: 'same-origin' });
+  if (!r.ok) throw new Error('Fichier SDUGA introuvable (' + r.status + ') : redéployer l\'application.');
+  var d = await r.json();
+  if (!d || !d.meta || !Array.isArray(d.couches) || !d.couches.length) throw new Error('Fichier SDUGA invalide.');
+  d.couches.forEach(function (c) { if (!c.cle || !c.geojson || !Array.isArray(c.geojson.features) || c.geojson.features.length > FON_TER_MAX_ZONES) throw new Error('Thème SDUGA invalide : ' + (c.cle || '?')); });
+  return d;
+}
+function fonSdugaEtat(d) {
+  var cs = {}, ps = {}; (DATA.couches_territoriales || []).forEach(function (c) { if (c.origine_donnees) cs[c.origine_donnees] = c; }); (DATA.plans_fonciers || []).forEach(function (p) { if (p.origine_donnees) ps[p.origine_donnees] = p; });
+  return { couches: d.couches.filter(function (c) { return !cs['sduga-2014:' + c.cle]; }), plans: (d.plans || []).filter(function (p) { return !ps['sduga-2014:' + p.cle]; }) };
+}
+async function fonSdugaCharger() {
+  if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier le module Foncier.', 'error'); return false; }
+  var d; try { d = await fonSdugaLire(); } catch (e) { toast(e.message, 'error', 9000); return false; }
+  var reste = fonSdugaEtat(d); if (!reste.couches.length && !reste.plans.length) { toast('Le SDUGA 2014 est déjà chargé.', 'info'); return false; }
+  var nz = reste.couches.reduce(function (s, c) { return s + c.geojson.features.length; }, 0), M = d.meta;
+  var msg = 'Charger le SDUGA 2014 (' + M.source + ') ?\n\n' + reste.couches.length + ' couche(s), ' + nz + ' zone(s) :\n' + reste.couches.map(function (c) { return '- ' + c.nom + ' : ' + c.geojson.features.length + ' zone(s), catégorie « ' + (FON_TER_CATEGORIES[c.categorie] || c.categorie) + ' »'; }).join('\n')
+    + '\n' + reste.plans.length + ' plan(s) vectoriel(s) de lecture (voirie, lots, îlots).\n\nStatut : indicatif (non opposable). Date de source : ' + M.date_source + ' (date du fichier DWG).\nCoordonnées : ' + M.crs + '.\n\nCatégories proposées, à valider par la direction. Continuer ?';
+  if (!confirm(msg)) return false;
+  var faites = 0, zones = 0, T = FON_RURAL_TYPES.couches;
+  for (var i = 0; i < reste.couches.length; i++) {
+    var c = reste.couches[i]; toast('SDUGA : couche ' + (i + 1) + '/' + reste.couches.length + ' (' + c.nom + ')…', 'info', 4000);
+    var rec = { id: uid(), created_at: today(), nom: c.nom, type: FON_TER_TYPES[c.type] ? c.type : 'sduga', source: M.source, date_source: M.date_source, version: M.version, statut: 'indicatif', perimetre: 'Grand Abidjan', observations: c.description + ' ' + M.date_source_note + ' Calques DXF : ' + c.calques.join(', ') + '.', origine_donnees: 'sduga-2014:' + c.cle, actif: false, modifie_par: (APP.currentUser && APP.currentUser.nom) || '—' };
+    rec.reference = prochaineRefListe(DATA[T.store] || [], T.pre + '-' + new Date().getFullYear() + '-', 3, 'reference');
+    if (!(await fonRuralSauver('couches', rec))) break;
+    var ok = await fonTerritoireImporter(rec.id, JSON.stringify(c.geojson), { sansConfirmation: true }); if (ok === false) { toast('Import de « ' + c.nom + ' » interrompu.', 'error', 8000); break; }
+    faites++; zones += c.geojson.features.length;
+  }
+  var pl = 0, TP = FON_RURAL_TYPES.plans;
+  if (faites === reste.couches.length) for (var k = 0; k < reste.plans.length; k++) {
+    var p = reste.plans[k], pr = { id: uid(), created_at: today(), nom: p.nom, type: 'dxf', fichier: 'SDUGA_2014.dwg', parcelle_id: '', programme_id: '', actif: true, opacite: 0.7, geo: p.geo, importe_le: new Date().toISOString(), importe_par: (APP.currentUser && APP.currentUser.nom) || '—', origine_donnees: 'sduga-2014:' + p.cle };
+    pr.nbPoly = p.geo.features.filter(function (x) { return x.geometry.type === 'Polygon'; }).length; pr.nbLignes = p.geo.features.length - pr.nbPoly;
+    pr.reference = prochaineRefListe(DATA[TP.store] || [], TP.pre + '-' + new Date().getFullYear() + '-', 3, 'reference');
+    if (await fonRuralSauver('plans', pr)) pl++;
+  }
+  try { logAction('FONCIER_SDUGA_CHARGEMENT', faites + ' couche(s), ' + zones + ' zone(s), ' + pl + ' plan(s) — ' + M.version); } catch (e) {}
+  if (typeof fonTerritoireRender === 'function') fonTerritoireRender();
+  toast('SDUGA 2014 chargé : ' + faites + ' couche(s), ' + zones + ' zone(s), ' + pl + ' plan(s).' + (faites < reste.couches.length ? ' ⚠ chargement incomplet : relancez.' : ''), faites === reste.couches.length ? 'success' : 'warning', 9000);
+  return faites === reste.couches.length;
+}
 async function fonTerritoireImporter(coucheId, txt, opts) {
   var c = (DATA.couches_territoriales || []).find(function (x) { return x.id === coucheId; }); if (!c) return false;
   if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier le module Foncier.', 'error'); return false; }
@@ -118485,7 +118531,7 @@ async function fonTerritoireImporter(coucheId, txt, opts) {
   if (R.erreurs.length) { toast(R.erreurs[0], 'error', 9000); return false; }
   if (!R.zones.length) { toast('Aucune zone polygonale exploitable (' + R.ignores + ' entité(s) ignorée(s) : points ou lignes).', 'error', 8000); return false; }
   var avant = fonTerritoireZones(coucheId).length, anciennes = fonTerritoireZones(coucheId).slice(), crees = [];
-  if (!confirm('Importer ' + R.zones.length + ' zone(s) (' + R.points + ' points) dans « ' + c.nom + ' » (' + (FON_TER_STATUTS[c.statut] || c.statut) + ', version ' + (c.version || '—') + ') ?' + (R.ignores ? '\n' + R.ignores + ' entité(s) non polygonale(s) ignorée(s).' : '') + (opts && opts.utm ? '\nCoordonnées converties depuis UTM zone ' + opts.utm + ' Nord (datum WGS84 supposé).' : '') + (fonTerritoireHorsPays(R.zones) ? '\n⚠ ' + fonTerritoireHorsPays(R.zones) + ' zone(s) HORS de la Côte d\'Ivoire : vérifier le système de coordonnées avant de valider.' : '') + (avant ? '\nLes ' + avant + ' zone(s) actuelles de la couche seront REMPLACÉES.' : ''))) return false;
+  if (!(opts && opts.sansConfirmation) && !confirm('Importer ' + R.zones.length + ' zone(s) (' + R.points + ' points) dans « ' + c.nom + ' » (' + (FON_TER_STATUTS[c.statut] || c.statut) + ', version ' + (c.version || '—') + ') ?' + (R.ignores ? '\n' + R.ignores + ' entité(s) non polygonale(s) ignorée(s).' : '') + (opts && opts.utm ? '\nCoordonnées converties depuis UTM zone ' + opts.utm + ' Nord (datum WGS84 supposé).' : '') + (fonTerritoireHorsPays(R.zones) ? '\n⚠ ' + fonTerritoireHorsPays(R.zones) + ' zone(s) HORS de la Côte d\'Ivoire : vérifier le système de coordonnées avant de valider.' : '') + (avant ? '\nLes ' + avant + ' zone(s) actuelles de la couche seront REMPLACÉES.' : ''))) return false;
   if (avant) await fonTerritoireViderZones(coucheId, true);
   var def = (FON_TER_CATEGORIES[c.categorie_defaut] ? c.categorie_defaut : FON_TER_CATEGORIE_DEFAUT[c.type]) || 'info', n = 0;
   for (var i = 0; i < R.zones.length; i++) {
@@ -119820,7 +119866,7 @@ function fonTerritoireRender() {
   var root = document.getElementById('fon-territoire-root'); if (!root) return;
   var E = escHtml, L = (DATA.couches_territoriales || []).slice().sort(function (a, b) { return String(a.reference || '').localeCompare(String(b.reference || '')); });
   var badge = function (st) { var col = { officiel: '#16a34a', indicatif: '#2563eb', projet: '#f59e0b', obsolete: '#94a3b8' }[st] || '#94a3b8'; return '<span style="background:' + col + ';color:#fff;border-radius:10px;padding:1px 8px;font-size:11px;white-space:nowrap;">' + E(FON_TER_STATUTS[st] || st || '—') + '</span>'; };
-  var h = fonSecteursHtml() + '<div class="card"><div class="card-title">🌍 Territoire — couches officielles et contrôle des parcelles <button class="btn btn-primary btn-sm" style="float:right;" onclick="fonRuralOuvrir(\'couches\')">+ Couche</button><button class="btn btn-secondary btn-sm" style="float:right;margin-right:6px;" title="Rapport imprimable (PDF) du contrôle territorial des parcelles, pour la direction" onclick="fonTerritoireRapport()">📄 Rapport</button><button class="btn btn-secondary btn-sm" style="float:right;margin-right:6px;" title="Crée les couches usuelles à compléter (inactives tant que la source n\'est pas renseignée)" onclick="fonTerritoireCreerModeles()">Couches types</button></div>'
+  var h = fonSecteursHtml() + '<div class="card"><div class="card-title">🌍 Territoire — couches officielles et contrôle des parcelles <button class="btn btn-primary btn-sm" style="float:right;" onclick="fonRuralOuvrir(\'couches\')">+ Couche</button><button class="btn btn-secondary btn-sm" style="float:right;margin-right:6px;" title="Charger le plan cadre SDUGA 2014 inclus dans l\'application (indicatif)" onclick="fonSdugaCharger()">📚 SDUGA 2014</button><button class="btn btn-secondary btn-sm" style="float:right;margin-right:6px;" title="Rapport imprimable (PDF) du contrôle territorial des parcelles, pour la direction" onclick="fonTerritoireRapport()">📄 Rapport</button><button class="btn btn-secondary btn-sm" style="float:right;margin-right:6px;" title="Crée les couches usuelles à compléter (inactives tant que la source n\'est pas renseignée)" onclick="fonTerritoireCreerModeles()">Couches types</button></div>'
     + '<div style="font-size:12px;color:var(--dim);margin-bottom:8px;">Une couche garde sa <b>source, sa date, sa version et son statut juridique</b>. Le contrôle territorial d\'un audit pré-acquisition croise la parcelle avec les couches actives : il <b>alerte</b>, il n\'autorise jamais. Données stratégiques : accès restreint, ne jamais les publier.</div>'
     + (L.length ? '<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Réf.</th><th>Couche</th><th>Type</th><th>Source</th><th>Version</th><th>Statut</th><th>Zones</th><th></th></tr></thead><tbody>' + L.map(function (c) {
       var n = fonTerritoireZones(c.id).length, inactive = c.actif === false, incompl = !fonTerritoireProvenanceComplete(c);
