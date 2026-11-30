@@ -144,6 +144,14 @@ begin
     return jsonb_build_object('ok', false, 'erreur', 'Dépôt déjà enregistré.');
   end if;
   v_chemin := (v_ctl ->> 'dossier_id') || '/' || p_piece_id;
+  -- Le déposant peut appeler cette fonction directement avec son jeton, sans passer par fc-portail-fichier : on n'enregistre donc une pièce
+  -- que si le FICHIER EXISTE dans le stockage privé, avec la taille et le type annoncés. Le déposant n'a aucun droit d'écriture sur le stockage :
+  -- seul fc-portail-fichier (clé de service, signature des octets contrôlée, empreinte calculée) peut l'y avoir mis.
+  if not exists (select 1 from storage.objects o
+                  where o.bucket_id = 'pieces-foncieres' and o.name = v_chemin
+                    and (o.metadata ->> 'size') = p_taille::text and coalesce(o.metadata ->> 'mimetype', '') = p_type) then
+    return jsonb_build_object('ok', false, 'erreur', 'Fichier introuvable dans le stockage : dépôt refusé.');
+  end if;
 
   if v_ctl ->> 'kind' = 'souscripteur' then
     v_piece := jsonb_build_object('id', p_piece_id, 'dossier_id', v_ctl ->> 'dossier_id', 'etape_code', v_ctl ->> 'etape_code', 'nom', v_nom, 'type', p_type, 'taille', p_taille,
@@ -228,7 +236,7 @@ $fn$;
 create or replace function public.fc_portail_piece_chemin(p_piece text)
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 as $fn$
@@ -237,6 +245,8 @@ declare
   v_c   jsonb;
   v_p   jsonb;
   v_d   jsonb;
+  v_eid text := replace(gen_random_uuid()::text, '-', '');
+  v_iso text := to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   v_refus constant jsonb := jsonb_build_object('ok', false, 'erreur', 'Document indisponible.');
 begin
   if coalesce(auth.jwt() ->> 'kind', '') <> 'souscripteur' or coalesce(v_cid, '') = '' or p_piece is null or length(p_piece) > 80 then return v_refus; end if;
@@ -248,6 +258,16 @@ begin
   v_d := (select data from public.pi_dossiers_fonciers where id = v_p ->> 'dossier_id');
   if v_d is null or coalesce(v_d ->> 'statut', '') = 'annule' or not public.fc__dossier_du_client(v_d, v_cid, v_c) then return v_refus; end if;
   if not exists (select 1 from jsonb_array_elements(coalesce(v_d -> 'etapes', '[]'::jsonb)) as x(val) where x.val ->> 'code' = v_p ->> 'etape_code' and x.val ->> 'visibilite' = 'souscripteur') then return v_refus; end if;
+  -- Journal : qui a ouvert quelle pièce (au plus une trace par pièce et par souscripteur toutes les 10 minutes, pour ne pas inonder le journal).
+  if not exists (select 1 from public.pi_evenements_fonciers ev
+                  where ev.data ->> 'type' = 'piece_consultee_portail' and ev.data ->> 'source_ref' = p_piece and ev.data ->> 'acteur_id' = v_cid
+                    and ev.updated_at > now() - interval '10 minutes') then
+    insert into public.pi_evenements_fonciers(id, data, updated_at)
+    values (v_eid, jsonb_build_object('id', v_eid, 'dossier_id', v_p ->> 'dossier_id', 'etape_code', coalesce(v_p ->> 'etape_code', ''), 'type', 'piece_consultee_portail',
+      'description', coalesce(nullif(v_c ->> 'nom', ''), 'Le souscripteur') || ' a ouvert la pièce « ' || left(coalesce(v_p ->> 'nom', ''), 160) || ' » depuis le portail',
+      'ancien', '', 'nouveau', '', 'source', 'souscripteur', 'source_ref', p_piece, 'motif', '', 'acteur', coalesce(nullif(v_c ->> 'nom', ''), 'Souscripteur'), 'acteur_id', v_cid,
+      'acteur_role', 'souscripteur', 'date', v_iso), now());
+  end if;
   return jsonb_build_object('ok', true, 'bucket', coalesce(nullif(v_p ->> 'bucket', ''), 'pieces-foncieres'), 'chemin', v_p ->> 'chemin', 'nom', v_p ->> 'nom', 'type', v_p ->> 'type');
 end
 $fn$;
