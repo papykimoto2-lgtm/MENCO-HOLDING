@@ -57,6 +57,12 @@
 3. Examiner produits, coûts, compte de résultat, cash-flow, seuil de rentabilité, prévisionnel de trésorerie sur 12 mois, alertes, classement des programmes.
 4. **Imprimer** pour le comité.
 
+**Comment le bilan lit les souscripteurs (novembre 2026)**
+- **Encaissé** : les versements d'un programme sont retrouvés **par le souscripteur** (lot principal, puis programme du souscripteur, puis lots supplémentaires). Hors frais de souscription et versements annulés. Les versements récents portent aussi `programme_id` et `lot_id`.
+- **Produits engagés** : montants des **contrats** des souscripteurs du programme (`montant_total`, souscripteurs actifs) **+** lots vendus ou réservés non couverts par un contrat. Un lot couvert par un contrat n'est pas compté deux fois : son prix de lot est remplacé par le contrat. La ligne « Contrats souscripteurs — écart avec le prix des lots » rend le calcul lisible. Le potentiel ajoute les lots disponibles.
+- **Alertes de qualité** : lots vendus ou réservés sans prix ni contrat (leur produit n'est pas compté), souscripteurs sans montant de contrat, lots dont le prix diffère de plus de 1 % du contrat (le contrat est retenu).
+- Les **produits réalisés** restent ceux des lots au statut « vendu ».
+
 ### PIL-05 — Plan de financement
 
 1. Ajouter une ligne de financement : **montant prévu obligatoire**.

@@ -38449,14 +38449,34 @@ function _compteTresoVersement(mode) {
    Avant : seul client.lot_id comptait ; un souscripteur sans lot principal (multi-lots, programme seul)
    produisait des versements SANS division, exclus des divisions et regroupés sous « Non affecté ». */
 function _divisionClientVersement(client) {
+  var pid = _progIdClientVersement(client); return pid ? (_progDivId(pid) || '') : '';
+}
+/* Programme d'un souscripteur : lot principal, puis programme du souscripteur, puis lots supplémentaires (même ordre que la division). */
+function _progIdClientVersement(client) {
   if (!client) return '';
-  var ids = [client.lot_id].concat(client.lot_ids || []).filter(Boolean);
-  for (var i = 0; i < ids.length; i++) {
-    var l = (DATA.lots || []).find(function(x){ return x.id === ids[i]; });
-    var d = l ? _progDivId(l.programme_id) : '';
-    if (d) return d;
-  }
-  return _progDivId(client.programme_id) || '';
+  var ids = [client.lot_id].concat(client.lot_ids || []).filter(Boolean), lot = function (id) { return (DATA.lots || []).find(function (x) { return x.id === id; }); };
+  var avecDiv = function (pid) { return !!(pid && _progDivId(pid)); }, l0 = ids.length ? lot(ids[0]) : null, i, l;
+  if (l0 && avecDiv(l0.programme_id)) return l0.programme_id;
+  if (avecDiv(client.programme_id)) return client.programme_id;
+  for (i = 1; i < ids.length; i++) { l = lot(ids[i]); if (l && avecDiv(l.programme_id)) return l.programme_id; }
+  /* programme sans division renseignée : le rattachement au programme reste utile au bilan */
+  if (l0 && l0.programme_id) return l0.programme_id;
+  if (client.programme_id) return client.programme_id;
+  for (i = 1; i < ids.length; i++) { l = lot(ids[i]); if (l && l.programme_id) return l.programme_id; }
+  return '';
+}
+/* Programme / lot d'un versement : l'enregistrement s'il les porte (versements récents), sinon par le souscripteur (historique, sans migration). */
+function programmeDuVersement(v) {
+  if (!v) return ''; if (v.programme_id) return v.programme_id;
+  return _progIdClientVersement((DATA.clients || []).find(function (c) { return c.id === v.client_id; }));
+}
+function lotDuVersement(v) {
+  if (!v) return ''; if (v.lot_id) return v.lot_id;
+  var c = (DATA.clients || []).find(function (x) { return x.id === v.client_id; }); return c ? (c.lot_id || (c.lot_ids || [])[0] || '') : '';
+}
+/* À la création : le versement porte son programme et son lot (champs facultatifs, jamais inventés). */
+function _vrsRattacher(v) {
+  var p = programmeDuVersement(v), l = lotDuVersement(v); if (p && !v.programme_id) v.programme_id = p; if (l && !v.lot_id) v.lot_id = l; return v;
 }
 async function genererEcritureVersement(versement) {
   var client = DATA.clients.find(function(c){ return c.id === versement.client_id; }) || {};
@@ -38477,6 +38497,7 @@ async function genererEcritureVersement(versement) {
     compte_debit: compteTreso,
     compte_credit: compteCredit,
     client_id: versement.client_id,
+    programme_id: programmeDuVersement(versement) || undefined, lot_id: lotDuVersement(versement) || undefined,
     /* Ligne client rattachée à son tiers (lettrage, postes ouverts, FEC) ;
        les frais de souscription sont un produit : pas de tiers. */
     lignes: [
@@ -39446,6 +39467,7 @@ async function savePaiement() {
     notes: document.getElementById('v-notes').value,
     created_at: today()
   };
+  _vrsRattacher(versement);
 
   DATA.versements.push(versement);
   await dbPut('versements', versement);
@@ -40146,7 +40168,7 @@ async function deleteProgramme(id) {
   /* Garde-fou : un programme avec des conventions ou versements actifs ne doit
      pas disparaître silencieusement (incohérence comptable/contractuelle). */
   var nbConv = (DATA.conventions || []).filter(function(c) { return c.programme_id === id; }).length;
-  var nbVers = (DATA.versements || []).filter(function(v) { return v.programme_id === id; }).length;
+  var nbVers = (DATA.versements || []).filter(function(v) { return programmeDuVersement(v) === id; }).length;
   if (nbConv || nbVers) {
     var parts = [];
     if (nbConv) parts.push(nbConv + ' convention(s)');
@@ -71518,6 +71540,7 @@ async function payOnlineReconcilier(p){
   var versement={ id:uid(), ref:ref, client_id:p.client_id, date:(p.paye_le||today()).slice(0,10),
     type:p.type||'mensualite', montant:montant, mode:'mobile_money', reference:p.transaction_id, mois:'',
     notes:'Paiement en ligne '+(p.provider||'')+(p.canal?(' · '+p.canal):'')+(p.client_tel?(' · '+p.client_tel):''), created_at:today() };
+  _vrsRattacher(versement);
   DATA.versements.push(versement);
   await dbPut('versements',versement);
   if(typeof syncToSupabase==='function') syncToSupabase('pi_versements',versement);
@@ -74733,6 +74756,7 @@ async function momoEncaisser(i){
   var versement={ id:uid(), ref:ref, client_id:L.clientId, date:_momoDate(L.date), type:'mensualite',
     montant:L.montant, mode:'mobile_money', reference:L.ref||('MoMo '+op), mois:'',
     notes:'Encaissement Mobile Money ('+op+') — '+(L.tel||''), created_at:today() };
+  _vrsRattacher(versement);
   DATA.versements.push(versement);
   await dbPut('versements', versement);
   if(typeof syncToSupabase==='function') syncToSupabase('pi_versements', versement);
@@ -75119,6 +75143,24 @@ function bpCompute(progId) {
   var caVillaEngage    = lotsVendusVilla.reduce(function(s,l){ return s + (parseFloat(l.prix)||0); }, 0);
   var caImmeubleEngage = lotsVendusImmeuble.reduce(function(s,l){ return s + (parseFloat(l.prix)||0); }, 0);
 
+  /* ── Contrats des souscripteurs ──
+     Le prix de vente d'un lot est souvent porté par le CONTRAT du souscripteur (client.montant_total), pas par lot.prix (0 pour la majorité des lots vendus).
+     Produit engagé = montants des contrats des souscripteurs du programme + lots vendus ou réservés NON couverts par un contrat. Un lot couvert par un contrat
+     (client.lot_id / lot_ids, ou lot.client_id) n'est pas compté deux fois : on retire son prix de lot et on compte le contrat. */
+  var _statutsSortis = ['resilie', 'annule', 'abandonne', 'desiste'];
+  var clientsProg = (DATA.clients || []).filter(function(c){ return _statutsSortis.indexOf(String(c.statut||'')) === -1 && _progIdClientVersement(c) === progId; });
+  var contratsClients = clientsProg.filter(function(c){ return (parseFloat(c.montant_total)||0) > 0; });
+  var caContrats = contratsClients.reduce(function(s,c){ return s + (parseFloat(c.montant_total)||0); }, 0);
+  var lotsCouverts = {}; contratsClients.forEach(function(c){ [c.lot_id].concat(c.lot_ids||[]).filter(Boolean).forEach(function(id){ lotsCouverts[id] = c.id; }); });
+  lots.forEach(function(l){ if (l.client_id && contratsClients.some(function(c){ return c.id === l.client_id; })) lotsCouverts[l.id] = l.client_id; });
+  var prixLotsCouverts = lotsVendus.filter(function(l){ return lotsCouverts[l.id]; }).reduce(function(s,l){ return s + (parseFloat(l.prix)||0); }, 0);
+  var ajustContrats = caContrats - prixLotsCouverts;   /* à ajouter au produit des lots : contrats − prix des lots qu'ils couvrent */
+  var qualite = {
+    lotsSansPrix: lotsVendus.filter(function(l){ return !lotsCouverts[l.id] && !(parseFloat(l.prix) > 0); }).length,
+    clientsSansMontant: clientsProg.length - contratsClients.length,
+    ecarts: lotsVendus.filter(function(l){ var cid = lotsCouverts[l.id], c = cid && contratsClients.filter(function(x){ return x.id === cid; })[0]; var n = c ? ([c.lot_id].concat(c.lot_ids||[]).filter(Boolean).length || 1) : 0; return c && n === 1 && (parseFloat(l.prix)||0) > 0 && Math.abs((parseFloat(l.prix)||0) - (parseFloat(c.montant_total)||0)) > 0.01 * (parseFloat(c.montant_total)||1); }).length,
+    nbContrats: contratsClients.length };
+
   /* Cessions liées à la parcelle du programme */
   var parcelleId = prog.parcelle_id || '';
   var cessions = (DATA.cessions_foncieres || []).filter(function(c){
@@ -75129,7 +75171,7 @@ function bpCompute(progId) {
   });
 
   /* Encaissé : versements du programme + cessions foncières encaissées de la parcelle */
-  var encaisseVte = (DATA.versements || []).filter(function(v){ return v.programme_id === progId && v.statut !== 'annule' && _versementSurPrix(v); })
+  var encaisseVte = (DATA.versements || []).filter(function(v){ return programmeDuVersement(v) === progId && v.statut !== 'annule' && _versementSurPrix(v); })
     .reduce(function(s,v){ return s + (parseFloat(v.montant)||0); }, 0);
   var encaisseCes = calcCessionsTotal('montant_encaisse', function(c){
     return parcelleId && (c.source_key||'').indexOf(parcelleId) !== -1;
@@ -75178,12 +75220,12 @@ function bpCompute(progId) {
   var coutAleas = Math.round((coutFoncier+coutTravaux)*pAleas/100);
   var coutsAnnexes = coutHonoTech + coutCommercial + coutFinancier + coutAleas;
 
-  var produits = caLotsVendus + caCessions;
+  var produits = caLotsVendus + ajustContrats + caCessions;
   /* Couche RÉALISÉ (vendus signés uniquement) — distincte de l'engagé (vendu+réservé). */
   var caLotsVendusReel = lots.filter(function(l){ return l.statut === 'vendu'; }).reduce(function(s,l){ return s + (parseFloat(l.prix)||0); }, 0);
   var caLotsReserves = Math.max(0, caLotsVendus - caLotsVendusReel);
   var produitsRealises = caLotsVendusReel + caCessions;
-  var produitsPotentiel = caLotsPotentiel + caCessions;
+  var produitsPotentiel = caLotsPotentiel + ajustContrats + caCessions;
   var couts = coutFoncier + coutFoncierCompl + coutTravaux + coutsAnnexes;
   var marge = produits - couts;
   var margeRealisee = produitsRealises - couts;
@@ -75221,7 +75263,7 @@ function bpCompute(progId) {
     caLogementReel:caLogementReel, caTerrainReel:caTerrainReel,
     lotsVilla:lotsVilla, lotsImmeuble:lotsImmeuble, lotsVendusVilla:lotsVendusVilla, lotsVendusImmeuble:lotsVendusImmeuble,
     caVillaEngage:caVillaEngage, caImmeubleEngage:caImmeubleEngage,
-    cessions:cessions, caCessions:caCessions, encaisse:encaisse, coutFoncier:coutFoncier, coutTravaux:coutTravaux, compl:compl, inclureCompl:inclureCompl, coutFoncierCompl:coutFoncierCompl,
+    cessions:cessions, caCessions:caCessions, encaisse:encaisse, caContrats:caContrats, ajustContrats:ajustContrats, qualite:qualite, coutFoncier:coutFoncier, coutTravaux:coutTravaux, compl:compl, inclureCompl:inclureCompl, coutFoncierCompl:coutFoncierCompl,
     caLotsVendusReel:caLotsVendusReel, caLotsReserves:caLotsReserves, produitsRealises:produitsRealises, margeRealisee:margeRealisee, tauxMargeRealisee:tauxMargeRealisee,
     coutHonoTech:coutHonoTech, coutCommercial:coutCommercial, coutFinancier:coutFinancier, coutAleas:coutAleas, coutsAnnexes:coutsAnnexes,
     situationsPayees:situationsPayees, situationsReglees:situationsReglees, produits:produits, produitsPotentiel:produitsPotentiel, couts:couts,
@@ -75269,6 +75311,7 @@ function bpRender() {
     + row('Cessions foncières liées', fmtF(b.caCessions)+' F', 'var(--vert)')
     + row('= Produits réalisés', fmtF(b.produitsRealises)+' F', 'var(--vert)', true)
     + row('Réservations (engagées, non signées)', fmtF(b.caLotsReserves)+' F', 'var(--or)')
+    + (b.ajustContrats ? row('Contrats souscripteurs (' + b.qualite.nbContrats + ') — écart avec le prix des lots', (b.ajustContrats>0?'+':'') + fmtF(b.ajustContrats)+' F', 'var(--or)') : '')
     + row('= Produits engagés', fmtF(b.produits)+' F', 'var(--or)', true)
     + row('Stock lots restant ('+(b.lots.length-b.lotsVendus.length)+' lots)', fmtF(b.caLotsPotentiel-b.caLotsVendus)+' F', 'var(--dim)')
     + row('&nbsp;&nbsp;dont Logements ('+(b.lotsLogement.length-b.lotsVendusLogement.length)+')', fmtF(b.caLogementPotentiel-b.caLogementEngage)+' F', 'var(--dim)')
@@ -75329,6 +75372,9 @@ function bpRender() {
   if (b.margePot < 0) alertes.push({t:'Marge potentielle négative même à 100% vendu. Revoir prix ou coûts.', c:'var(--rouge)'});
   if (b.resteDecaisser > b.resteEncaisser) alertes.push({t:'Reste à décaisser supérieur au reste à encaisser. Prévoir financement relais.', c:'var(--or)'});
   if (!b.parcelle) alertes.push({t:'Programme non rattaché à une parcelle : coût foncier absent du bilan.', c:'var(--or)'});
+  if (b.qualite && b.qualite.lotsSansPrix) alertes.push({t:b.qualite.lotsSansPrix + ' lot(s) vendu(s) ou réservé(s) sans prix ni contrat de souscripteur : leur produit n\'est pas compté. Renseignez le prix du lot ou le montant du contrat.', c:'var(--or)'});
+  if (b.qualite && b.qualite.clientsSansMontant) alertes.push({t:b.qualite.clientsSansMontant + ' souscripteur(s) du programme sans montant de contrat : leur chiffre d\'affaires n\'est pas compté (leurs versements, eux, le sont).', c:'var(--or)'});
+  if (b.qualite && b.qualite.ecarts) alertes.push({t:b.qualite.ecarts + ' lot(s) dont le prix diffère de plus de 1 % du contrat du souscripteur : le contrat est retenu.', c:'var(--or)'});
   if (b.tauxMarge > 0 && b.tauxMarge < 15) alertes.push({t:'Taux de marge < 15% — inférieur aux standards promotion (20-30%).', c:'var(--or)'});
   document.getElementById('bp-alertes').innerHTML = alertes.length
     ? alertes.map(function(a){ return '<div style="padding:8px 12px;border-left:3px solid '+a.c+';background:var(--card2);border-radius:6px;margin-bottom:6px;font-size:12px;">'+a.t+'</div>'; }).join('')
