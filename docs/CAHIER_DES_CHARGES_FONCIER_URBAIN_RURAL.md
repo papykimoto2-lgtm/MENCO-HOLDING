@@ -145,6 +145,7 @@ Légende : **E** existant · **A** à adapter · **N** nouveau. Priorité : P1 i
 | FUR-512 | Frais du titre **mère** (ACD, TF mère), redevances de contrats fonciers encaissées, droits sur transfert de propriété : **non saisis / non comptabilisés** aujourd'hui, en attente de la décision comptable | E | P2 |
 
 > Les numéros de comptes et la politique stock/immobilisation sont à confirmer avec l'expert-comptable avant mise en production.
+> Les 8 décisions en attente (purge, droits, titre individuel et mère, redevances, contrepartie, transfert, taux) sont rassemblées dans la note `docs/NOTE_EXPERT_COMPTABLE_FONCIER.md`.
 
 ## 5. Modèle de données (cible)
 
