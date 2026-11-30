@@ -116910,6 +116910,25 @@ function fonRuralOuvrir(kind, id) {
   document.getElementById('modal-fon-rural').classList.add('open');
   if (kind === 'protocoles' || kind === 'pv_lot' || kind === 'pv_acd') fonDocBranche(kind);
 }
+/* Atomicité des actions sur un document : le document est enregistré D'ABORD ; les effets sur les autres fiches (opération, parcelle, lot, remise de titre)
+   sont différés (fonEffet) et ne s'exécutent qu'après ce succès. Si l'enregistrement échoue, la fiche est remise dans son état d'origine et aucun effet ne part. */
+var FON_EFFETS = [];
+function fonEffet(libelle, fn) { FON_EFFETS.push({ libelle: libelle, fn: fn }); }
+async function _fonEcrire(store, obj, tableSb) {
+  var ok = await dbPut(store, obj);
+  if (ok === false) throw new Error('écriture locale refusée (' + store + ')');
+  if (tableSb && typeof syncToSupabase === 'function') syncToSupabase(tableSb, obj);
+}
+function _fonRestaurer(rec, instantane) { var o = JSON.parse(instantane); Object.keys(rec).forEach(function (k) { delete rec[k]; }); Object.assign(rec, o); }
+async function fonEffetsExecuter(rec) {
+  var liste = FON_EFFETS.splice(0, FON_EFFETS.length), echecs = [];
+  for (var i = 0; i < liste.length; i++) { try { await liste[i].fn(); } catch (e) { echecs.push(liste[i].libelle + ' (' + ((e && e.message) || e) + ')'); } }
+  if (echecs.length) {
+    toast('Document enregistré, mais ' + echecs.length + ' mise(s) à jour liée(s) non faite(s) : ' + echecs.join(' ; ') + '. À reprendre à la main.', 'error', 12000);
+    try { logAction('FONCIER_EFFET_ECHEC', ((rec && rec.reference) || '') + ' — ' + echecs.join(' ; ')); } catch (e2) {}
+  }
+  return echecs;
+}
 async function fonRuralSauver(kind, rec) {
   if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier le module Foncier.', 'error'); return false; }
   var T = FON_RURAL_TYPES[kind]; if (!DATA[T.store]) DATA[T.store] = [];
@@ -116972,7 +116991,7 @@ async function fonRuralEnregistrer() {
 async function fonRuralAction(kind, id, action) {
   var T = FON_RURAL_TYPES[kind], rec = (DATA[T.store] || []).find(function (x) { return x.id === id; }); if (!rec) return;
   if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier le module Foncier.', 'error'); return; }
-  var motif;
+  var motif, avant = JSON.stringify(rec); FON_EFFETS.length = 0;
   if (kind === 'enquetes' && action === 'ouvrir') { if (!rec.date_ouverture) rec.date_ouverture = fcAuj(); rec.statut = 'ouverte'; rec.date_fin_prevue = fonEnqueteFin(rec.date_ouverture, rec.duree_jours); }
   else if (kind === 'enquetes' && action === 'cloturer') {
     if (fcAuj() < rec.date_fin_prevue) {
@@ -116992,8 +117011,9 @@ async function fonRuralAction(kind, id, action) {
     rec.statut = 'realise';
   }
   else if (kind === 'bornages' && action === 'annule') { motif = prompt("Motif de l'annulation :"); if (!motif || !motif.trim()) { if (motif !== null) toast('Motif obligatoire.', 'error'); return; } rec.statut = 'annule'; rec.motif_annulation = motif.trim(); }
-  else { if (!(await fonDroitsAction(kind, rec, action))) return; }
-  if (!(await fonRuralSauver(kind, rec))) return;
+  else { if (!(await fonDroitsAction(kind, rec, action))) { _fonRestaurer(rec, avant); FON_EFFETS.length = 0; return; } }
+  if (!(await fonRuralSauver(kind, rec))) { _fonRestaurer(rec, avant); FON_EFFETS.length = 0; fonRuralRender(); return; }
+  await fonEffetsExecuter(rec);
   await _fonJournal(rec, T.lib + ' ' + rec.reference + ' : ' + action + (rec.issue ? ' — ' + rec.issue : ''));
   if (FON_DOSSIER_OBLIG.indexOf(kind) >= 0) await fonRuralEtapesSync(rec);
   fonRuralRender();
@@ -117636,9 +117656,16 @@ async function fonDroitsAction(kind, rec, action) {
     var T = FON_RURAL_TYPES.proprietaires, nouveau = { id: uid(), created_at: today(), parcelle_id: rec.parcelle_id, proprietaire: nom.trim(), type_proprietaire: 'personne', quote_part: rec.quote_part || 100,
       acte: acte, reference_acte: refActe.trim(), date_debut: fcAuj(), date_fin: '', modifie_par: (APP.currentUser && APP.currentUser.nom) || '—' };
     nouveau.reference = prochaineRefListe(DATA[T.store] || [], T.pre + '-' + new Date().getFullYear() + '-', 3, 'reference');
+    var avantRec = JSON.stringify(rec);
     rec.date_fin = fcAuj(); if (rec.date_fin < rec.date_debut) rec.date_fin = rec.date_debut;
     if (!(await fonRuralSauver('proprietaires', rec))) return false;
-    if (!(await fonRuralSauver('proprietaires', nouveau))) return false;
+    if (!(await fonRuralSauver('proprietaires', nouveau))) {
+      /* Le serveur interdit d'inscrire le nouveau avant de clore l'ancien (quote-part ≤ 100 %) : on rétablit l'ancien propriétaire. */
+      _fonRestaurer(rec, avantRec);
+      var _ok = await fonRuralSauver('proprietaires', rec);
+      toast(_ok ? "Transfert annulé : le nouveau propriétaire n'a pas pu être enregistré, l'ancien est rétabli." : "ERREUR : l'ancien propriétaire est clos et le nouveau n'est pas enregistré. Rétablissez la fiche de " + rec.proprietaire + ' (supprimez la date de fin).', 'error', 12000);
+      return false;
+    }
     toast('Propriété transférée à ' + nouveau.proprietaire + '.', 'success'); return true;
   }
   return false;
@@ -120644,9 +120671,12 @@ async function fonDocsAction(kind, rec, action) {
     if (man.length) { toast('Signature impossible : annexes manquantes (' + man.map(function (k) { return k.replace('annexe', 'n°'); }).join(', ') + '). Cochez-les dans la fiche (✏️) quand elles sont jointes.', 'error', 8000); return false; }
     if (!fonAuditGoPourProtocole(rec) && !(String(rec.derogation_audit || '').trim() && fcEstAdmin())) { toast("Signature impossible : l'audit foncier n'a pas reçu la décision GO.", 'error', 7000); return false; }
     rec.statut = 'signe'; rec.date_signature = fcAuj();
-    var op = (DATA.af_operations || []).find(function (o) { return o.id === rec.operation_id; }); if (op) { op.statut_nego = 'Protocole de purge signé le ' + rec.date_signature + ' (' + rec.reference + ')'; await dbPut('af_operations', op); if (typeof syncToSupabase === 'function') syncToSupabase('pi_af_operations', op); }
-    var pgm = (DATA.programmes || []).find(function (p) { return p.id === rec.programme_id; }), pc = (DATA.parcelles || []).find(function (p) { return p.id === (rec.parcelle_id || (pgm && pgm.parcelle_id)); }); if (pc) { pc.statut_purge = 'Protocole signé'; await dbPut('parcelles', pc); if (typeof syncToSupabase === 'function') syncToSupabase('pi_parcelles', pc); }
-    try { logAction('FONCIER_PROTOCOLE_PURGE_SIGNE', rec.reference + ' — ' + fmtF(rec.montant) + ' FCFA'); } catch (e) {} return true;
+    var op = (DATA.af_operations || []).find(function (o) { return o.id === rec.operation_id; });
+    if (op) fonEffet("opération d'acquisition (statut de négociation)", async function () { op.statut_nego = 'Protocole de purge signé le ' + rec.date_signature + ' (' + rec.reference + ')'; await _fonEcrire('af_operations', op, 'pi_af_operations'); });
+    var pgm = (DATA.programmes || []).find(function (p) { return p.id === rec.programme_id; }), pc = (DATA.parcelles || []).find(function (p) { return p.id === (rec.parcelle_id || (pgm && pgm.parcelle_id)); });
+    if (pc) fonEffet('parcelle (statut de purge)', async function () { pc.statut_purge = 'Protocole signé'; await _fonEcrire('parcelles', pc, 'pi_parcelles'); });
+    fonEffet('journal', async function () { try { logAction('FONCIER_PROTOCOLE_PURGE_SIGNE', rec.reference + ' — ' + fmtF(rec.montant) + ' FCFA'); } catch (e) {} });
+    return true;
   }
   if (kind === 'protocoles' && action === 'reiterer') {
     var ref = prompt("Référence de l'acte notarié de réitération (obligatoire) :"); if (!ref || !ref.trim()) return false;
@@ -120654,15 +120684,19 @@ async function fonDocsAction(kind, rec, action) {
   }
   if ((kind === 'pv_lot' || kind === 'pv_acd') && action === 'signer') {
     rec.statut = 'signe'; rec.date_signature = fcAuj(); var lot = (DATA.lots || []).find(function (l) { return l.id === rec.lot_id; });
-    if (lot) { if (kind === 'pv_lot') lot.remise_physique = { ref: rec.reference, date: rec.date_doc || rec.date_signature }; else { lot.pv_acd = { ref: rec.reference, date: rec.date_doc || rec.date_signature }; if (lot.suivi_titre && !lot.suivi_titre.date_remise_client) lot.suivi_titre.date_remise_client = rec.date_doc || rec.date_signature; }
-      await dbPut('lots', lot); if (typeof syncToSupabase === 'function') syncToSupabase('pi_lots', lot); }
-    if (kind === 'pv_acd' && rec.enregistrer_dossier === 'oui' && lot) {
+    if (lot) fonEffet('lot (remise enregistrée)', async function () {
+      if (kind === 'pv_lot') lot.remise_physique = { ref: rec.reference, date: rec.date_doc || rec.date_signature };
+      else { lot.pv_acd = { ref: rec.reference, date: rec.date_doc || rec.date_signature }; if (lot.suivi_titre && !lot.suivi_titre.date_remise_client) lot.suivi_titre.date_remise_client = rec.date_doc || rec.date_signature; }
+      await _fonEcrire('lots', lot, 'pi_lots');
+    });
+    if (kind === 'pv_acd' && rec.enregistrer_dossier === 'oui' && lot) fonEffet('remise du titre dans le dossier', async function () {
       var d = (rec.dossier_id && (DATA.dossiers_fonciers || []).find(function (x) { return x.id === rec.dossier_id && ['cloture', 'annule'].indexOf(x.statut) === -1 && !x.remise_titre; })) || (DATA.dossiers_fonciers || []).find(function (x) { return fcEstIndividuel(x) && ['cloture', 'annule'].indexOf(x.statut) === -1 && (x.lots_ids || [x.lot_id]).indexOf(lot.id) !== -1 && !x.remise_titre; });
-      if (!d) toast('Aucun dossier de titre individuel ouvert pour ce lot : la remise est enregistrée sur le lot uniquement.', 'warning', 7000);
-      else { var cl = (DATA.clients || []).find(function (c) { return c.id === rec.client_id; }) || {}, rr = await fcEnregistrerRemiseTitre(d.id, { date: rec.date_doc || fcAuj(), remis_a: ((cl.prenoms || '') + ' ' + (cl.nom || '')).trim(), piece_identite: rec.piece_identite || cl.piece_num || '', observations: 'PV ' + rec.reference });
-        if (!rr.ok) toast('Remise non enregistrée dans le dossier : ' + rr.erreur, 'error', 8000); }
-    }
-    try { logAction('FONCIER_PV_REMISE', rec.reference + ' — ' + kind); } catch (e2) {} return true;
+      if (!d) { toast('Aucun dossier de titre individuel ouvert pour ce lot : la remise est enregistrée sur le lot uniquement.', 'warning', 7000); return; }
+      var cl = (DATA.clients || []).find(function (c) { return c.id === rec.client_id; }) || {}, rr = await fcEnregistrerRemiseTitre(d.id, { date: rec.date_doc || fcAuj(), remis_a: ((cl.prenoms || '') + ' ' + (cl.nom || '')).trim(), piece_identite: rec.piece_identite || cl.piece_num || '', observations: 'PV ' + rec.reference });
+      if (!rr.ok) throw new Error(rr.erreur);
+    });
+    fonEffet('journal', async function () { try { logAction('FONCIER_PV_REMISE', rec.reference + ' — ' + kind); } catch (e2) {} });
+    return true;
   }
   return false;
 }
