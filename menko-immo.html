@@ -24982,7 +24982,7 @@ var APP = {
     { code:'902', label:'Coût de revient — Programme 2', classe:'9', nature:'analytique' },
     { code:'903', label:'Coût de revient — Programme 3', classe:'9', nature:'analytique' },
     { code:'931', label:'Centre de profit — Commercial', classe:'9', nature:'analytique' },
-    { code:'932', label:'Centre de profit — Location', classe:'9', nature:'analytique' },,
+    { code:'932', label:'Centre de profit — Location', classe:'9', nature:'analytique' },
       /* ── Comptes requis par les écritures automatiques du logiciel ──
          (stock/compta, TVA-AIRSI achats, conventions constructeurs,
          financement programme, caisse, souscriptions) */
@@ -46639,29 +46639,54 @@ function anaRattrapageRendre() {
     + '<button class="btn btn-secondary btn-sm" onclick="anaRattrapageCocher(true)">Tout cocher (' + liste.filter(function (x) { return !x.verrou; }).length + ' modifiables)</button><button class="btn btn-secondary btn-sm" onclick="anaRattrapageCocher(false)">Tout décocher</button><b>' + nSel + ' coché(s)</b></div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;padding:8px;background:#f1f5f9;border-radius:8px;"><select id="ana-rat-aff"><option value="">— Programme / opération : inchangé —</option>' + opt(anaOptionsAffectation()) + '</select>'
     + '<select id="ana-rat-section"><option value="">— Section : inchangée —</option>' + opt(sectionsAnalytiques().map(function (x) { return [x, x]; })) + '</select>'
-    + '<button class="btn btn-primary btn-sm" onclick="anaRattrapageAppliquer()">Appliquer aux ' + nSel + ' écriture(s) cochée(s)</button></div>'
+    + '<button class="btn btn-primary btn-sm" onclick="anaRattrapageAppliquer()">Appliquer aux ' + nSel + ' écriture(s) cochée(s)</button>'
+    + (anaParRegles(ANA_RAT.year).length ? '<button class="btn btn-secondary btn-sm" onclick="anaRattrapageParRegles()" title="Utilise le rattachement par défaut des règles de ventilation de caisse">⚡ Appliquer les règles de ventilation (' + anaParRegles(ANA_RAT.year).length + ')</button>' : '') + '</div>'
     + '<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th></th><th>Date</th><th>Pièce</th><th>Libellé</th><th>Origine</th><th style="text-align:right;">Charges</th><th style="text-align:right;">Produits</th></tr></thead><tbody>'
     + vus.map(function (x) { var e = x.e; return '<tr' + (x.verrou ? ' style="color:#94a3b8;"' : '') + '><td><input type="checkbox" ' + (x.verrou ? 'disabled title="' + E(x.verrou) + '" ' : '') + (ANA_RAT.sel[e.id] ? 'checked ' : '') + 'onchange="anaRattrapageBasculer(\'' + E(e.id) + '\',this.checked)"></td><td>' + E(String(e.date || '').slice(0, 10)) + '</td><td>' + E(e.ref || e.piece || '') + '</td><td>' + E(e.libelle || '') + (x.verrou ? ' <small>🔒 ' + E(x.verrou) + '</small>' : '') + '</td><td>' + E(anaOrigineEcriture(e)) + '</td><td style="text-align:right;">' + (x.charges ? fmtF(Math.round(x.charges)) : '') + '</td><td style="text-align:right;">' + (x.produits ? fmtF(Math.round(x.produits)) : '') + '</td></tr>'; }).join('')
     + '</tbody></table></div>' + (liste.length > vus.length ? '<div style="color:#475569;">… ' + (liste.length - vus.length) + ' autre(s) : affinez le filtre ou rattachez par tranches.</div>' : '') + (liste.length ? '' : '<div style="padding:10px;color:#16a34a;">Rien à rattacher avec ce filtre.</div>');
 }
 function anaRattrapageBasculer(id, oui) { if (oui) ANA_RAT.sel[id] = 1; else delete ANA_RAT.sel[id]; anaRattrapageRendre(); }
 function anaRattrapageCocher(oui) { ANA_RAT.sel = {}; if (oui) anaRattrapageListe().forEach(function (x) { if (!x.verrou) ANA_RAT.sel[x.e.id] = 1; }); anaRattrapageRendre(); }
+/* Pose le rattachement sur une écriture (non visée, hors exercice clos) et, pour une ventilation de caisse, sur son bon. champs = {programme_id, operation_id} ou null. */
+async function _anaPoserSurEcriture(e, champs, sec, auto) {
+  if (ecrsVerrouillees([e])) return { ok: false };
+  var avant = { programme_id: e.programme_id, operation_id: e.operation_id, section_analytique: e.section_analytique };
+  if (champs) { e.programme_id = champs.programme_id || undefined; e.operation_id = champs.operation_id || undefined; } if (sec) e.section_analytique = sec;
+  var r = await dbPut('ecritures', e);
+  if (r === false) { e.programme_id = avant.programme_id; e.operation_id = avant.operation_id; e.section_analytique = avant.section_analytique; return { ok: false }; }
+  if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', e);
+  var bon = false;
+  if (String(e.id).indexOf('ecr_cse_') === 0) {   /* le bon garde le rattachement : une régénération de l'écriture ne le perd pas */
+    var m = (DATA.caisse_mouvements || []).find(function (x) { return x.id === String(e.id).slice(8); });
+    if (m) { if (champs) { m.programme_id = champs.programme_id || undefined; m.operation_id = champs.operation_id || undefined; } if (sec) m.section_analytique = sec; if (auto) m.analytique_auto = true; await dbPut('caisse_mouvements', m); if (typeof syncToSupabase === 'function') syncToSupabase('pi_caisse_mouvements', m); bon = true; }
+  }
+  return { ok: true, bon: bon };
+}
+/* Écritures de caisse sans axe dont le motif correspond à une règle AVEC rattachement par défaut, ventilées sur le compte de la règle. */
+function anaParRegles(year) {
+  return anaSansAxe(year).liste.filter(function (x) { return !x.verrou && String(x.e.id).indexOf('ecr_cse_') === 0; }).map(function (x) {
+    var m = (DATA.caisse_mouvements || []).find(function (b) { return b.id === String(x.e.id).slice(8); }); if (!m || m.analytique_manuel) return null;
+    var a = _caisseRuleAna(m.motif, m.compte_ventile); return a ? { e: x.e, ana: a } : null;
+  }).filter(Boolean);
+}
+async function anaRattrapageParRegles() {
+  if (!exigerDroit('Comptabilite', 'm', 'des écritures')) return;
+  var L = anaParRegles(ANA_RAT.year); if (!L.length) { toast('Aucune écriture de caisse ne correspond à une règle avec rattachement par défaut.', 'info'); return; }
+  if (!confirm(L.length + ' écriture(s) de caisse sans axe vont recevoir le rattachement par défaut de leur règle de ventilation. Continuer ?')) return;
+  var ok = 0, refus = 0;
+  for (var i = 0; i < L.length; i++) { var a = L[i].ana, r = await _anaPoserSurEcriture(L[i].e, (a.programme_id || a.operation_id) ? { programme_id: a.programme_id, operation_id: a.operation_id } : null, a.section_analytique, true); if (r.ok) ok++; else refus++; }
+  try { logAction('ANALYTIQUE_RATTACHEMENT_REGLES', ok + ' écriture(s) de caisse rattachée(s) par les règles de ventilation' + (refus ? ', ' + refus + ' refusée(s)' : '')); } catch (e2) {}
+  toast(ok + ' écriture(s) rattachée(s) par les règles' + (refus ? ' · ' + refus + ' refusée(s)' : '') + '.', refus ? 'warning' : 'success', 7000);
+  if (typeof buildAnalytique === 'function') buildAnalytique(); anaRattrapageRendre();
+}
 async function anaRattrapageAppliquer() {
   if (!exigerDroit('Comptabilite', 'm', 'des écritures')) return;
   var ids = Object.keys(ANA_RAT.sel), aff = (document.getElementById('ana-rat-aff') || {}).value || '', sec = (document.getElementById('ana-rat-section') || {}).value || '';
   if (!ids.length) { toast('Cochez au moins une écriture.', 'error'); return; } if (!aff && !sec) { toast('Choisissez un programme, une opération ou une section.', 'error'); return; }
   var champs = anaAffectationVersChamps(aff), ok = 0, refus = 0, bons = 0;
   for (var i = 0; i < ids.length; i++) {
-    var e = (DATA.ecritures || []).find(function (x) { return x.id === ids[i]; }); if (!e || ecrsVerrouillees([e])) { refus++; continue; }
-    var avant = { programme_id: e.programme_id, operation_id: e.operation_id, section_analytique: e.section_analytique };
-    if (aff) { e.programme_id = champs.programme_id || undefined; e.operation_id = champs.operation_id || undefined; } if (sec) e.section_analytique = sec;
-    var r = await dbPut('ecritures', e);
-    if (r === false) { e.programme_id = avant.programme_id; e.operation_id = avant.operation_id; e.section_analytique = avant.section_analytique; refus++; continue; }
-    if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', e); ok++; delete ANA_RAT.sel[e.id];
-    if (String(e.id).indexOf('ecr_cse_') === 0) {   /* le bon garde le rattachement : une régénération de l'écriture ne le perd pas */
-      var m = (DATA.caisse_mouvements || []).find(function (x) { return x.id === String(e.id).slice(8); });
-      if (m) { if (aff) { m.programme_id = champs.programme_id || undefined; m.operation_id = champs.operation_id || undefined; } if (sec) m.section_analytique = sec; await dbPut('caisse_mouvements', m); if (typeof syncToSupabase === 'function') syncToSupabase('pi_caisse_mouvements', m); bons++; }
-    }
+    var e = (DATA.ecritures || []).find(function (x) { return x.id === ids[i]; }), r = e ? await _anaPoserSurEcriture(e, aff ? champs : null, sec, false) : { ok: false };
+    if (!r.ok) { refus++; continue; } ok++; bons += r.bon ? 1 : 0; delete ANA_RAT.sel[e.id];
   }
   try { logAction('ANALYTIQUE_RATTACHEMENT', ok + ' écriture(s) rattachée(s) (' + [aff && ('affectation ' + aff), sec && ('section ' + sec)].filter(Boolean).join(', ') + ')' + (refus ? ', ' + refus + ' refusée(s)' : '')); } catch (e2) {}
   toast(ok + ' écriture(s) rattachée(s)' + (bons ? ' (' + bons + ' bon(s) de caisse mis à jour)' : '') + (refus ? ' · ' + refus + ' refusée(s) (visées ou exercice clos)' : '') + '.', refus ? 'warning' : 'success', 7000);
@@ -151310,6 +151335,12 @@ function cbAnalytiqueLire() {
   if (d && !r.programme_id && !r.operation_id) { var pg = anaProgrammeDeParcelle(d.parcelle_id); if (pg) r.programme_id = pg; }   /* le dossier désigne la parcelle, donc le programme */
   return r;
 }
+/* Saisie du formulaire sur un bon EXISTANT : si le rattachement change, il devient « manuel » et la règle de ventilation ne repasse plus dessus. */
+function cbAnalytiqueSaisie(mvt, r) {
+  var cle = function (o) { return anaAffectationValeur(o) + '|' + (o.section_analytique || '') + '|' + (o.dossier_id || ''); }, avant = cle(mvt);
+  cbAnalytiqueAppliquer(mvt, r);
+  if (avant !== cle(mvt)) { mvt.analytique_manuel = true; delete mvt.analytique_auto; }
+}
 function cbAnalytiqueAppliquer(mvt, r) { ['programme_id', 'operation_id', 'section_analytique', 'dossier_id', 'parcelle_id'].forEach(function (k) { if (r[k]) mvt[k] = r[k]; else delete mvt[k]; }); }
 function caisseOuvrirBonModal(caisseId, type) {
   /* [Sécurité] Efface systématiquement le lien DA en attente d'un éventuel
@@ -151495,7 +151526,7 @@ async function caisseSaveBon() {
     var compteV = mvt.compte_ventile;
     mvt.type = type; mvt.date = date + (mvt.date && mvt.date.indexOf('T')>=0 ? mvt.date.slice(10) : 'T' + new Date().toISOString().slice(11,19));
     mvt.montant = montant; mvt.motif = motif; mvt.beneficiaire = beneficiaire;
-    mvt.piece_ref = piece; cbAnalytiqueAppliquer(mvt, ana);
+    mvt.piece_ref = piece; cbAnalytiqueSaisie(mvt, ana);
     if (caisseEstReprise(mvt.caisse_id, date) && !mvt.reprise_historique) { var _hEd = await caisseSessionHistorique(mvt.caisse_id); mvt.session_precedente = mvt.session_id; mvt.session_id = _hEd.id; mvt.reprise_historique = true; }
     mvt.modifie_par = (APP.currentUser && APP.currentUser.nom) || '—';
     mvt.modifie_le = new Date().toISOString();
@@ -154880,14 +154911,23 @@ function caisseRenderVentilation() {
 }
 
 /* ── Helpers ventilation intelligente (règles auto, suggestion, apprentissage) ── */
-function _caisseRuleMatch(motif) {
+function _caisseRuleCle(motif) {
   var map = (DATA.params && DATA.params.caisse_ventilation_map) || {};
   var motifLc = (motif || '').toLowerCase();
   var cles = Object.keys(map);
   for (var j = 0; j < cles.length; j++) {
-    if (motifLc.indexOf(cles[j].toLowerCase()) >= 0) return map[cles[j]];
+    if (motifLc.indexOf(cles[j].toLowerCase()) >= 0) return cles[j];
   }
   return null;
+}
+function _caisseRuleMatch(motif) {
+  var k = _caisseRuleCle(motif); return k === null ? null : ((DATA.params && DATA.params.caisse_ventilation_map) || {})[k];
+}
+/* Rattachement analytique par défaut d'une règle (params.caisse_ventilation_ana = { mot-clé: { programme_id, operation_id, section_analytique } }).
+   N'est appliqué que si le mouvement est ventilé sur le compte MÊME de la règle : un autre compte choisi à la main n'hérite pas d'un rattachement pensé pour le premier. */
+function _caisseRuleAna(motif, compte) {
+  var k = _caisseRuleCle(motif); if (k === null) return null; var map = (DATA.params && DATA.params.caisse_ventilation_map) || {}, ana = ((DATA.params && DATA.params.caisse_ventilation_ana) || {})[k];
+  if (!ana || map[k] !== compte) return null; return (ana.programme_id || ana.operation_id || ana.section_analytique) ? ana : null;
 }
 /* Suggère un mot-clé stable pour une règle : la partie après « : » (nature de
    la dépense/recette — « avance salaire », « carburant », « appro caisse »…)
@@ -155404,6 +155444,10 @@ async function genererEcritureCaisseMouvement(mvt, compteContrepartie, viaAuto) 
      raisonnent par préfixe de compte via getSolde) — d'où un écart inexpliqué
      entre les tableaux de bord et les états officiels. On déduit désormais le
      type de la classe du compte de contrepartie. */
+  /* Rattachement par défaut de la règle : seulement si ni la caissière ni la comptabilité n'a choisi de rattachement sur ce bon. */
+  if (!mvt.programme_id && !mvt.operation_id && !mvt.section_analytique && !mvt.dossier_id && !mvt.analytique_manuel) {
+    var _ra = _caisseRuleAna(mvt.motif, compteContrepartie); if (_ra) { cbAnalytiqueAppliquer(mvt, _ra); mvt.analytique_auto = true; }
+  }
   var _cls = String(compteContrepartie || '').charAt(0);
   var _type = _cls === '6' ? 'charge' : (_cls === '7' ? 'produit' : 'tresorerie');
   var ecr = {
@@ -156083,10 +156127,15 @@ function caisseOpenVentilationConfig() {
   if (sel) { sel.innerHTML = ''; sel.style.display = 'none'; sel.value = ''; }
   var info = document.getElementById('cvc-info'); if (info) info.textContent = '';
   var mot = document.getElementById('cvc-motcle'); if (mot) mot.value = '';
+  caisseRegleAnaRemplir();
   caisseRenderVentilationConfigList();
   openModal('modal-caisse-ventilation-config');
 }
 
+function _caisseRegleAnaLibelle(k) {
+  var a = ((DATA.params && DATA.params.caisse_ventilation_ana) || {})[k]; if (!a) return '—'; var o = anaOptionsAffectation(), v = anaAffectationValeur(a), l = (o.filter(function (x) { return x[0] === v; })[0] || [])[1] || '';
+  return [l, a.section_analytique && ('section ' + a.section_analytique)].filter(Boolean).join(' · ') || '—';
+}
 function caisseRenderVentilationConfigList() {
   var box = document.getElementById('cvc-liste');
   if (!box) return;
@@ -156096,7 +156145,7 @@ function caisseRenderVentilationConfigList() {
     box.innerHTML = '<div style="padding:12px;text-align:center;color:var(--blanc-dim);font-size:12px;">Aucune règle définie pour le moment.</div>';
     return;
   }
-  var html = '<table class="data-table"><thead><tr><th>Mot-clé (dans le motif)</th><th>Compte de contrepartie</th><th style="text-align:right;">Écritures auto</th><th></th></tr></thead><tbody>';
+  var html = '<table class="data-table"><thead><tr><th>Mot-clé (dans le motif)</th><th>Compte de contrepartie</th><th>Rattachement par défaut</th><th style="text-align:right;">Écritures auto</th><th></th></tr></thead><tbody>';
   cles.forEach(function(k) {
     var cpt = (APP.planComptable || []).find(function(c){ return c.code === map[k]; });
     /* Impact de cette règle : nombre d'écritures qu'elle a posées automatiquement,
@@ -156106,6 +156155,7 @@ function caisseRenderVentilationConfigList() {
     html += '<tr>'
       + '<td>' + escHtml(k) + '</td>'
       + '<td>' + escHtml(map[k]) + (cpt ? ' — ' + escHtml(cpt.label) : '') + '</td>'
+      + '<td style="font-size:11px;">' + escHtml(_caisseRegleAnaLibelle(k)) + '</td>'
       + '<td style="text-align:right;">' + (nAuto || '—') + '</td>'
       + '<td>' + (nAuto ? '<button class="btn btn-secondary btn-sm" title="Annuler ces ventilations automatiques" onclick="caisseAnnulerVentilationsAutoParRegle(\'' + kEsc + '\')">↩️</button> ' : '')
       + '<button class="btn btn-secondary btn-sm btn-icon" title="Supprimer" onclick="caisseDeleteVentilationRule(\'' + kEsc + '\')">🗑️</button></td>'
@@ -156115,6 +156165,10 @@ function caisseRenderVentilationConfigList() {
   box.innerHTML = html;
 }
 
+function caisseRegleAnaRemplir() {
+  var E = escHtml, opt = function (l) { return l.map(function (x) { return '<option value="' + E(x[0]) + '">' + E(x[1]) + '</option>'; }).join(''); }, a = document.getElementById('cvc-ana-aff'), c = document.getElementById('cvc-ana-section'); if (!a || !c) return;
+  a.innerHTML = '<option value="">— aucun —</option>' + opt(anaOptionsAffectation()); c.innerHTML = '<option value="">— aucune —</option>' + opt(sectionsAnalytiques().map(function (x) { return [x, x]; }));
+}
 async function caisseAddVentilationRule() {
   if (!exigerDroit('Caisse','m','les règles de ventilation')) return;
   var motEl = document.getElementById('cvc-motcle');
@@ -156126,9 +156180,13 @@ async function caisseAddVentilationRule() {
   DATA.params = DATA.params || {};
   DATA.params.caisse_ventilation_map = DATA.params.caisse_ventilation_map || {};
   DATA.params.caisse_ventilation_map[mot] = cpt;
+  var _aff = (document.getElementById('cvc-ana-aff') || {}).value || '', _sec = (document.getElementById('cvc-ana-section') || {}).value || '';
+  DATA.params.caisse_ventilation_ana = DATA.params.caisse_ventilation_ana || {};
+  if (_aff || _sec) { var _ch = anaAffectationVersChamps(_aff); DATA.params.caisse_ventilation_ana[mot] = { programme_id: _ch.programme_id, operation_id: _ch.operation_id, section_analytique: _sec }; } else delete DATA.params.caisse_ventilation_ana[mot];
   DATA.params.id = 'main';
   await dbPut('params', DATA.params);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_params', DATA.params);
+  caisseRegleAnaRemplir();
   motEl.value = ''; cptEl.value = ''; cptEl.innerHTML = ''; cptEl.style.display = 'none';
   var principal = document.getElementById('cvc-principal'); if (principal) principal.value = '';
   var info = document.getElementById('cvc-info'); if (info) info.textContent = '';
@@ -156139,7 +156197,7 @@ async function caisseAddVentilationRule() {
 async function caisseDeleteVentilationRule(mot) {
   if (!exigerDroit('Caisse', 'm', 'les règles de ventilation')) return;
   if (!(DATA.params && DATA.params.caisse_ventilation_map)) return;
-  delete DATA.params.caisse_ventilation_map[mot];
+  delete DATA.params.caisse_ventilation_map[mot]; if (DATA.params.caisse_ventilation_ana) delete DATA.params.caisse_ventilation_ana[mot];
   DATA.params.id = 'main';
   await dbPut('params', DATA.params);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_params', DATA.params);
@@ -161487,6 +161545,10 @@ goTo = function(page) {
         <div class="form-group"><label>Mot-clé (recherché dans le motif)</label><input class="form-control" id="cvc-motcle" placeholder="Ex : carburant, transport, fournitures..."></div>
         <div class="form-group"><label>Compte principal</label><input class="form-control" id="cvc-principal" list="cvc-principal-list" placeholder="N° du compte principal" autocomplete="off" oninput="caisseAppliquerPrincipal('cvc-principal','cvc-compte','cvc-info')"><datalist id="cvc-principal-list"></datalist></div>
         <div class="form-group"><label>Sous-compte / compte de contrepartie</label><select class="form-control" id="cvc-compte" style="display:none;" onchange="var i=document.getElementById('cvc-info'); if(i) i.textContent = this.value ? ('Sous-compte retenu : ' + this.options[this.selectedIndex].text) : '';"></select><div id="cvc-info" style="font-size:11px;color:var(--blanc-dim);margin-top:4px;"></div></div>
+      </div>
+      <div class="form-grid" style="margin-top:6px;">
+        <div class="form-group"><label>Rattachement par défaut — programme / opération <span style="font-size:10px;color:var(--blanc-dim);">(facultatif)</span></label><select class="form-control" id="cvc-ana-aff"></select></div>
+        <div class="form-group"><label>Rattachement par défaut — section <span style="font-size:10px;color:var(--blanc-dim);">(facultatif)</span></label><select class="form-control" id="cvc-ana-section"></select></div>
       </div>
       <button class="btn btn-primary btn-sm" onclick="caisseAddVentilationRule()">➕ Ajouter la règle</button>
       <div id="cvc-liste" style="margin-top:16px;overflow-x:auto;"></div>
