@@ -370,6 +370,18 @@ Aucune correction n'est automatique : chaque ligne se traite après vérificatio
 
 ## 9. Suivi des révisions
 
+## Comptabilité analytique : rattachement et rattrapage (novembre 2026)
+
+**Constat du 30/11/2026 (projet MENCO HOLDING, exercice courant)** : 1 059 écritures de charges ou produits sur 1 736 n'étaient rattachées à aucun programme, aucune opération foncière et aucune section, soit **93,8 M FCFA sur 161,6 M de charges (58 %)** ; les 848 écritures issues de la ventilation de caisse n'avaient **aucun** rattachement. Elles apparaissaient sous « Général / Siège » (axe programme) ou « Non affecté » (axe section) et faussaient le résultat par programme.
+
+**À la saisie**
+- **Bon de caisse** : bloc facultatif « Rattachement analytique » (programme ou opération foncière, dossier foncier, section). Choisir un dossier foncier fixe la parcelle et, à défaut, le programme de cette parcelle. L'écriture de ventilation reprend ces champs (`programme_id`, `operation_id`, `section_analytique`, `dossier_id`, `parcelle_id`) ; modifier le bon régénère l'écriture en les conservant. Rien n'est inventé : champ vide = absent.
+- **Frais du titre foncier** : l'écriture porte désormais le dossier, la parcelle et le programme de la parcelle.
+
+**Sur l'existant** (Comptabilité › Analytique) : un bandeau affiche le nombre d'écritures sans axe, les montants et le pourcentage des charges de l'exercice. **📊 Rattacher…** ouvre une liste filtrable (libellé, référence, origine) : on coche, on choisit programme / opération et section, on applique. Les écritures **visées ou d'un exercice clos sont grisées et refusées** (écriture corrective en comptabilité). Pour une ventilation de caisse, le bon est mis à jour avec la même affectation. Journal : `ANALYTIQUE_RATTACHEMENT`.
+
+**Non fait** : règle de ventilation automatique portant un rattachement par défaut ; contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
+
 | Version | Date | Auteur | Objet |
 |---|---|---|---|
 | 1.0 | Octobre 2026 | | Création |

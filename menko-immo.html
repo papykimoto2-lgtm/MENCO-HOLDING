@@ -46528,6 +46528,23 @@ function saveSectionsAnalytiques(){
   buildAnalytique();
 }
 
+/* ═══ Rattachement analytique (axe 1 : programme ou opération foncière ; axe 2 : section ; + dossier foncier) ═══
+   Porté par le bon de caisse puis repris dans l'écriture de ventilation, par les frais du titre foncier (depuis le dossier) et par le rattrapage de l'existant.
+   Champs d'écriture : programme_id, operation_id (opération foncière), section_analytique, dossier_id, parcelle_id. Aucun n'est obligatoire. */
+function anaOptionsAffectation() {
+  var o = []; (DATA.programmes || []).forEach(function (p) { o.push(['P:' + p.id, '🏘️ Programme — ' + (p.nom || p.libelle || p.id)]); });
+  (DATA.af_operations || []).forEach(function (x) { o.push(['AF:' + x.id, '🗺️ Opération foncière — ' + (x.nom || x.libelle || x.designation || x.id)]); }); return o;
+}
+function anaAffectationValeur(o) { return o && o.programme_id ? 'P:' + o.programme_id : (o && o.operation_id ? 'AF:' + o.operation_id : ''); }
+function anaAffectationVersChamps(v) { v = String(v || ''); return v.indexOf('P:') === 0 ? { programme_id: v.slice(2), operation_id: '' } : (v.indexOf('AF:') === 0 ? { programme_id: '', operation_id: v.slice(3) } : { programme_id: '', operation_id: '' }); }
+function anaProgrammeDeParcelle(parcelleId) {
+  if (!parcelleId) return ''; var p = (DATA.parcelles || []).find(function (x) { return x.id === parcelleId; });
+  if (p && p.programme_id) return p.programme_id; var g = (DATA.programmes || []).find(function (x) { return x.parcelle_id === parcelleId; }); return g ? g.id : '';
+}
+/* Champs analytiques à reporter sur une écriture à partir d'un objet source (bon de caisse, dossier…) ; rien n'est inventé : champ vide = absent. */
+function anaChampsEcriture(src) {
+  var o = {}; ['programme_id', 'operation_id', 'section_analytique', 'dossier_id', 'parcelle_id'].forEach(function (k) { if (src && src[k]) o[k] = src[k]; }); return o;
+}
 function _anaCollecte(year){
   /* → { axeKey : { charges, produits, parCompte:{code:{charges,produits}} } } pour chaque axe.
      Axe 1 unifié « centres de profit » : programmes immobiliers (P:) ET
@@ -46554,6 +46571,7 @@ function _anaCollecte(year){
     if (year && !(e.date && String(e.date).startsWith(String(year)))) return;
     var kP = '';
     if (e.programme_id) kP = 'P:' + e.programme_id;
+    else if (e.operation_id) kP = 'AF:' + e.operation_id;
     else if (e.cession_id) kP = cesOp[e.cession_id] ? ('AF:' + cesOp[e.cession_id]) : 'AF:_divers';
     var kS = e.section_analytique || '';
     ecrLignes(e).forEach(function(l){
@@ -46575,6 +46593,80 @@ function _anaCollecte(year){
   return { programme: prog, section: sect, progNoms: progNoms, afNoms: afNoms };
 }
 
+/* ═══ Couverture analytique et rattrapage des écritures sans axe ═══
+   Une écriture de classe 6 ou 7 est « sans axe » quand elle n'a ni programme, ni opération foncière, ni cession, ni section. Elle apparaît alors sous
+   « Général / Siège » (axe 1) ou « Non affecté » (axe 2), ce qui masque le manque. Le rattrapage rattache en masse des écritures NON visées et hors
+   exercice clos ; une écriture visée ou clôturée est laissée telle quelle (écriture corrective en comptabilité). Pour une ventilation de caisse, le bon
+   reçoit le même rattachement : une régénération ultérieure de l'écriture le conserve. */
+var ANA_RAT = { filtre: '', origine: '', sel: {} };
+function anaOrigineEcriture(e) { return String(e.id || '').indexOf('ecr_cse_') === 0 ? 'caisse' : (e.origine || e._auto || 'autre'); }
+function anaSansAxe(year) {
+  var o = { liste: [], charges: 0, produits: 0, totalCharges: 0, totalProduits: 0 };
+  (DATA.ecritures || []).forEach(function (e) {
+    if (year && !(e.date && String(e.date).startsWith(String(year)))) return;
+    var ch = 0, pr = 0; ecrLignes(e).forEach(function (l) { var c = String(l.compte || '').charAt(0), m = parseFloat(l.montant) || 0; if (c === '6') ch += l.sens === 'D' ? m : -m; else if (c === '7') pr += l.sens === 'C' ? m : -m; });
+    if (!ch && !pr) return; o.totalCharges += ch; o.totalProduits += pr;
+    if (e.programme_id || e.operation_id || e.cession_id || e.section_analytique) return;
+    o.liste.push({ e: e, charges: ch, produits: pr, verrou: ecrsVerrouillees([e]) || '' }); o.charges += ch; o.produits += pr;
+  });
+  return o;
+}
+function anaCouvertureHtml(year) {
+  var a = anaSansAxe(year); if (!a.liste.length) return '<div style="margin-bottom:10px;font-size:12px;color:var(--vert);">✅ Toutes les écritures de charges et produits de l\'exercice ' + year + ' sont rattachées à un programme, une opération ou une section.</div>';
+  var pct = a.totalCharges > 0 ? Math.round(a.charges / a.totalCharges * 100) : 0;
+  return '<div style="margin-bottom:12px;padding:8px 10px;border:1px solid var(--or,#B87333);border-radius:8px;background:rgba(184,115,51,.1);font-size:12px;">⚠ <b>' + a.liste.length + ' écriture(s)</b> sans aucun rattachement (' + fmtF(Math.round(a.charges)) + ' F de charges, soit <b>' + pct + ' %</b> des charges de l\'exercice ' + year + ' ; ' + fmtF(Math.round(a.produits)) + ' F de produits). Elles figurent sous « Général / Siège » ou « Non affecté » et faussent le résultat par programme. '
+    + '<button class="btn btn-primary btn-sm" onclick="anaRattrapageOuvrir()">📊 Rattacher…</button></div>';
+}
+function anaRattrapageOuvrir() {
+  var year = (document.getElementById('filter-annee-compta') || {}).value || new Date().getFullYear(); ANA_RAT = { filtre: '', origine: '', sel: {}, year: year };
+  var old = document.getElementById('ana-rattrapage'); if (old) old.remove();
+  var el = document.createElement('div'); el.id = 'ana-rattrapage'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Rattacher des écritures');
+  el.style.cssText = 'position:fixed;inset:20px;z-index:100001;overflow:auto;background:#fff;color:#0f172a;border:1px solid #94a3b8;border-radius:10px;box-shadow:0 6px 28px rgba(0,0,0,.45);padding:14px;font-size:12px;';
+  document.body.appendChild(el); anaRattrapageRendre();
+}
+function anaRattrapageListe() {
+  var f = ANA_RAT.filtre.toLowerCase(), o = ANA_RAT.origine;
+  return anaSansAxe(ANA_RAT.year).liste.filter(function (x) { return (!o || anaOrigineEcriture(x.e) === o) && (!f || String(x.e.libelle || '').toLowerCase().indexOf(f) !== -1 || String(x.e.ref || '').toLowerCase().indexOf(f) !== -1); });
+}
+function anaRattrapageRendre() {
+  var el = document.getElementById('ana-rattrapage'); if (!el) return; var E = escHtml, liste = anaRattrapageListe(), vus = liste.slice(0, 300), nSel = Object.keys(ANA_RAT.sel).length;
+  var opt = function (l) { return l.map(function (x) { return '<option value="' + E(x[0]) + '">' + E(x[1]) + '</option>'; }).join(''); }, origines = {};
+  anaSansAxe(ANA_RAT.year).liste.forEach(function (x) { origines[anaOrigineEcriture(x.e)] = 1; });
+  el.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:15px;">📊 Rattacher les écritures sans axe — exercice ' + E(String(ANA_RAT.year)) + '</b><button class="btn btn-secondary btn-sm" onclick="document.getElementById(\'ana-rattrapage\').remove();buildAnalytique()">✕ Fermer</button></div>'
+    + '<div style="color:#475569;margin:4px 0 8px;">Cochez les écritures, choisissez le rattachement, puis appliquez. Les écritures <b>visées ou dans un exercice clos</b> ne peuvent pas être modifiées ici (écriture corrective en comptabilité). Rien n\'est supprimé : seul le rattachement est ajouté.</div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;"><input id="ana-rat-filtre" placeholder="Filtrer (libellé, référence)" value="' + E(ANA_RAT.filtre) + '" oninput="ANA_RAT.filtre=this.value;anaRattrapageRendre()" style="min-width:220px;">'
+    + '<select id="ana-rat-origine" onchange="ANA_RAT.origine=this.value;anaRattrapageRendre()"><option value="">Toutes origines</option>' + Object.keys(origines).map(function (k) { return '<option value="' + E(k) + '"' + (ANA_RAT.origine === k ? ' selected' : '') + '>' + E(k === 'caisse' ? 'Ventilation de caisse' : k) + '</option>'; }).join('') + '</select>'
+    + '<button class="btn btn-secondary btn-sm" onclick="anaRattrapageCocher(true)">Tout cocher (' + liste.filter(function (x) { return !x.verrou; }).length + ' modifiables)</button><button class="btn btn-secondary btn-sm" onclick="anaRattrapageCocher(false)">Tout décocher</button><b>' + nSel + ' coché(s)</b></div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;padding:8px;background:#f1f5f9;border-radius:8px;"><select id="ana-rat-aff"><option value="">— Programme / opération : inchangé —</option>' + opt(anaOptionsAffectation()) + '</select>'
+    + '<select id="ana-rat-section"><option value="">— Section : inchangée —</option>' + opt(sectionsAnalytiques().map(function (x) { return [x, x]; })) + '</select>'
+    + '<button class="btn btn-primary btn-sm" onclick="anaRattrapageAppliquer()">Appliquer aux ' + nSel + ' écriture(s) cochée(s)</button></div>'
+    + '<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th></th><th>Date</th><th>Pièce</th><th>Libellé</th><th>Origine</th><th style="text-align:right;">Charges</th><th style="text-align:right;">Produits</th></tr></thead><tbody>'
+    + vus.map(function (x) { var e = x.e; return '<tr' + (x.verrou ? ' style="color:#94a3b8;"' : '') + '><td><input type="checkbox" ' + (x.verrou ? 'disabled title="' + E(x.verrou) + '" ' : '') + (ANA_RAT.sel[e.id] ? 'checked ' : '') + 'onchange="anaRattrapageBasculer(\'' + E(e.id) + '\',this.checked)"></td><td>' + E(String(e.date || '').slice(0, 10)) + '</td><td>' + E(e.ref || e.piece || '') + '</td><td>' + E(e.libelle || '') + (x.verrou ? ' <small>🔒 ' + E(x.verrou) + '</small>' : '') + '</td><td>' + E(anaOrigineEcriture(e)) + '</td><td style="text-align:right;">' + (x.charges ? fmtF(Math.round(x.charges)) : '') + '</td><td style="text-align:right;">' + (x.produits ? fmtF(Math.round(x.produits)) : '') + '</td></tr>'; }).join('')
+    + '</tbody></table></div>' + (liste.length > vus.length ? '<div style="color:#475569;">… ' + (liste.length - vus.length) + ' autre(s) : affinez le filtre ou rattachez par tranches.</div>' : '') + (liste.length ? '' : '<div style="padding:10px;color:#16a34a;">Rien à rattacher avec ce filtre.</div>');
+}
+function anaRattrapageBasculer(id, oui) { if (oui) ANA_RAT.sel[id] = 1; else delete ANA_RAT.sel[id]; anaRattrapageRendre(); }
+function anaRattrapageCocher(oui) { ANA_RAT.sel = {}; if (oui) anaRattrapageListe().forEach(function (x) { if (!x.verrou) ANA_RAT.sel[x.e.id] = 1; }); anaRattrapageRendre(); }
+async function anaRattrapageAppliquer() {
+  if (!exigerDroit('Comptabilite', 'm', 'des écritures')) return;
+  var ids = Object.keys(ANA_RAT.sel), aff = (document.getElementById('ana-rat-aff') || {}).value || '', sec = (document.getElementById('ana-rat-section') || {}).value || '';
+  if (!ids.length) { toast('Cochez au moins une écriture.', 'error'); return; } if (!aff && !sec) { toast('Choisissez un programme, une opération ou une section.', 'error'); return; }
+  var champs = anaAffectationVersChamps(aff), ok = 0, refus = 0, bons = 0;
+  for (var i = 0; i < ids.length; i++) {
+    var e = (DATA.ecritures || []).find(function (x) { return x.id === ids[i]; }); if (!e || ecrsVerrouillees([e])) { refus++; continue; }
+    var avant = { programme_id: e.programme_id, operation_id: e.operation_id, section_analytique: e.section_analytique };
+    if (aff) { e.programme_id = champs.programme_id || undefined; e.operation_id = champs.operation_id || undefined; } if (sec) e.section_analytique = sec;
+    var r = await dbPut('ecritures', e);
+    if (r === false) { e.programme_id = avant.programme_id; e.operation_id = avant.operation_id; e.section_analytique = avant.section_analytique; refus++; continue; }
+    if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', e); ok++; delete ANA_RAT.sel[e.id];
+    if (String(e.id).indexOf('ecr_cse_') === 0) {   /* le bon garde le rattachement : une régénération de l'écriture ne le perd pas */
+      var m = (DATA.caisse_mouvements || []).find(function (x) { return x.id === String(e.id).slice(8); });
+      if (m) { if (aff) { m.programme_id = champs.programme_id || undefined; m.operation_id = champs.operation_id || undefined; } if (sec) m.section_analytique = sec; await dbPut('caisse_mouvements', m); if (typeof syncToSupabase === 'function') syncToSupabase('pi_caisse_mouvements', m); bons++; }
+    }
+  }
+  try { logAction('ANALYTIQUE_RATTACHEMENT', ok + ' écriture(s) rattachée(s) (' + [aff && ('affectation ' + aff), sec && ('section ' + sec)].filter(Boolean).join(', ') + ')' + (refus ? ', ' + refus + ' refusée(s)' : '')); } catch (e2) {}
+  toast(ok + ' écriture(s) rattachée(s)' + (bons ? ' (' + bons + ' bon(s) de caisse mis à jour)' : '') + (refus ? ' · ' + refus + ' refusée(s) (visées ou exercice clos)' : '') + '.', refus ? 'warning' : 'success', 7000);
+  if (typeof buildAnalytique === 'function') buildAnalytique(); anaRattrapageRendre();
+}
 function buildAnalytique(){
   var box = document.getElementById('analytique-box');
   if (!box) return;
@@ -46621,7 +46713,7 @@ function buildAnalytique(){
   var totCols = (nat === '6') ? '<td style="text-align:right;color:var(--rouge);">' + fmtF(tCh) + '</td>'
     : (nat === '7') ? '<td style="text-align:right;color:var(--vert);">' + fmtF(tPr) + '</td>'
     : '<td style="text-align:right;color:var(--rouge);">' + fmtF(tCh) + '</td><td style="text-align:right;color:var(--vert);">' + fmtF(tPr) + '</td><td style="text-align:right;">' + fmtF(tPr - tCh) + '</td><td></td>';
-  box.innerHTML = '<div style="margin-bottom:12px;font-size:12px;color:var(--blanc-dim);">Résultat analytique par ' + (axe==='programme'?'programme immobilier / opération foncière':'section analytique') + ' — Exercice ' + year + ' — cliquez une ligne pour le détail par compte.</div>'
+  box.innerHTML = anaCouvertureHtml(year) + '<div style="margin-bottom:12px;font-size:12px;color:var(--blanc-dim);">Résultat analytique par ' + (axe==='programme'?'programme immobilier / opération foncière':'section analytique') + ' — Exercice ' + year + ' — cliquez une ligne pour le détail par compte.</div>'
     + '<div class="table-wrap"><table><thead><tr><th>' + (axe==='programme'?'Programme / Opération':'Section') + '</th>' + head + '<th></th></tr></thead><tbody>'
     + rows
     + '<tr style="font-weight:700;background:rgba(184,115,51,0.08);border-top:2px solid var(--or);"><td>TOTAL</td>' + totCols + '<td></td></tr>'
@@ -70558,7 +70650,8 @@ function fcEcritureFrais(d, f, phase, o) {
   var cl = fcClient((d.client_ids || [d.client_id])[0]) || {}, t = f.tiers_id ? fcIntervenant(f.tiers_id) : null, total = fcTotalFrais(f);
   var four = requireCompteDefaut('titre_fournisseurs'), lib = FC_FRAIS_TITRE[f.nature].lib + ' — ' + d.reference + (t ? ' — ' + t.nom_organisation : '');
   var base = { piece: f.piece, tiers_id: f.tiers_id || '', montant: total, mode: o.mode || '', division: (typeof _resolveDivisionEcriture === 'function' ? _resolveDivisionEcriture('client', cl.id) : ''), created_at: today(),
-               notes: 'Dossier ' + d.reference + ' · pièce ' + f.piece + ' · généré en brouillard, à valider en comptabilité.', origine: 'foncier_frais_titre', frais_id: f.id };
+               notes: 'Dossier ' + d.reference + ' · pièce ' + f.piece + ' · généré en brouillard, à valider en comptabilité.', origine: 'foncier_frais_titre', frais_id: f.id,
+               dossier_id: d.id, parcelle_id: d.parcelle_id || undefined, programme_id: anaProgrammeDeParcelle(d.parcelle_id) || undefined };
   if (phase === 'constat') {
     var lignes;
     if (f.charge === 'souscripteur') lignes = [{ compte: requireCompteDefaut('titre_avances_souscripteur'), sens: 'D', montant: total, libelle: 'Frais avancés pour ' + (cl.nom || 'le souscripteur') }, { compte: four, sens: 'C', montant: total, libelle: lib }];
@@ -151202,6 +151295,22 @@ async function caisseOuvrir() {
 }
 
 /* ── Bons d'entrée / de sortie ────────────────────────────────────────── */
+function cbAnalytiqueRemplir(m) {
+  var E = escHtml, opt = function (l) { return l.map(function (x) { return '<option value="' + E(x[0]) + '">' + E(x[1]) + '</option>'; }).join(''); };
+  var aff = document.getElementById('cb-ana-aff'), dos = document.getElementById('cb-ana-dossier'), sec = document.getElementById('cb-ana-section'); if (!aff || !dos || !sec) return;
+  aff.innerHTML = '<option value="">— Programme / opération : non affecté —</option>' + opt(anaOptionsAffectation());
+  dos.innerHTML = '<option value="">— Dossier foncier : aucun —</option>' + opt((DATA.dossiers_fonciers || []).filter(function (d) { return d.statut !== 'annule'; }).map(function (d) { return [d.id, (d.reference || d.id) + (d.parcelle_id ? ' · ' + (((DATA.parcelles || []).find(function (p) { return p.id === d.parcelle_id; }) || {}).ref || '') : '')]; }));
+  sec.innerHTML = '<option value="">— Section : non affecté —</option>' + opt(sectionsAnalytiques().map(function (x) { return [x, x]; }));
+  aff.value = anaAffectationValeur(m) || ''; dos.value = (m && m.dossier_id) || ''; sec.value = (m && m.section_analytique) || '';
+}
+function cbAnalytiqueLire() {
+  var v = function (id) { var el = document.getElementById(id); return el ? el.value : ''; }, o = anaAffectationVersChamps(v('cb-ana-aff')), dossierId = v('cb-ana-dossier'), sect = v('cb-ana-section');
+  var d = dossierId ? (DATA.dossiers_fonciers || []).find(function (x) { return x.id === dossierId; }) : null;
+  var r = { programme_id: o.programme_id, operation_id: o.operation_id, section_analytique: sect, dossier_id: dossierId, parcelle_id: d ? (d.parcelle_id || '') : '' };
+  if (d && !r.programme_id && !r.operation_id) { var pg = anaProgrammeDeParcelle(d.parcelle_id); if (pg) r.programme_id = pg; }   /* le dossier désigne la parcelle, donc le programme */
+  return r;
+}
+function cbAnalytiqueAppliquer(mvt, r) { ['programme_id', 'operation_id', 'section_analytique', 'dossier_id', 'parcelle_id'].forEach(function (k) { if (r[k]) mvt[k] = r[k]; else delete mvt[k]; }); }
 function caisseOuvrirBonModal(caisseId, type) {
   /* [Sécurité] Efface systématiquement le lien DA en attente d'un éventuel
      décaissement précédent annulé (clic « Annuler »/✕ sans sauvegarde) —
@@ -151234,7 +151343,7 @@ function caisseOuvrirBonModal(caisseId, type) {
   cbRenderSuggestions(type);
   document.getElementById('cb-edit-warn').style.display = 'none';
   document.getElementById('cb-solde-actuel').textContent = 'Solde actuel de la caisse « ' + (c?c.nom:'') + ' » : ' + fmtF(caisseSoldeSession(session)) + ' FCFA';
-  cbResetDocs();
+  cbResetDocs(); cbAnalytiqueRemplir(null);
   openModal('modal-caisse-bon');
 }
 
@@ -151340,7 +151449,7 @@ function caisseEditBonModal(mvtId) {
       + 'Enregistrer régénère l\'écriture comptable ' + escHtml(m.ecriture_id||'') + ' avec les nouvelles valeurs.';
   } else { warn.style.display = 'none'; }
   document.getElementById('cb-solde-actuel').textContent = 'Caisse « ' + (c?c.nom:'') + ' » · bon ' + (m.type==='entree'?'d\'entrée':'de sortie');
-  cbLoadDocsFor(m.id);
+  cbLoadDocsFor(m.id); cbAnalytiqueRemplir(m);
   openModal('modal-caisse-bon');
 }
 
@@ -151353,7 +151462,7 @@ async function caisseSaveBon() {
   var montant = parseFloat(document.getElementById('cb-montant').value) || 0;
   var motif = document.getElementById('cb-motif').value.trim();
   var beneficiaire = document.getElementById('cb-beneficiaire').value.trim();
-  var piece = document.getElementById('cb-piece').value.trim();
+  var piece = document.getElementById('cb-piece').value.trim(), ana = cbAnalytiqueLire();
 
   if (montant <= 0) { toast('Le montant doit être supérieur à zéro.', 'error'); return; }
   if (!motif) { toast('Le motif est obligatoire.', 'error'); return; }
@@ -151386,7 +151495,7 @@ async function caisseSaveBon() {
     var compteV = mvt.compte_ventile;
     mvt.type = type; mvt.date = date + (mvt.date && mvt.date.indexOf('T')>=0 ? mvt.date.slice(10) : 'T' + new Date().toISOString().slice(11,19));
     mvt.montant = montant; mvt.motif = motif; mvt.beneficiaire = beneficiaire;
-    mvt.piece_ref = piece;
+    mvt.piece_ref = piece; cbAnalytiqueAppliquer(mvt, ana);
     if (caisseEstReprise(mvt.caisse_id, date) && !mvt.reprise_historique) { var _hEd = await caisseSessionHistorique(mvt.caisse_id); mvt.session_precedente = mvt.session_id; mvt.session_id = _hEd.id; mvt.reprise_historique = true; }
     mvt.modifie_par = (APP.currentUser && APP.currentUser.nom) || '—';
     mvt.modifie_le = new Date().toISOString();
@@ -151506,6 +151615,7 @@ async function caisseSaveBon() {
     ventile_par: null, ventile_le: null,
     created_by: (APP.currentUser && APP.currentUser.nom) || '—', created_at: new Date().toISOString()
   };
+  cbAnalytiqueAppliquer(nouveau, ana);
   /* ── HABILITATION DE VALIDATION DES MOUVEMENTS DE CAISSE ───────────────
      [ÉVOLUTION] Sur demande explicite du DG : tout mouvement (entrée ET
      sortie), quel que soit le montant ET quel que soit le plafond de
@@ -155303,6 +155413,8 @@ async function genererEcritureCaisseMouvement(mvt, compteContrepartie, viaAuto) 
     compte_credit: mvt.type === 'entree' ? compteContrepartie : compteCaisse,
     compte: compteCaisse, montant: parseFloat(mvt.montant) || 0, type: _type, mode: 'especes',
     division: (caisse && caisse.division_id) || '',
+    /* Rattachement analytique saisi sur le bon (programme / opération / section / dossier / parcelle) : repris tel quel, jamais inventé. */
+    programme_id: mvt.programme_id || undefined, operation_id: mvt.operation_id || undefined, section_analytique: mvt.section_analytique || undefined, dossier_id: mvt.dossier_id || undefined, parcelle_id: mvt.parcelle_id || undefined,
     /* [Traçabilité] Distingue une écriture posée par une règle automatique
        d'une écriture posée manuellement : indispensable pour retrouver et
        annuler en masse les conséquences d'une règle mal configurée. */
@@ -160132,6 +160244,14 @@ goTo = function(page) {
           <input class="form-control" id="cb-beneficiaire" list="cb-beneficiaire-list" placeholder="Nom du bénéficiaire">
           <datalist id="cb-beneficiaire-list"></datalist>
           <div class="chip-group" id="cb-benef-chips" style="margin-top:6px;"></div>
+        </div>
+        <div class="form-group span-2" id="cb-ana-box" style="border:1px dashed var(--bord,#334155);border-radius:8px;padding:8px 10px;">
+          <label>📊 Rattachement analytique <span style="font-size:10px;color:var(--blanc-dim);">(facultatif — pour savoir quel programme, quelle opération ou quel dossier foncier cette dépense concerne)</span></label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+            <select class="form-control" id="cb-ana-aff" style="flex:1 1 220px;" aria-label="Programme ou opération foncière"></select>
+            <select class="form-control" id="cb-ana-dossier" style="flex:1 1 200px;" aria-label="Dossier foncier"></select>
+            <select class="form-control" id="cb-ana-section" style="flex:1 1 160px;" aria-label="Section analytique"></select>
+          </div>
         </div>
         <div class="form-group span-2">
           <label style="display:flex;justify-content:space-between;align-items:center;">
