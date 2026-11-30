@@ -29358,7 +29358,7 @@ async function syncFromSupabase() {
    Liste blanche volontaire : tout ce qui n'y figure pas reste local
    (jetons de session, marqueurs propres au poste). */
 var PARAMS_PARTAGES = [
-  'comptes_defaut','caisse_ventilation_map','sections_analytiques','exercice_annee',
+  'comptes_defaut','caisse_ventilation_map','territoire_reco_decisions','sections_analytiques','exercice_annee',
   'paie_ci','prime_presence','paie_notif_employes','grille_overrides',
   'stock_compta','stock_seuils','stock_reutilisable','dqe_types_custom',
   'af_relance','auto_compta_commissions','pilotage','consolidation','tva',
@@ -120344,7 +120344,7 @@ function fonTerritoireTableauLigne(p) {
     datum_a_confirmer: !!(p.bornes && p.bornes.length >= 3 && !(p.geo_polygon && p.geo_polygon.length >= 3) && !fonDatumConfirme(p)), sans_audit: sansAudit, dossiers_ouverts: dos };
 }
 function fonTerritoireTableauAgreger(lignes) {
-  var T = { n: lignes.length, m2: 0, niveaux: {}, fiab: { confirme: 0, probable: 0, signal: 0 }, interdit_m2: 0, cond_m2: 0, statuts: {}, doc: { sans_contour: [], sans_superficie: [], datum_a_confirmer: [], sans_audit: [] }, approfondir: [] };
+  var T = { n: lignes.length, lignes: lignes, m2: 0, niveaux: {}, fiab: { confirme: 0, probable: 0, signal: 0 }, interdit_m2: 0, cond_m2: 0, statuts: {}, doc: { sans_contour: [], sans_superficie: [], datum_a_confirmer: [], sans_audit: [] }, approfondir: [] };
   ['critique', 'majeur', 'info', 'aucun', 'contour', 'sans'].forEach(function (k) { T.niveaux[k] = { n: 0, m2: 0 }; });
   lignes.forEach(function (l) {
     T.m2 += l.m2; var nv = T.niveaux[l.niveau] || T.niveaux.sans; nv.n++; nv.m2 += l.m2; T.interdit_m2 += l.m2_interdit; T.cond_m2 += l.m2_cond;
@@ -120392,7 +120392,85 @@ async function fonTerritoireTableauMaj() {
     if (i < parcelles.length) { await new Promise(function (r) { setTimeout(r, 0); }); if (jeton !== FON_TER.tbJeton) return; }
   }
   if (jeton !== FON_TER.tbJeton) return; var h2 = document.getElementById('fon-ter-tableau-zone'); if (!h2) return;
-  FON_TER.tableau = fonTerritoireTableauAgreger(lignes); h2.innerHTML = cadre(fonTerritoireTableauHtml(FON_TER.tableau));
+  FON_TER.tableau = fonTerritoireTableauAgreger(lignes); h2.innerHTML = cadre(fonTerritoireTableauHtml(FON_TER.tableau) + '<div id="fon-ter-reco-zone"></div>'); fonTerritoireRecoMaj();
+}
+/* ═══ Moteur de recommandations : des règles EXPLICITES et VERSIONNÉES, jamais une boîte noire ═══
+   Chaque recommandation dit : quelle règle (et sa version), sur quel objet, POURQUOI (faits relevés), d'après QUELLE source, sous quelles HYPOTHÈSES,
+   avec quelle FIABILITÉ (confirmé = fait relevé dans nos propres données ; probable / signal = dépend d'une couche indicative ou d'un indice non calibré)
+   et quelle ACTION suggérée. Le moteur ne décide rien : la direction RETIENT, ÉCARTE ou REPORTE, avec un motif obligatoire, conservé et journalisé.
+   Aucune recommandation territoriale sans couche active ; une opportunité repose sur l'indice de potentiel, dont les pondérations restent à calibrer :
+   elle n'est donc jamais plus que « signal à vérifier ». Indicatif : ni avis de valeur ni autorisation. */
+var FON_TER_RECO_REGLES = {
+  regulariser: { v: 1, titre: 'Parcelle à régulariser', lib: 'Dossier incomplet : contour, superficie ou système géodésique', ordre: 1 },
+  expertiser:  { v: 1, titre: 'Terrain à expertiser', lib: 'Rural sans audit pré-acquisition', ordre: 2 },
+  reevaluer:   { v: 1, titre: 'Projet à réévaluer', lib: 'Parcelle exposée avec dossier foncier ouvert', ordre: 0 },
+  surveiller:  { v: 1, titre: 'Secteur à surveiller', lib: 'Recherche enregistrée dont le résultat a évolué', ordre: 3 },
+  opportunite: { v: 1, titre: 'Opportunité à étudier', lib: 'Secteur à potentiel élevé', ordre: 4 }
+};
+function fonTerritoireRecommandations(lignes, recherches) {
+  var R = [], push = function (regle, objet, o) { var d = FON_TER_RECO_REGLES[regle]; R.push(Object.assign({ id: regle + ':' + objet, regle: regle, v: d.v, famille: d.titre, objet: objet, hypotheses: [] }, o)); };
+  if (!fonTerritoireCouchesActives().length) return { recos: R, bloque: 'Aucune couche territoriale active : aucune recommandation territoriale ne peut être émise.' };
+  (lignes || []).forEach(function (l) {
+    var manques = [l.sans_contour && 'contour (moins de 3 bornes)', l.sans_superficie && 'superficie', l.datum_a_confirmer && 'système géodésique à confirmer'].filter(Boolean);
+    if (manques.length) push('regulariser', l.ref, { priorite: l.datum_a_confirmer ? 1 : 2, fiab: 'confirme', justification: 'Données manquantes : ' + manques.join(', ') + '.', source: 'Fiche parcelle ' + l.ref,
+      hypotheses: l.datum_a_confirmer ? ['Un mauvais système géodésique décale le contour d\'environ 470 m : le contrôle territorial de cette parcelle est incertain.'] : [], action: 'Compléter la fiche (relevé du géomètre) puis relancer le contrôle.' });
+    if (l.sans_audit) push('expertiser', l.ref, { priorite: 1, fiab: 'confirme', justification: 'Parcelle rurale sans audit pré-acquisition enregistré.', source: 'Audits fonciers (aucun pour ' + l.ref + ')', action: 'Faire réaliser l\'audit pré-acquisition avant tout engagement supplémentaire.' });
+    if ((l.niveau === 'critique' || l.niveau === 'majeur') && l.dossiers_ouverts > 0) {
+      var f = FON_TER_FIAB[l.fiab] ? l.fiab : 'signal';
+      push('reevaluer', l.ref, { priorite: l.niveau === 'critique' ? 0 : 1, fiab: f, justification: 'Contrainte ' + l.niveau + ' : ' + (l.zone || 'zone') + ' (' + (l.couche || 'couche') + '), ' + (Math.round(l.pct * 10) / 10) + ' % de la parcelle ; ' + l.dossiers_ouverts + ' dossier(s) foncier(s) ouvert(s).',
+        source: (l.couche || 'Couche territoriale') + ' — certitude : ' + FON_TER_FIAB[f][0], hypotheses: ['La couche est lue telle que chargée ; une couche indicative ou en projet n\'est pas opposable.'],
+        action: f === 'signal' ? 'Vérifier la donnée auprès de l\'autorité avant toute décision (pas de blocage sur un simple signal).' : 'Suspendre les engagements nouveaux et réévaluer le projet à la lumière de la contrainte.' });
+    }
+  });
+  (recherches || []).forEach(function (rc) {
+    if (rc.actif === false) return;
+    var a = (rc.alertes || [])[0];
+    if (rc.non_lu && a) push('surveiller', rc.reference || rc.id, { priorite: 2, fiab: 'probable', justification: '« ' + rc.nom + ' » : ' + a.nb.nouveaux + ' nouveau(x), ' + a.nb.ameliores + ' plus intéressant(s), ' + a.nb.degrades + ' dégradé(s), ' + a.nb.perdus + ' perdu(s) — cause : ' + a.cause + '.',
+      source: 'Recherche enregistrée ' + (rc.reference || '') + ', ré-évaluée le ' + String(a.le || '').slice(0, 10), hypotheses: ['Un changement d\'indice peut venir d\'une pondération ou d\'une donnée nouvelle, pas d\'un fait de terrain.'], action: 'Ouvrir la recherche, examiner les secteurs concernés, puis la marquer lue.' });
+    var S = (rc.dernier && rc.dernier.secteurs) || {};
+    Object.keys(S).forEach(function (k) {
+      var s = S[k]; if (s.classe !== 'eleve') return;
+      push('opportunite', k, { priorite: 3, fiab: 'signal', justification: 'Secteur « ' + s.nom + ' » (' + s.couche + ') : potentiel élevé, indice ' + s.score + ' / 100 (recherche « ' + rc.nom + ' »).', source: 'Indice de potentiel territorial, recherche ' + (rc.reference || ''),
+        hypotheses: ['Pondérations de l\'indice non encore calibrées avec la direction.', 'Aucun avis de valeur : prix, titre et disponibilité réelle du foncier ne sont pas vérifiés.'], action: 'Étudier le secteur (visite, titre, prix) ; ne rien engager sur le seul indice.' });
+    });
+  });
+  R.sort(function (a, b) { return a.priorite - b.priorite || FON_TER_RECO_REGLES[a.regle].ordre - FON_TER_RECO_REGLES[b.regle].ordre || (a.objet < b.objet ? -1 : 1); });
+  return { recos: R, bloque: '' };
+}
+function fonTerritoireRecoDecisions() { return ((DATA.params || {}).territoire_reco_decisions) || {}; }
+function fonTerritoireRecoSepare(recos) {
+  var D = fonTerritoireRecoDecisions(), ouvertes = [], decidees = [];
+  recos.forEach(function (r) { var d = D[r.id]; if (d && d.decision !== 'reportee' && d.v === r.v) decidees.push(Object.assign({}, r, { decision: d })); else ouvertes.push(d ? Object.assign({}, r, { decision: d }) : r); });
+  return { ouvertes: ouvertes, decidees: decidees };
+}
+async function fonTerritoireRecoDecider(idx, decision) {
+  if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier le module Foncier.', 'error'); return; }
+  var r = ((FON_TER.recos || {}).recos || [])[idx]; if (!r) return; var id = r.id;
+  var lib = { retenue: 'RETENIR', ecartee: 'ÉCARTER', reportee: 'REPORTER' }[decision]; if (!lib) return;
+  var motif = String(prompt(lib + ' — « ' + r.famille + ' : ' + r.objet + ' »\nMotif de la décision (obligatoire) :') || '').trim(); if (!motif) { toast('Un motif est obligatoire.', 'error'); return; }
+  DATA.params = DATA.params || {}; DATA.params.territoire_reco_decisions = Object.assign({}, fonTerritoireRecoDecisions());
+  DATA.params.territoire_reco_decisions[id] = { decision: decision, motif: motif, par: (APP.currentUser && APP.currentUser.nom) || '—', le: new Date().toISOString(), v: r.v, fiab: r.fiab };
+  DATA.params.id = 'main'; await dbPut('params', DATA.params); if (typeof syncToSupabase === 'function') syncToSupabase('pi_params', DATA.params);
+  try { await logAction('FONCIER_RECOMMANDATION', lib + ' ' + id + ' — ' + motif); } catch (e) {}
+  fonTerritoireRecoMaj();
+}
+function fonTerritoireRecoHtml(res) {
+  var E = escHtml, sep = fonTerritoireRecoSepare(res.recos);
+  if (res.bloque) return '<div style="font-size:12px;color:var(--dim);margin-top:10px;">' + E(res.bloque) + '</div>';
+  var ligne = function (r) {
+    var decStyle = r.decision ? ' <span style="font-size:11px;color:#2563eb;">(' + E({ retenue: 'retenue', ecartee: 'écartée', reportee: 'reportée' }[r.decision.decision]) + ' par ' + E(r.decision.par) + ' le ' + E(String(r.decision.le).slice(0, 10)) + ' : ' + E(r.decision.motif) + ')</span>' : '';
+    return '<tr><td><b>' + E(r.famille) + '</b><br>' + E(r.objet) + '</td><td>' + E(r.justification) + decStyle + '<br><small style="color:var(--dim);">Source : ' + E(r.source) + ' · règle ' + E(r.regle) + ' v' + r.v + '</small>'
+      + (r.hypotheses.length ? '<br><small style="color:#b45309;">Hypothèses : ' + r.hypotheses.map(E).join(' ') + '</small>' : '') + '</td><td>' + (fonTerritoireFiabBadge(r.fiab) || '—') + '</td><td>' + E(r.action)
+      + '</td><td style="white-space:nowrap;">' + ['retenue', 'ecartee', 'reportee'].map(function (d) { return _fonBtn({ retenue: 'Retenir', ecartee: 'Écarter', reportee: 'Reporter' }[d], 'fonTerritoireRecoDecider(' + res.recos.findIndex(function (x) { return x.id === r.id; }) + ',\'' + d + '\')'); }).join(' ') + '</td></tr>';
+  };
+  var h = '<div style="font-size:12px;font-weight:600;margin:12px 0 4px;">Recommandations <span style="font-weight:400;color:var(--dim);">(' + sep.ouvertes.length + ' à décider · ' + sep.decidees.length + ' décidée(s)) — règles explicites ; la direction décide</span></div>';
+  h += sep.ouvertes.length ? '<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Recommandation</th><th>Justification</th><th>Certitude</th><th>Action suggérée</th><th>Décision</th></tr></thead><tbody>' + sep.ouvertes.slice(0, 25).map(ligne).join('') + '</tbody></table></div>'
+    + (sep.ouvertes.length > 25 ? '<div style="font-size:11px;color:var(--dim);">… et ' + (sep.ouvertes.length - 25) + ' autre(s).</div>' : '') : '<div style="font-size:12px;color:var(--dim);">Aucune recommandation en attente.</div>';
+  return h;
+}
+function fonTerritoireRecoMaj() {
+  var host = document.getElementById('fon-ter-reco-zone'); if (!host) return;
+  FON_TER.recos = fonTerritoireRecommandations(((FON_TER.tableau || {}).lignes) || [], DATA.recherches_territoriales || []); host.innerHTML = fonTerritoireRecoHtml(FON_TER.recos);
 }
 /* ═══ Recherche de secteurs : trouver, dans les zones des couches, celles qui répondent à un cahier des charges ═══
    Un secteur candidat est une zone de couche (catégorie « information » ou « sous condition ») dont la surface est dans la fourchette demandée.
