@@ -120015,6 +120015,86 @@ async function fonTerritoireTableauMaj() {
   if (jeton !== FON_TER.tbJeton) return; var h2 = document.getElementById('fon-ter-tableau-zone'); if (!h2) return;
   FON_TER.tableau = fonTerritoireTableauAgreger(lignes); h2.innerHTML = cadre(fonTerritoireTableauHtml(FON_TER.tableau));
 }
+/* ═══ Recherche de secteurs : trouver, dans les zones des couches, celles qui répondent à un cahier des charges ═══
+   Un secteur candidat est une zone de couche (catégorie « information » ou « sous condition ») dont la surface est dans la fourchette demandée.
+   Il est ÉCARTÉ si l'inconstructible le recouvre au-delà du seuil ; sinon RETENU, avec ses contraintes, sa distance à l'infrastructure la plus proche
+   et les parcelles MENCO qu'il contient. Chaque décision porte sa raison. Distance à l'infrastructure : « non évaluable » quand aucune couche
+   d'infrastructure n'est active (jamais « 0 » ni « conforme » par défaut). Indicatif : ni autorisation d'urbanisme, ni avis de valeur. */
+var FON_TER_RECH_DEFAUT = { surface_min_ha: 5, surface_max_ha: 20, distance_max_km: '', interdit_max_pct: 5, couches: null };
+function fonTerritoireRechercheCandidats(crit) {
+  var actives = fonTerritoireCouchesActives(), choisies = crit.couches && crit.couches.length ? crit.couches : actives.filter(function (c) { return c.type === 'sduga' || c.type === 'pud'; }).map(function (c) { return c.id; });
+  var ids = {}; choisies.forEach(function (id) { ids[id] = 1; });
+  return (DATA.zones_territoriales || []).filter(function (z) { return ids[z.couche_id] && (z.categorie === 'info' || z.categorie === 'sous_condition') && actives.some(function (c) { return c.id === z.couche_id; }); });
+}
+function fonTerritoireRechercheZone(z, crit, ctx) {
+  var anneau = (z.anneaux || []).slice().sort(function (a, b) { return b.length - a.length; })[0]; if (!anneau || anneau.length < 3) return null;
+  var zn = latLngToUtm(anneau[0][0], anneau[0][1]).zone, A = fonGeoMetres(anneau, zn), aire = 0; (z.anneaux || []).forEach(function (rg) { aire += fonGeoAire(fonGeoMetres(rg, zn)); });
+  var ha = aire / 10000; if (ha < crit.surface_min_ha || ha > crit.surface_max_ha) return { hors: true };
+  var la = 0, ln = 0; anneau.forEach(function (q) { la += q[0]; ln += q[1]; }); la /= anneau.length; ln /= anneau.length;
+  var c = latLngToUtm(la, ln, zn), pt = [c.E, c.N], bb = z.bbox, couche = ctx.idx[z.couche_id] || {};
+  var r = { zone_id: z.id, nom: z.nom, couche: couche.nom || '', couche_id: z.couche_id, ha: Math.round(ha * 10) / 10, lat: Math.round(la * 1e5) / 1e5, lng: Math.round(ln * 1e5) / 1e5, contraintes: [], interdit_pct: 0, distance_m: null, infra: '', parcelles: [], raisons: [], retenu: true };
+  ctx.contraintes.forEach(function (k) {
+    if (k.couche_id === z.couche_id) return; var b = k.bbox; if (bb && b && (b[2] < bb[0] || b[0] > bb[2] || b[3] < bb[1] || b[1] > bb[3])) return;
+    var ov = 0; (k.anneaux || []).forEach(function (rg) { ov += fonGeoChevauchement(A, fonGeoMetres(rg, zn), 1); });
+    if (!(ov >= Math.max(100, aire * 0.005))) return;
+    var pct = Math.min(100, Math.round(ov / aire * 1000) / 10); r.contraintes.push({ nom: k.nom, couche: (ctx.idx[k.couche_id] || {}).nom || '', categorie: k.categorie, pct: pct });
+    if (k.categorie === 'interdit') r.interdit_pct = Math.min(100, Math.round((r.interdit_pct + pct) * 10) / 10);
+  });
+  r.contraintes.sort(function (a, b) { return b.pct - a.pct; }); r.contraintes = r.contraintes.slice(0, 8);
+  if (ctx.infra.length) ctx.infra.forEach(function (k) { (k.anneaux || []).forEach(function (rg) { var d = fonGeoDistBord(pt, fonGeoMetres(rg, zn)), dedans = fonGeoDansPoly(pt, fonGeoMetres(rg, zn)); if (dedans) d = 0; if (r.distance_m === null || d < r.distance_m) { r.distance_m = Math.round(d); r.infra = k.nom; } }); });
+  ctx.parcelles.forEach(function (p) { var q = _sigParcellePath(p); if (!q || q.length < 3) return; var a = 0, o = 0; q.forEach(function (x) { a += x[0]; o += x[1]; }); var u = latLngToUtm(a / q.length, o / q.length, zn); if (fonGeoDansPoly([u.E, u.N], A)) r.parcelles.push(p.ref || p.id); });
+  if (r.interdit_pct >= crit.interdit_max_pct) { r.retenu = false; r.raisons.push('Écarté : ' + r.interdit_pct + ' % du secteur sous inconstructible (seuil ' + crit.interdit_max_pct + ' %).'); }
+  else r.raisons.push('Surface ' + r.ha + ' ha, dans la fourchette ' + crit.surface_min_ha + '–' + crit.surface_max_ha + ' ha.', r.interdit_pct ? r.interdit_pct + ' % sous inconstructible (sous le seuil de ' + crit.interdit_max_pct + ' %).' : 'Aucun inconstructible détecté dans les couches actives.');
+  if (crit.distance_max_km !== '' && crit.distance_max_km !== null) {
+    if (r.distance_m === null) r.raisons.push('Distance à l\'infrastructure non évaluable : aucune couche d\'infrastructure active.');
+    else if (r.distance_m > crit.distance_max_km * 1000) { if (r.retenu) { r.retenu = false; r.raisons.length = 0; } r.raisons.push('Écarté : infrastructure la plus proche (' + r.infra + ') à ' + (Math.round(r.distance_m / 100) / 10) + ' km, au-delà de ' + crit.distance_max_km + ' km.'); }
+    else r.raisons.push('Infrastructure la plus proche : ' + r.infra + ' à ' + (Math.round(r.distance_m / 100) / 10) + ' km.');
+  }
+  return r;
+}
+/* Lance la recherche par tranches ; renvoie { retenus, ecartes, candidats, non_evaluable }. */
+async function fonTerritoireRechercher(crit) {
+  crit = Object.assign({}, FON_TER_RECH_DEFAUT, crit || {});
+  ['surface_min_ha', 'surface_max_ha', 'interdit_max_pct'].forEach(function (k) { crit[k] = parseFloat(crit[k]); if (!isFinite(crit[k])) crit[k] = FON_TER_RECH_DEFAUT[k]; });
+  crit.distance_max_km = (crit.distance_max_km === '' || crit.distance_max_km === null || crit.distance_max_km === undefined || !isFinite(parseFloat(crit.distance_max_km))) ? '' : parseFloat(crit.distance_max_km);
+  var actives = fonTerritoireCouchesActives(), idx = {}; actives.forEach(function (c) { idx[c.id] = c; });
+  var cands = fonTerritoireRechercheCandidats(crit), cible = {}; cands.forEach(function (z) { cible[z.couche_id] = 1; });
+  var ctx = { idx: idx, contraintes: (DATA.zones_territoriales || []).filter(function (z) { return idx[z.couche_id] && z.categorie !== 'info' && z.couche_id; }),
+    infra: (DATA.zones_territoriales || []).filter(function (z) { return idx[z.couche_id] && idx[z.couche_id].type === 'infrastructure'; }), parcelles: _sigParcellesActives() };
+  var out = { crit: crit, candidats: cands.length, retenus: [], ecartes: [], non_evaluable: crit.distance_max_km !== '' && !ctx.infra.length, le: new Date().toISOString() }, i = 0, jeton = FON_TER.rechJeton = (FON_TER.rechJeton || 0) + 1;
+  while (i < cands.length) {
+    var t0 = Date.now();
+    while (i < cands.length && Date.now() - t0 < 30) { var r = null; try { r = fonTerritoireRechercheZone(cands[i], crit, ctx); } catch (e) { console.warn('[recherche]', e); } i++; if (r && !r.hors) (r.retenu ? out.retenus : out.ecartes).push(r); }
+    if (i < cands.length) { await new Promise(function (f) { setTimeout(f, 0); }); if (jeton !== FON_TER.rechJeton) return null; }
+  }
+  out.retenus.sort(function (a, b) { return a.interdit_pct - b.interdit_pct || (a.distance_m === null ? 1e12 : a.distance_m) - (b.distance_m === null ? 1e12 : b.distance_m) || b.parcelles.length - a.parcelles.length; });
+  out.ecartes.sort(function (a, b) { return b.interdit_pct - a.interdit_pct; }); return out;
+}
+function fonTerritoireRechercheHtml() {
+  var E = escHtml, cr = FON_TER.rechCrit || FON_TER_RECH_DEFAUT, res = FON_TER.rech, actives = fonTerritoireCouchesActives().filter(function (c) { return (DATA.zones_territoriales || []).some(function (z) { return z.couche_id === c.id && (z.categorie === 'info' || z.categorie === 'sous_condition'); }); });
+  var sel = cr.couches || actives.filter(function (c) { return c.type === 'sduga' || c.type === 'pud'; }).map(function (c) { return c.id; }), I = function (id, l, v, w) { return '<label style="font-size:12px;display:inline-block;margin-right:10px;">' + l + '<br><input id="' + id + '" type="number" min="0" step="any" value="' + E(String(v)) + '" style="width:' + (w || 80) + 'px;"></label>'; };
+  var h = '<div style="font-size:12px;color:var(--dim);margin-bottom:6px;">Trouve, parmi les zones des couches actives, les secteurs qui répondent à votre cahier des charges. Chaque secteur est retenu ou écarté <b>avec sa raison</b>. Indicatif : ni autorisation d\'urbanisme, ni avis de valeur.</div>'
+    + I('fon-rech-min', 'Surface min (ha)', cr.surface_min_ha) + I('fon-rech-max', 'Surface max (ha)', cr.surface_max_ha) + I('fon-rech-dist', 'Distance max à une infrastructure (km, vide = ignorée)', cr.distance_max_km, 120) + I('fon-rech-int', 'Inconstructible toléré (% du secteur)', cr.interdit_max_pct, 100)
+    + '<div style="font-size:12px;margin:4px 0;">Couches où chercher : ' + (actives.length ? actives.map(function (c) { return '<label style="margin-right:10px;white-space:nowrap;"><input type="checkbox" class="fon-rech-couche" value="' + E(c.id) + '"' + (sel.indexOf(c.id) >= 0 ? ' checked' : '') + '> ' + E(c.nom) + '</label>'; }).join('') : '<i style="color:var(--dim);">aucune couche active à zones « information » ou « sous condition »</i>') + '</div>'
+    + '<button class="btn btn-primary btn-sm" onclick="fonTerritoireRechercheLancer()">🔎 Chercher</button> <span id="fon-rech-etat" style="font-size:12px;color:var(--dim);"></span>';
+  if (res) {
+    h += '<div style="margin-top:8px;font-size:12px;"><b>' + res.retenus.length + '</b> secteur(s) retenu(s), ' + res.ecartes.length + ' écarté(s), sur ' + res.candidats + ' zone(s) candidate(s) examinée(s) (les autres sont hors fourchette de surface).' + (res.non_evaluable ? ' <span style="color:#b45309;">Distance à l\'infrastructure non évaluable : aucune couche d\'infrastructure active, le critère n\'a pas été appliqué.</span>' : '') + '</div>';
+    var ligne = function (r) { return '<tr><td><b>' + E(r.nom) + '</b><br><small style="color:var(--dim);">' + E(r.couche) + '</small></td><td>' + r.ha + ' ha</td><td>' + (r.contraintes.length ? r.contraintes.slice(0, 3).map(function (k) { return E(k.nom) + ' <small>(' + E(FON_TER_CATEGORIES[k.categorie] || k.categorie) + ', ' + k.pct + ' %)</small>'; }).join('<br>') : '—') + '</td><td>' + (r.distance_m === null ? '<small style="color:var(--dim);">non évaluable</small>' : (Math.round(r.distance_m / 100) / 10) + ' km<br><small>' + E(r.infra) + '</small>') + '</td><td>' + (r.parcelles.length ? E(r.parcelles.slice(0, 5).join(', ')) + (r.parcelles.length > 5 ? '…' : '') : '—') + '</td><td style="font-size:11px;">' + r.raisons.map(E).join('<br>') + '</td><td>' + _fonBtn('🗺', 'fonTerritoireAllerA(' + r.lat + ',' + r.lng + ')') + '</td></tr>'; };
+    var tab = function (t, L) { return L.length ? '<div class="table-wrap" style="margin-top:6px;max-height:340px;overflow:auto;"><table style="width:100%;font-size:12px;"><thead><tr><th>' + t + '</th><th>Surface</th><th>Contraintes</th><th>Infrastructure</th><th>Parcelles MENCO</th><th>Pourquoi</th><th></th></tr></thead><tbody>' + L.slice(0, 40).map(ligne).join('') + '</tbody></table></div>' + (L.length > 40 ? '<div style="font-size:11px;color:var(--dim);">… et ' + (L.length - 40) + ' autre(s).</div>' : '') : ''; };
+    h += tab('Secteurs retenus', res.retenus) + (res.ecartes.length ? '<details style="margin-top:6px;"><summary style="font-size:12px;cursor:pointer;">Voir les secteurs écartés (' + res.ecartes.length + ')</summary>' + tab('Secteurs écartés', res.ecartes) + '</details>' : '');
+  }
+  return h;
+}
+function fonTerritoireRechercheMaj() { var h = document.getElementById('fon-ter-recherche-zone'); if (h) h.innerHTML = '<div class="card"><div class="card-title">🔎 Recherche de secteurs</div>' + fonTerritoireRechercheHtml() + '</div>'; }
+async function fonTerritoireRechercheLancer() {
+  var V = function (id) { var el = document.getElementById(id); return el ? el.value : ''; };
+  var crit = { surface_min_ha: V('fon-rech-min'), surface_max_ha: V('fon-rech-max'), distance_max_km: V('fon-rech-dist'), interdit_max_pct: V('fon-rech-int'), couches: Array.prototype.slice.call(document.querySelectorAll('.fon-rech-couche:checked')).map(function (x) { return x.value; }) };
+  if (!crit.couches.length) { toast('Cochez au moins une couche où chercher.', 'error'); return; }
+  var etat = document.getElementById('fon-rech-etat'); if (etat) etat.textContent = 'Recherche en cours…';
+  var res = await fonTerritoireRechercher(crit); if (!res) return;
+  FON_TER.rechCrit = res.crit; FON_TER.rechCrit.couches = crit.couches; FON_TER.rech = res; fonTerritoireRechercheMaj();
+}
+function fonTerritoireAllerA(lat, lng) { var m = FON_TER.map; if (m) { try { m.flyTo({ center: [lng, lat], zoom: 13 }); document.getElementById('fon-ter-carte-zone').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} } else toast('La carte n\'est pas chargée.', 'info'); }
 function fonTerritoireRender() {
   var root = document.getElementById('fon-territoire-root'); if (!root) return;
   var E = escHtml, L = (DATA.couches_territoriales || []).slice().sort(function (a, b) { return String(a.reference || '').localeCompare(String(b.reference || '')); });
@@ -120033,11 +120113,11 @@ function fonTerritoireRender() {
       + '<div style="font-size:12px;margin-bottom:6px;">' + Object.keys(FON_TER_CATEGORIES).map(function (k) { return compte[k] ? '<span style="color:' + FON_TER_COULEURS[k] + ';">●</span> ' + E(FON_TER_CATEGORIES[k]) + ' : <b>' + compte[k] + '</b>' : ''; }).filter(Boolean).join(' · ') + '</div>'
       + (Z.length ? fonTerritoireSvg(Z) + '<div class="table-wrap" style="margin-top:8px;max-height:320px;overflow:auto;"><table style="width:100%;font-size:12px;"><thead><tr><th>Zone</th><th>Catégorie</th><th>Contours</th></tr></thead><tbody>' + Z.slice(0, 200).map(function (z) { return '<tr><td>' + E(z.nom) + '</td><td>' + E(FON_TER_CATEGORIES[z.categorie] || z.categorie) + '</td><td>' + (z.anneaux || []).length + '</td></tr>'; }).join('') + '</tbody></table></div>' + (Z.length > 200 ? '<div style="font-size:11px;color:var(--dim);">200 premières zones affichées.</div>' : '') : '<div style="color:var(--dim);font-size:12px;">Aucune zone : importez un fichier GeoJSON.</div>') + fonTerritoireHistoriqueHtml(c) + '</div>';
   }
-  if (!document.getElementById('fon-ter-liste-zone') || !document.getElementById('fon-ter-tableau-zone') || !document.getElementById('fon-ter-carte-zone') || !root.contains(document.getElementById('fon-ter-carte-zone'))) {
+  if (!document.getElementById('fon-ter-liste-zone') || !document.getElementById('fon-ter-tableau-zone') || !document.getElementById('fon-ter-recherche-zone') || !document.getElementById('fon-ter-carte-zone') || !root.contains(document.getElementById('fon-ter-carte-zone'))) {
     if (FON_TER.map) { try { FON_TER.map.remove(); } catch (e) {} FON_TER.map = null; FON_TER.pret = false; }
-    root.innerHTML = '<div id="fon-ter-tableau-zone"></div><div id="fon-ter-carte-zone"></div><div id="fon-ter-liste-zone"></div>';
+    root.innerHTML = '<div id="fon-ter-tableau-zone"></div><div id="fon-ter-recherche-zone"></div><div id="fon-ter-carte-zone"></div><div id="fon-ter-liste-zone"></div>';
   }
-  document.getElementById('fon-ter-liste-zone').innerHTML = h; fonTerritoireCarteMaj(); fonTerritoireTableauMaj();
+  document.getElementById('fon-ter-liste-zone').innerHTML = h; fonTerritoireCarteMaj(); fonTerritoireTableauMaj(); fonTerritoireRechercheMaj();
 }
 /* Contrôle d'une parcelle contre les couches actives (aucune écriture). */
 function fonTerritoireControle(p) {

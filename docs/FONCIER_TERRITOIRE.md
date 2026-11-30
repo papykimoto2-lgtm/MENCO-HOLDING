@@ -366,4 +366,14 @@ En tête de l'onglet **Territoire**, un tableau de bord lit le **portefeuille de
 
 Principes : **indicatif** (il alerte, n'autorise rien ; l'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées) ; sans couche active, le tableau le dit au lieu d'afficher « tout va bien » ; le calcul se fait par tranches de 30 ms pour ne pas figer l'écran et réutilise le cache des badges de parcelle. Code : `fonTerritoireTableauLigne` (une parcelle), `fonTerritoireTableauAgreger` (totaux), `fonTerritoireTableauHtml`, `fonTerritoireTableauMaj`. Tests : `tests-caisse/foncier-territoire-tableau.test.js`.
 
-Hors périmètre (étapes suivantes de la feuille de route) : recherche de secteurs multicritère, indice de potentiel, simulateur d'aménagement, veille élargie.
+Hors périmètre (étapes suivantes de la feuille de route) : indice de potentiel, simulateur d'aménagement, veille élargie.
+
+## 3 septdecies. Recherche de secteurs
+
+Sous le tableau de bord, la carte **Recherche de secteurs** trouve, dans les zones des couches actives, celles qui répondent à un cahier des charges. Chaque secteur est **retenu ou écarté avec sa raison**.
+
+- **Candidats** : zones des couches cochées (par défaut les couches SDUGA et PUd actives) de catégorie « information » ou « sous condition », dont la surface est dans la fourchette demandée (défaut 5–20 ha). Les autres ne sont pas examinées.
+- **Écarté** si l'inconstructible (toute autre couche active) recouvre le secteur au-delà du seuil (défaut 5 %), ou si l'infrastructure la plus proche est au-delà de la distance maximale demandée.
+- **Retenu** : le secteur indique ses contraintes (zone, couche, catégorie, % touché), la distance à l'infrastructure la plus proche, les parcelles MENCO dont le centre est dans le secteur, et un bouton 🗺 qui centre la carte. Tri : moins d'inconstructible, puis infrastructure la plus proche, puis plus de parcelles MENCO.
+- **Honnêteté des données** : sans couche d'infrastructure active, la distance est « non évaluable » et le critère n'est **pas appliqué** (jamais « 0 km » ni « conforme »). Les voiries du schéma directeur de Yamoussoukro sont des plans de lecture, pas des zones : elles ne servent pas à ce calcul. La distance est mesurée du centre du secteur au bord de l'infrastructure.
+- **Limites** : indicatif, ni autorisation d'urbanisme ni avis de valeur ; l'absence de contrainte ne vaut pas conformité, seules les couches chargées sont croisées. Calcul par tranches de 30 ms. Code : `fonTerritoireRechercher`, `fonTerritoireRechercheZone`, `fonTerritoireRechercheHtml`. Tests : `tests-caisse/foncier-territoire-recherche.test.js`.
