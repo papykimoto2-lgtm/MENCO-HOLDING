@@ -5,6 +5,21 @@ Principe : on le rejoue d'abord sur une **copie** (branche Supabase), on prouve 
 
 **Critère d'arrêt général** : si un poste du personnel ne se synchronise plus après l'étape 5, exécuter immédiatement le retour arrière (§ 8) et noter le message d'erreur exact.
 
+## État mesuré sur MENCO HOLDING le 30/11/2026 (lecture seule, projet `pxwgefdxgrskusjbzrxz`)
+
+| Constat | Résultat |
+|---|---|
+| Droit d'exécution | `anon`, `authenticated` et `service_role` peuvent exécuter **les 5 fonctions** : `pull_incremental`, `pull_incremental_v1`, `pull_documents_meta`, `_docs_meta_sync`, `_pi_documents_meta_sync` |
+| Propriétaire / mode | `postgres`, `SECURITY DEFINER`, `search_path = public` pour les 5 (préalable c : rempli) |
+| Garde dans `pull_incremental` | **Aucun.** La version en base est celle de `pi_documents_meta.sql` (mode léger) sans test de rôle : la clé publique lit tout |
+| `pull_incremental_v1` | présente, sans garde, appelable par tous |
+| `pull_documents_meta(cursor_ts text)` | définition relevée : `select … from pi_documents_meta where …` (simple lecture de la liste des documents, sans garde) ; le paramètre s'appelle **`cursor_ts`** : appel de recette `{"cursor_ts":""}` |
+| Lot B (`attestation_garde`) | schéma présent mais **`pull_autorise()` absente** et colonne `pull_restreint` inexistante : `rls_04_pull_restreint.sql` n'a pas été (entièrement) appliqué. **Le script de fermeture n'en dépend pas** : son garde est inconditionnel |
+| `track_functions` | `none` : `pg_stat_user_functions` est vide, on ne sait pas qui appelle ces fonctions. Mesurer par les journaux de l'API (Logs › API Gateway, filtre `rpc/pull_`), pas par cette vue |
+| `IMMO_SYNC_ANON_FALLBACK` | `false` depuis le 02/11 (voir `RLS_RECETTE_FERMETURE.md`) |
+
+Conséquence pour la recette : l'état « avant » du § 3 doit montrer des réponses **200 avec données** pour la clé publique ; c'est la faille à prouver, sur la **copie** (jamais en lançant ces appels anonymes sur la production, qui renverraient réellement les données). Le script n'a aucun préalable manquant côté base.
+
 ## 0. Ce qu'il faut avoir sous la main
 
 | Élément | Où le trouver |
@@ -56,7 +71,7 @@ for J in "$JETON_PERSONNEL" "$JETON_PORTAIL"; do echo "$J" | cut -d. -f2 | tr '_
 
 ## 3. État « avant » (à conserver : `avant.txt`)
 
-Définir une fonction d'appel, puis lancer les trois identités (le `service_role` se teste à part, § 6). **Le nom du paramètre de `pull_documents_meta(text)` n'est pas versionné** : le lire dans la requête SQL ci-dessous (colonne `args`) et remplacer `{}` par `{"<nom>":"<valeur>"}` ; un `{}` vide peut répondre 404 même quand la fonction est ouverte, ce qui fausserait « avant ».
+Définir une fonction d'appel, puis lancer les trois identités (le `service_role` se teste à part, § 6). Le paramètre de `pull_documents_meta` est `cursor_ts` (relevé le 30/11) : le corps `{"cursor_ts":""}` est celui utilisé ci-dessous.
 
 ```bash
 appel() {  # appel <fonction> <jeton> <corps json>
@@ -67,7 +82,7 @@ appel() {  # appel <fonction> <jeton> <corps json>
 for ID in ANON JETON_PORTAIL JETON_PERSONNEL; do
   J=$ANON; [ $ID = JETON_PORTAIL ] && J=$JETON_PORTAIL; [ $ID = JETON_PERSONNEL ] && J=$JETON_PERSONNEL
   echo "== $ID"; for F in pull_incremental pull_incremental_v1; do echo -n "$F : "; appel $F "$J" '{"cursors":{}}'; done
-  echo -n "pull_documents_meta : "; appel pull_documents_meta "$J" '{}'
+  echo -n "pull_documents_meta : "; appel pull_documents_meta "$J" '{"cursor_ts":""}'
 done | tee avant.txt
 ```
 
