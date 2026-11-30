@@ -44,6 +44,6 @@ Fichiers : CSV (séparateur `;`, `,` ou tabulation, BOM accepté, guillemets, vi
 
 ## Limites
 
-- Les coordonnées sont supposées en **WGS84 / UTM** : un levé en Abidjan 87 peut décaler les points de quelques dizaines de mètres (voir FONCIER_TERRITOIRE.md, datum).
+- Les coordonnées sont supposées en **WGS84 / UTM** : un levé en Abidjan 87 peut décaler les points de plusieurs centaines de mètres (environ 470 m à Abidjan) (voir FONCIER_TERRITOIRE.md, datum).
 - Une seule zone UTM par parcelle ; 30 Nord ou 29 Nord seulement.
 - Le relevé indique la géométrie, pas la propriété : il ne remplace ni le bornage contradictoire ni le titre foncier.
