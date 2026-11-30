@@ -1,5 +1,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- SDUGA 2014 : recalage en base (Abidjan 1987 / UTM 30N) — corrige le décalage de ≈ 468 m. NON EXÉCUTÉ tant que non validé.
+-- SDUGA 2014 : recalage en base (Abidjan 1987 / UTM 30N) — corrige le décalage de ≈ 468 m.
+-- EXÉCUTÉ le 30/11/2026 sur MENCO HOLDING (pxwgefdxgrskusjbzrxz) : 6 couches, 797 zones, 2 plans ; décalage moyen 468,6 m (468,5 à 468,8) ; 805 lignes sauvegardées ;
+-- aucune catégorie ni correction modifiée (49 corrections conservées) ; 23 742 points avant et après. À exécuter sur tout autre projet qui a chargé le SDUGA avant le recalage.
 --
 -- CONTEXTE. Le DWG déclarait WGS 1984 / UTM 30N ; des mesures sur fond OpenStreetMap (30/11/2026 : 459,8 m et 532,2 m) montrent un dessin
 -- établi en Abidjan 1987 / UTM 30N (EPSG:2041). Le fichier donnees/sduga-2014.json a été recalé (PR #296). Ce script applique la même correction
