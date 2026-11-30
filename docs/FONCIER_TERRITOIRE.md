@@ -327,4 +327,27 @@ Un relevé de géomètre en Côte d'Ivoire est souvent établi en **Abidjan 1987
 - **Contrôle territorial et rapport** : les parcelles dont les bornes n'ont pas de système confirmé sont signalées (« Système géodésique à confirmer »). Une parcelle dessinée sur la carte (contour sans bornes) n'est pas concernée.
 - **Serveur** : `supabase/foncier_datum_parcelles.sql` (non exécuté) fait lire le même système au contrôle de chevauchement PostGIS (EPSG 2041 / 2043). À exécuter en même temps que le déploiement de l'ERP.
 - **À faire par l'utilisateur** : relever, sur chaque plan de bornage, le système indiqué, et le régler sur les parcelles existantes. Un GPS posé sur une borne confirme le choix.
-- Limite connue : enregistrer la fiche d'une parcelle depuis le formulaire ne reprend pas les champs hors formulaire (contour `geo_polygon`, historique des bornes) ; le contour est alors recalculé depuis les bornes, avec le système réglé.
+- **Enregistrement de la fiche** : les champs hors formulaire (contour tracé `geo_polygon`, historique des bornes, système géodésique, fusion / découpage, dérogations, journal) sont désormais **conservés** (ils étaient perdus à chaque enregistrement : une parcelle fusionnée redevenait active, un contour tracé disparaissait). Si les bornes, la zone UTM ou le système changent et qu'il reste 3 bornes, le contour est recalculé depuis les bornes ; une parcelle sans bornes garde son contour tracé.
+
+## 3 quindecies. Schéma directeur de Yamoussoukro / Attiégouakro (2023) inclus dans l'application
+
+Bouton **📚 Schéma directeur Yamoussoukro** (Foncier › Territoire, à côté de « 📚 SDUGA 2014 »). Il charge, par le même circuit que le SDUGA (droits du module, historique, journal `FONCIER_SDY_CHARGEMENT`, contrôle d'envoi `FONCIER_SDY_ENVOI`), le fichier `donnees/schema-directeur-yamoussoukro-2023.json` extrait du DWG « SCHEMA DIRECTEUR YAKRO-ATTIEGOUAKRO SANS EDL DU 08 2023 » : **7 couches, 2410 zones, 2 plans vectoriels** de lecture. Sans effet si déjà chargé. Statut **indicatif** : une pièce du schéma directeur ne vaut pas zonage opposable.
+
+| Couche | Type | Catégorie proposée | Zones |
+|---|---|---|---|
+| zones d'habitat (extension) | Schéma directeur | Information | 695 |
+| habitat existant et noyaux villageois | Schéma directeur | Information | 1112 |
+| réserves foncières pour équipements | Schéma directeur | À surveiller | 80 |
+| équipements existants | Schéma directeur | Information | 177 |
+| équipements prévus | Schéma directeur | À surveiller | 169 |
+| espaces verts, forêt urbaine et parcs | Schéma directeur | Constructible sous condition | 91 |
+| bas-fonds et lacs | Hydrologie | Constructible sous condition | 86 |
+
+Plans de lecture : **voirie, lignes électriques et talus** (3 819 tracés) et **lotissement existant d'Attiégouakro, lots et îlots** (5 007 tracés).
+
+Choix à valider par la direction :
+- **Catégories** : celles du tableau sont des propositions. Les **réserves foncières pour équipements** et les **équipements prévus** sont « à surveiller » (usage réservé, sans interdire a priori) ; les bas-fonds, lacs et espaces verts sont « sous condition ». Aucune zone n'est proposée « inconstructible ».
+- **Datum** : le DWG ne déclare **aucun système de coordonnées**. Hypothèse retenue : **Abidjan 1987 / UTM 30N** (comme le SDUGA, même autorité : cartouche de la Direction de la topographie et de la cartographie), soit ≈ 470 m d'écart avec une lecture WGS84. **À confirmer par un point GPS** (bornes du calque `BORNE`, lotissement d'Attiégouakro) ; si l'hypothèse est fausse, rejouer l'extraction avec `DATUM_EPSG = 32630` ou recaler en place comme pour le SDUGA.
+- **Date de source** : lue dans le nom du fichier (août 2023) ; le cartouche porte « ABIDJAN, LE 26-07-2023 » et l'approbation « par arrêté » n'est pas complétée.
+
+Règles d'extraction (outil `tools/extraire_schema_directeur_yamoussoukro.py`, LibreDWG + ezdxf + shapely + pyproj) : seule la **carte principale** est retenue (X de 215 000 à 285 000 m : légendes et carte de synthèse exclues) ; hachures et contours qui se recouvrent sont **fusionnés** ; les **trous** sont ignorés (l'ERP additionne les anneaux d'une zone) ; simplification ≈ 1 m ; au plus 1 500 zones par couche et 800 points par contour (limites de l'ERP). Des 8 836 entités du calque `0` et des couches d'annotation, rien n'est repris.
