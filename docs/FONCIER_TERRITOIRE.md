@@ -486,3 +486,15 @@ Dans la fenêtre de simulation d'un secteur retenu, **+ Mémoriser comme scénar
 **Garde-fous** : chaque scénario est exactement le résultat du simulateur (aucun autre calcul) ; un scénario n'est **jamais « confirmé »** : « probable » seulement si le prix et l'acquisition sont saisis (et le prix différent du défaut du simulateur SIG), sinon « signal à vérifier » ; un scénario sans prix n'est pas classé ; les équipements collectifs (sans recette) ne se comparent pas sur la marge ; **aucune projection dans le temps**. Le classement aide à discuter, il ne désigne pas « le bon » programme et ne vaut ni autorisation d'urbanisme ni avis de valeur. Les scénarios vivent le temps de la fenêtre (non enregistrés).
 
 Tests : `tests-caisse/foncier-territoire-scenarios.test.js`.
+
+## 3 sexvicies. Indicateurs de patrimoine : répartition, évolution, valeur
+
+Sous le tableau de bord territorial, un bloc **Patrimoine** porte sur les parcelles **détenues** (acquises, aménagées, disponibles, en litige) ; prospections et parcelles vendues sont comptées à part.
+
+- **Répartition** par commune et par sous-préfecture : parcelles, surface, part de la surface, coût d'acquisition. Une parcelle sans l'information est regroupée sous « Non renseignée » (jamais écartée en silence).
+- **Évolution** : acquisitions par année avec cumul de parcelles et de surface. Date d'acquisition, à défaut date du titre, à défaut date de création : les dates de repli et les parcelles sans date sont signalées.
+- **Valeur** : (1) **coût d'acquisition**, règle unique `fonCoutAcquisition` ; (2) **valeur estimée** par comparables (cessions et lots du portefeuille : médiane et fourchette p25–p75) ; (3) **plus-value latente** indicative, calculée **uniquement** sur les parcelles ayant à la fois un coût et une estimation.
+
+**Garde-fous** : la valeur estimée n'est jamais « confirmée » ; « probable » seulement si **toutes** les parcelles sont estimées avec au moins 5 comparables, sinon « signal à vérifier » ; sans comparable, « non évaluable ». Les parcelles sans coût ou sans estimation sont dénombrées : aucun total n'est présenté comme complet. Ce n'est **ni une valeur vénale ni une expertise**.
+
+Tests : `tests-caisse/foncier-territoire-patrimoine.test.js`.

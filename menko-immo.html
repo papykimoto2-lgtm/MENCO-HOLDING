@@ -120381,6 +120381,58 @@ function fonTerritoireTableauHtml(T) {
   h += '<div style="font-size:11px;color:var(--dim);margin-top:8px;">Couches : <b>' + T.couches.actives + '</b> active(s) sur ' + T.couches.total + ' · ' + T.couches.zones + ' zone(s)' + (T.couches.provenance_incomplete ? ' · <span style="color:#dc2626;">' + T.couches.provenance_incomplete + ' couche(s) sans source, date ou version</span>' : '') + '. Surfaces : superficie déclarée de la parcelle, à défaut l\'aire de son contour. Indicatif : l\'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées.</div>';
   return h;
 }
+/* ═══ Patrimoine foncier : répartition, évolution dans le temps, valeur ═══
+   Porte sur les parcelles DÉTENUES (acquises, aménagées, disponibles, en litige) ; les prospections et les parcelles vendues sont comptées à part.
+   Répartition par commune et par sous-préfecture (une parcelle sans l'information est regroupée sous « Non renseignée », jamais écartée en silence).
+   Évolution : acquisitions par année (date d'acquisition, à défaut date du titre, à défaut date de création : les dates de repli sont comptées).
+   Valeur : (1) COÛT D'ACQUISITION, règle unique fonCoutAcquisition ; (2) VALEUR ESTIMÉE par comparables de marché (cessions et lots du portefeuille, médiane et fourchette p25–p75)
+   — jamais « confirmée » : « probable » au-delà de 5 comparables, sinon « signal à vérifier » ; ce n'est pas une valeur vénale. La plus-value latente ne porte que sur les parcelles
+   disposant à la fois d'un coût et d'une estimation. Les parcelles sans coût, sans superficie ou sans comparable sont dénombrées : un total n'est jamais présenté comme complet. */
+var FON_TER_PATRI_DETENU = ['acquis', 'amenage', 'disponible', 'litige'];
+function fonTerritoirePatrimoine(parcelles) {
+  var P = { n: 0, m2: 0, prospection: 0, vendues: 0, par_commune: [], par_secteur: [], par_annee: [], dates_repli: 0, sans_date: 0,
+    valeur: { cout: 0, nb_cout: 0, nb_sans_cout: 0, estimee: 0, min: 0, max: 0, nb_estimees: 0, nb_sans_estimation: 0, pv: 0, nb_pv: 0, n_comp_min: null, fiab: 'signal' }, notes: [] };
+  var groupe = function (liste, cle, p, m2, cout, est) {
+    var g = liste.filter(function (x) { return x.nom === cle; })[0]; if (!g) { g = { nom: cle, n: 0, m2: 0, cout: 0, valeur: 0, nb_valeur: 0 }; liste.push(g); }
+    g.n++; g.m2 += m2; g.cout += cout; if (est) { g.valeur += est.valeur; g.nb_valeur++; }
+  };
+  (parcelles || []).forEach(function (p) {
+    var st = _sigStatut(p); if (st === 'prospection') { P.prospection++; return; } if (st === 'vendu') { P.vendues++; return; } if (FON_TER_PATRI_DETENU.indexOf(st) < 0) return;
+    var sup = parseFloat(p.superficie) || 0, c = fonCoutAcquisition(p).total, est = null; try { est = _sigEstimerParcelle(p); } catch (e) { est = null; }
+    P.n++; P.m2 += sup; var V = P.valeur;
+    if (c > 0) { V.cout += c; V.nb_cout++; } else V.nb_sans_cout++;
+    if (est) { V.estimee += est.valeur; V.min += est.min; V.max += est.max; V.nb_estimees++; V.n_comp_min = V.n_comp_min === null ? est.n : Math.min(V.n_comp_min, est.n); if (c > 0) { V.pv += est.valeur - c; V.nb_pv++; } } else V.nb_sans_estimation++;
+    var com = String(p.commune || '').trim() || 'Non renseignée', sec = String(p.sous_prefecture || '').trim() || 'Non renseignée';
+    groupe(P.par_commune, com, p, sup, c, est); groupe(P.par_secteur, sec, p, sup, c, est);
+    var d = p.date_acquisition || p.date_titre || p.created_at, a = d ? String(d).slice(0, 4) : '';
+    if (!/^(19|20)\d\d$/.test(a)) { P.sans_date++; return; } if (!p.date_acquisition) P.dates_repli++;
+    var g = P.par_annee.filter(function (x) { return x.annee === a; })[0]; if (!g) { g = { annee: a, n: 0, m2: 0, cout: 0 }; P.par_annee.push(g); } g.n++; g.m2 += sup; g.cout += c;
+  });
+  var tri = function (a, b) { return (a.nom === 'Non renseignée') - (b.nom === 'Non renseignée') || b.m2 - a.m2 || (a.nom < b.nom ? -1 : 1); };
+  P.par_commune.sort(tri); P.par_secteur.sort(tri); P.par_annee.sort(function (a, b) { return a.annee < b.annee ? -1 : 1; });
+  var cum = 0, cumM = 0; P.par_annee.forEach(function (g) { cum += g.n; cumM += g.m2; g.cumul_n = cum; g.cumul_m2 = cumM; });
+  var V2 = P.valeur; V2.fiab = V2.nb_estimees && V2.n_comp_min !== null && V2.n_comp_min >= 5 && !V2.nb_sans_estimation ? 'probable' : 'signal';
+  if (V2.nb_sans_cout) P.notes.push(V2.nb_sans_cout + ' parcelle(s) détenue(s) sans coût d\'acquisition : le coût total est partiel.');
+  if (V2.nb_sans_estimation) P.notes.push(V2.nb_sans_estimation + ' parcelle(s) sans estimation (superficie manquante ou moins de 2 comparables) : la valeur estimée est partielle.');
+  if (P.dates_repli) P.notes.push(P.dates_repli + ' parcelle(s) datée(s) faute de mieux par leur titre ou leur création : l\'évolution est approximative.');
+  if (P.sans_date) P.notes.push(P.sans_date + ' parcelle(s) sans date exploitable : absentes de l\'évolution.');
+  return P;
+}
+function fonTerritoirePatrimoineHtml(P) {
+  var E = escHtml, F = function (v) { return Math.round(v).toLocaleString('fr-FR'); }, V = P.valeur;
+  if (!P.n) return '<div style="font-size:12px;color:var(--dim);">Aucune parcelle détenue.</div>';
+  var tab = function (titre, L, tete, col) { return '<div style="flex:1 1 300px;min-width:280px;"><div style="font-size:12px;font-weight:600;margin:4px 0;">' + titre + '</div><div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>' + tete + '</th><th style="text-align:right;">Parcelles</th><th style="text-align:right;">Surface</th><th style="text-align:right;">Part</th><th style="text-align:right;">Coût (FCFA)</th></tr></thead><tbody>'
+    + L.slice(0, 12).map(function (g) { return '<tr><td>' + E(g.nom) + '</td><td style="text-align:right;">' + g.n + '</td><td style="text-align:right;">' + _fonTbHa(g.m2) + '</td><td style="text-align:right;">' + (P.m2 > 0 ? Math.round(g.m2 / P.m2 * 1000) / 10 : 0) + ' %</td><td style="text-align:right;">' + F(g.cout) + '</td></tr>'; }).join('') + '</tbody></table></div>' + (L.length > 12 ? '<div style="font-size:11px;color:var(--dim);">… et ' + (L.length - 12) + ' autre(s).</div>' : '') + '</div>'; };
+  var h = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">'
+    + '<div style="flex:1 1 170px;border:1px solid var(--border,#e2e8f0);border-left:4px solid #2563eb;border-radius:6px;padding:8px;"><div style="font-size:11px;color:var(--dim);">Coût d\'acquisition</div><div style="font-size:16px;font-weight:700;">' + F(V.cout) + ' FCFA</div><div style="font-size:11px;">' + V.nb_cout + ' / ' + P.n + ' parcelle(s) avec coût</div></div>'
+    + '<div style="flex:1 1 170px;border:1px solid var(--border,#e2e8f0);border-left:4px solid ' + FON_TER_FIAB[V.fiab][1] + ';border-radius:6px;padding:8px;"><div style="font-size:11px;color:var(--dim);">Valeur estimée (comparables)</div><div style="font-size:16px;font-weight:700;">' + (V.nb_estimees ? F(V.estimee) + ' FCFA' : 'non évaluable') + '</div><div style="font-size:11px;">' + (V.nb_estimees ? 'fourchette ' + F(V.min) + ' – ' + F(V.max) + ' · ' + V.nb_estimees + ' / ' + P.n + ' parcelle(s) · ' : '') + (fonTerritoireFiabBadge(V.fiab) || '') + '</div></div>'
+    + '<div style="flex:1 1 170px;border:1px solid var(--border,#e2e8f0);border-left:4px solid #8b5cf6;border-radius:6px;padding:8px;"><div style="font-size:11px;color:var(--dim);">Plus-value latente (indicative)</div><div style="font-size:16px;font-weight:700;">' + (V.nb_pv ? F(V.pv) + ' FCFA' : '—') + '</div><div style="font-size:11px;">' + V.nb_pv + ' parcelle(s) avec coût et estimation</div></div></div>';
+  h += '<div style="display:flex;flex-wrap:wrap;gap:12px;">' + tab('Répartition par commune', P.par_commune, 'Commune') + tab('Répartition par sous-préfecture', P.par_secteur, 'Sous-préfecture') + '</div>';
+  if (P.par_annee.length) h += '<div style="font-size:12px;font-weight:600;margin:8px 0 4px;">Évolution du patrimoine (acquisitions par année)</div><div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Année</th><th style="text-align:right;">Acquises</th><th style="text-align:right;">Surface</th><th style="text-align:right;">Coût (FCFA)</th><th style="text-align:right;">Cumul parcelles</th><th style="text-align:right;">Cumul surface</th></tr></thead><tbody>'
+    + P.par_annee.map(function (g) { return '<tr><td>' + g.annee + '</td><td style="text-align:right;">' + g.n + '</td><td style="text-align:right;">' + _fonTbHa(g.m2) + '</td><td style="text-align:right;">' + F(g.cout) + '</td><td style="text-align:right;">' + g.cumul_n + '</td><td style="text-align:right;">' + _fonTbHa(g.cumul_m2) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  if (P.notes.length) h += '<ul style="font-size:11px;color:#b45309;margin:6px 0 0 16px;">' + P.notes.map(function (n) { return '<li>' + E(n) + '</li>'; }).join('') + '</ul>';
+  return h + '<div style="font-size:11px;color:var(--dim);margin-top:6px;">' + P.prospection + ' prospection(s) et ' + P.vendues + ' parcelle(s) vendue(s) hors patrimoine. La valeur estimée vient des cessions et lots du portefeuille : <b>ce n\'est pas une valeur vénale</b> ni une expertise. Indicatif.</div>';
+}
 /* Calcul par tranches (le contrôle d'une parcelle est coûteux) : l'écran reste réactif, le résultat s'affiche à la fin. */
 async function fonTerritoireTableauMaj() {
   var host = document.getElementById('fon-ter-tableau-zone'); if (!host) return;
@@ -120392,7 +120444,7 @@ async function fonTerritoireTableauMaj() {
     if (i < parcelles.length) { await new Promise(function (r) { setTimeout(r, 0); }); if (jeton !== FON_TER.tbJeton) return; }
   }
   if (jeton !== FON_TER.tbJeton) return; var h2 = document.getElementById('fon-ter-tableau-zone'); if (!h2) return;
-  FON_TER.tableau = fonTerritoireTableauAgreger(lignes); h2.innerHTML = cadre(fonTerritoireTableauHtml(FON_TER.tableau) + '<div id="fon-ter-reco-zone"></div>'); fonTerritoireRecoMaj();
+  FON_TER.tableau = fonTerritoireTableauAgreger(lignes); h2.innerHTML = cadre(fonTerritoireTableauHtml(FON_TER.tableau) + '<div style="font-size:13px;font-weight:700;margin:14px 0 4px;">🏘 Patrimoine : répartition, évolution, valeur</div>' + fonTerritoirePatrimoineHtml(FON_TER.patrimoine = fonTerritoirePatrimoine(parcelles)) + '<div id="fon-ter-reco-zone"></div>'); fonTerritoireRecoMaj();
 }
 /* ═══ Moteur de recommandations : des règles EXPLICITES et VERSIONNÉES, jamais une boîte noire ═══
    Chaque recommandation dit : quelle règle (et sa version), sur quel objet, POURQUOI (faits relevés), d'après QUELLE source, sous quelles HYPOTHÈSES,
