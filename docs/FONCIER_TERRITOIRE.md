@@ -377,3 +377,15 @@ Sous le tableau de bord, la carte **Recherche de secteurs** trouve, dans les zon
 - **Retenu** : le secteur indique ses contraintes (zone, couche, catégorie, % touché), la distance à l'infrastructure la plus proche, les parcelles MENCO dont le centre est dans le secteur, et un bouton 🗺 qui centre la carte. Tri : moins d'inconstructible, puis infrastructure la plus proche, puis plus de parcelles MENCO.
 - **Honnêteté des données** : sans couche d'infrastructure active, la distance est « non évaluable » et le critère n'est **pas appliqué** (jamais « 0 km » ni « conforme »). Les voiries du schéma directeur de Yamoussoukro sont des plans de lecture, pas des zones : elles ne servent pas à ce calcul. La distance est mesurée du centre du secteur au bord de l'infrastructure.
 - **Limites** : indicatif, ni autorisation d'urbanisme ni avis de valeur ; l'absence de contrainte ne vaut pas conformité, seules les couches chargées sont croisées. Calcul par tranches de 30 ms. Code : `fonTerritoireRechercher`, `fonTerritoireRechercheZone`, `fonTerritoireRechercheHtml`. Tests : `tests-caisse/foncier-territoire-recherche.test.js`.
+
+## 3 octodecies. Repositionnement manuel d'une couche
+
+Quand une couche est mal calée (décalage de datum, fichier mal géoréférencé), un **administrateur** peut la repositionner **sans toucher aux contours importés**. Bouton **↔ Repositionner** sur la ligne de la couche (onglet Territoire).
+
+- **Décalage** : Est (m), Nord (m) et rotation (°) autour d'un point d'ancrage (centre de la couche), stockés sur la couche (`decalage`) ; les contours d'origine restent intacts.
+- **Trois façons de régler** : saisie des valeurs, flèches (pas de 1, 10, 50 ou 100 m), ou **« Caler sur 2 clics »** (1 : cliquer un repère de la couche tel qu'affiché ; 2 : cliquer sa vraie position, la différence est ajoutée). **Aperçu en direct** sur la carte ; « Annuler » rétablit.
+- **Garde-fous** : réservé aux administrateurs ; **motif obligatoire** ; avertissement au-delà de 2 km ; journal `FONCIER_COUCHE_REPOSITIONNEE` et historique des 30 derniers réglages sur la couche ; veille des secteurs relancée après application.
+- **Partout où les zones sont lues** : carte, contrôle des parcelles, audit, secteurs surveillés, tableau de bord, recherche de secteurs, rapports (qui mentionnent « couche repositionnée à la main » avec le décalage et le motif) et liste des couches.
+- **Calcul exact du serveur (PostGIS)** : il ne connaît que les contours importés ; il est **refusé tant qu'une couche active est repositionnée** (message explicite) au lieu de donner un résultat contradictoire.
+- **Nouvel import** dans la couche : le décalage est **annulé** (contours neufs), avec avertissement et trace dans l'historique.
+- **À savoir** : le décalage est calculé sur un repère local autour de l'ancre (précision métrique sur quelques dizaines de km) ; ce n'est pas une transformation géodésique. Pour un décalage de datum connu (Abidjan 1987 / WGS84), préférer la reprojection du fichier. Tests : `tests-caisse/foncier-territoire-repositionner.test.js`.
