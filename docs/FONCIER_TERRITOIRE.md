@@ -444,3 +444,19 @@ Après une recherche de secteurs, **💾 Enregistrer cette recherche** (nom obli
 Un secteur est identifié par sa **couche, son nom et sa position (≈ 1 km)** : les zones changent d'identifiant à chaque import. La recherche passe « à examiner » (liste surlignée, alerte dans le message d'import, ligne de journal `FONCIER_RECHERCHE_VEILLE`) ; **✔ Lu** la remet à jour. On peut **relancer** (affiche le résultat), **suspendre / reprendre**, **supprimer** (administrateur, motif).
 
 Limites : la toute première évaluation est l'état de départ (aucune alerte) ; un changement d'indice peut venir d'une pondération ou d'une donnée nouvelle, ce n'est pas un avis de valeur ; indicatif, il alerte et n'autorise rien. **Table cloud** : `supabase/foncier_recherches_territoriales.sql` (**préparé, non exécuté** : à exécuter sur chaque projet avant de s'en servir en ligne ; sans lui, la recherche enregistrée reste dans l'ERP du poste). Magasin local `recherches_territoriales` (base v180). Code : `fonTerritoireRechercheEnregistrer`, `fonTerritoireRecherchesVeille`, `fonTerritoireRechercheDiff`. Tests : `tests-caisse/foncier-territoire-recherches-enregistrees.test.js`.
+
+## 3 tervicies. Trois niveaux de certitude des alertes
+
+**Principe** : la *gravité* d'une alerte (critique / majeur / info) dit ce qui est en jeu ; la *certitude* dit à quel point on peut s'y fier. Les deux ne se mélangent pas : une emprise de route à l'état de projet peut être « critique » sans être « confirmée ».
+
+| Certitude | Sens | Point de départ (statut de la couche) |
+|---|---|---|
+| **Confirmé** | donnée officielle opposable | `officiel` |
+| **Probable** | donnée indicative ou cadrage à valider | `indicatif` |
+| **Signal à vérifier** | projet, hypothèse ou donnée fragile | `projet`, autre |
+
+**Dégradations** (un cran chacune, plancher « signal ») : système géodésique de la parcelle à confirmer (écart ≈ 470 m Abidjan 1987 / WGS84) ; couche repositionnée manuellement ; recouvrement marginal (< 2 %).
+
+**Où la voir** : badge de la parcelle (info-bulle), panneau de contrôle, rapport imprimé (colonne « Certitude »), alerte à l'enregistrement, tableau de bord (parcelles exposées ventilées confirmées / probables / signaux), journal de veille. La synthèse d'une parcelle prend la meilleure certitude parmi ses alertes de gravité maximale : un seul critique confirmé suffit à agir ; un critique issu d'un simple projet reste « à vérifier ».
+
+Tests : `tests-caisse/foncier-territoire-certitude.test.js`.
