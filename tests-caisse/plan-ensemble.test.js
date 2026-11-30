@@ -115,3 +115,18 @@ test('cohérence : mentions juridiques identiques dans l\'ERP et le portail ; SQ
   assert.match(sql, /revoke all on function public\.fc_vue_plan_ensemble\(\) from public, anon/); assert.match(sql, /revoke all on function public\.fc_vue_plan_ensemble_image\(text\) from public, anon/);
   assert.match(sql, /data:image\/\(jpeg\|png\|webp\)/); assert.match(sql, /<> 'approuve' or length\(trim/);
 });
+
+test('aucune fonction de premier niveau n\'est déclarée deux fois dans l\'ERP (la seconde écrase silencieusement la première : « fonPlanRetirer » a ainsi cassé le retrait d\'un plan publié)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'menko-immo.html'), 'utf8'), vus = {}, doubles = [];
+  src.split('\n').forEach((l, i) => { const m = /^(?:async )?function ([A-Za-z_$][\w$]*)\(/.exec(l); if (m) { if (vus[m[1]]) doubles.push(m[1] + ' (lignes ' + vus[m[1]] + ' et ' + (i + 1) + ')'); else vus[m[1]] = i + 1; } });
+  /* Doublon connu, hors périmètre de ce test : chargerPrix (prix unitaires / ressources EDS). À corriger séparément puis retirer d'ici. */
+  const inconnus = doubles.filter((d) => !/^chargerPrix /.test(d)); assert.deepEqual(inconnus, []);
+});
+test('calage d\'un plan : le retrait d\'un point de calage ne touche pas la publication d\'un plan d\'ensemble', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(() => {
+    var o = {}; window.FON_PLAN = { pts: [{ px: 1, py: 1 }, { px: 2, py: 2 }, { px: 3, py: 3 }] }; window.fonPlanRendre = function () {}; FON_PLAN = window.FON_PLAN;
+    fonPlanPointRetirer(1); o.pts = FON_PLAN.pts.map(function (p) { return p.px; }).join(','); o.distinctes = fonPlanPointRetirer !== fonPlanRetirer; return o;
+  });
+  assert.equal(r.pts, '1,3'); assert.equal(r.distinctes, true);
+});
