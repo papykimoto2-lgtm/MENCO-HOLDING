@@ -51,3 +51,20 @@ test('comparables : moins de 5 = bloquant sous 40 %, partiel au-delà ; lots san
   }, [COUCHE()]);
   assert.equal(r.comp.ok, 3); assert.equal(r.comp.etat, 'partiel'); assert.equal(r.lots.ok, 3); assert.equal(r.lots.total, 4); assert.equal(r.lots.etat, 'bloquant', '75 % < 80 %');
 });
+
+test('compléter depuis l\'interface : chaque manque mène à l\'écran qui le corrige (fiche sur le bon onglet, couches, lots)', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(([c]) => {
+    window.toast = function (m) { (window.__T = window.__T || []).push(m); }; window.fcDroitEcriture = function () { return true; };
+    DATA.parcelles = [{ id: 'pa1', ref: 'P-A', statut: 'acquis', superficie: 0 }, { id: 'pa2', ref: 'P-B', statut: 'acquis', superficie: 500, prix_acq: 1000000, bornes: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 }] }]; DATA.lots = []; DATA.cessions_foncieres = [];
+    var lignes = [{ id: 'pa1', ref: 'P-A', sans_contour: true, sans_superficie: true, datum_a_confirmer: false }, { id: 'pa2', ref: 'P-B', sans_contour: false, sans_superficie: false, datum_a_confirmer: true }];
+    var P = fonTerritoirePatrimoine(DATA.parcelles), R = fonTerritoirePreparation(lignes, P, [c], [], DATA.lots), g = function (id) { return R.criteres.filter((x) => x.id === id)[0]; };
+    var html = fonTerritoirePreparationHtml(R), ouvert = []; window.openParcelle = function (id) { ouvert.push('ouvre:' + id); }; window.switchTab = function (m, t) { ouvert.push('onglet:' + t); };
+    fonTerritoireCompleter('pa1', 'financier'); fonTerritoireCompleter('inconnu', 'financier');
+    return { cout: g('cout').manquants.map((m) => m.ref), contour: g('contour').manquants.map((m) => m.ref), contourOnglet: g('contour').onglet, datumOnglet: g('datum').onglet, supOnglet: g('superficie').onglet, coutOnglet: g('cout').onglet, couches: g('officiel').aller.js, lots: g('prix_lots').aller && g('prix_lots').aller.js, html: html, ouvert: ouvert, toast: (window.__T || []).join('|') };
+  }, [{ id: 'c', nom: 'C', type: 'sduga', statut: 'indicatif', source: 'x', date_source: '2023-01-01', version: '1' }]);
+  assert.deepEqual(r.cout, ['P-A']); assert.deepEqual(r.contour, ['P-A']); assert.equal(r.contourOnglet, 'bornage'); assert.equal(r.datumOnglet, 'identification'); assert.equal(r.supOnglet, 'identification'); assert.equal(r.coutOnglet, 'financier');
+  assert.match(r.couches, /tab:territoire/); assert.match(r.lots, /goTo\('lots'\)/);
+  assert.match(r.html, /fonTerritoireCompleter\('pa1','financier'\)/); assert.match(r.html, /✏️ P-A/); assert.match(r.html, /Ouvrir les couches/); assert.match(r.html, /Ouvrir les lots/);
+  assert.deepEqual(r.ouvert, ['ouvre:pa1', 'onglet:financier']); assert.match(r.toast, /Parcelle introuvable/);
+});
