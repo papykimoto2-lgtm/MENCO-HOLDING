@@ -366,7 +366,7 @@ En tête de l'onglet **Territoire**, un tableau de bord lit le **portefeuille de
 
 Principes : **indicatif** (il alerte, n'autorise rien ; l'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées) ; sans couche active, le tableau le dit au lieu d'afficher « tout va bien » ; le calcul se fait par tranches de 30 ms pour ne pas figer l'écran et réutilise le cache des badges de parcelle. Code : `fonTerritoireTableauLigne` (une parcelle), `fonTerritoireTableauAgreger` (totaux), `fonTerritoireTableauHtml`, `fonTerritoireTableauMaj`. Tests : `tests-caisse/foncier-territoire-tableau.test.js`.
 
-Hors périmètre (étapes suivantes de la feuille de route) : indice de potentiel, simulateur d'aménagement, veille élargie.
+Hors périmètre (étapes suivantes de la feuille de route) : simulateur d'aménagement, veille élargie.
 
 ## 3 septdecies. Recherche de secteurs
 
@@ -389,3 +389,20 @@ Quand une couche est mal calée (décalage de datum, fichier mal géoréférenc�
 - **Calcul exact du serveur (PostGIS)** : il ne connaît que les contours importés ; il est **refusé tant qu'une couche active est repositionnée** (message explicite) au lieu de donner un résultat contradictoire.
 - **Nouvel import** dans la couche : le décalage est **annulé** (contours neufs), avec avertissement et trace dans l'historique.
 - **À savoir** : le décalage est calculé sur un repère local autour de l'ancre (précision métrique sur quelques dizaines de km) ; ce n'est pas une transformation géodésique. Pour un décalage de datum connu (Abidjan 1987 / WGS84), préférer la reprojection du fichier. Tests : `tests-caisse/foncier-territoire-repositionner.test.js`.
+
+## 3 novodecies. Indice de potentiel territorial
+
+Chaque **secteur retenu** par la recherche reçoit un **indice de potentiel de 0 à 100**, explicable critère par critère (bouton « détail » dans le tableau).
+
+| Critère | Poids de départ | Calcul (0 à 100) | Donnée requise |
+|---|---|---|---|
+| Accessibilité routière | 20 | 100 à ≤ 500 m, 0 à ≥ 10 km de l'infrastructure la plus proche | couche d'infrastructure active |
+| Compatibilité urbanistique | 25 | 100 − % inconstructible − ½ % sous condition − ¼ % à surveiller | toujours (couches actives) |
+| Disponibilité foncière | 20 | part du secteur couverte par des parcelles MENCO (centre dans le secteur) | parcelles du portefeuille |
+| Proximité des équipements | 15 | 100 à ≤ 1 km, 0 à ≥ 8 km d'un équipement existant | couche d'équipements active (« équipements » SDUGA, « équipements existants » schéma directeur) |
+| Risques environnementaux | 10 | 100 − 1,5 × % du secteur en zone d'eau ou inondable | couche d'hydrologie active |
+| Potentiel économique | 10 | — | **aucune donnée chargée : toujours non évaluable aujourd'hui** |
+
+**Règles** : pondérations de départ **à calibrer avec la direction** (modifiables dans « Pondérations », poids relatifs) ; les **contraintes éliminatoires restent hors du score** (un secteur trop recouvert d'inconstructible est écarté, jamais « mal noté ») ; un critère sans donnée est **non évaluable**, sort du calcul (poids renormalisés) et la **couverture** est affichée ; sous 60 % de couverture le secteur est « non évaluable faute de données » ; un secteur dont le risque d'eau dépasse 60 % (score risque < 40) est classé « à risque ». **Classes** : élevé (≥ 70), intermédiaire (45–69), faible (< 45), à risque, non évaluable. Les secteurs retenus sont triés par classe puis par score.
+
+Indicatif : ni avis de valeur ni autorisation d'urbanisme. Code : `fonTerritoirePotentiel` (pure, testable), `FON_TER_POT_CRITERES`. Tests : `tests-caisse/foncier-territoire-potentiel.test.js`.
