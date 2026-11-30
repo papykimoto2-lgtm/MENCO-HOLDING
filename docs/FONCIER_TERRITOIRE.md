@@ -523,3 +523,20 @@ Tests : `tests-caisse/foncier-territoire-preparation.test.js`.
 Tests : `tests-caisse/foncier-territoire-tarif-lots.test.js`.
 
 **Compléter une par une (§3 septvicies, suite).** Quand plusieurs parcelles manquent d'une même donnée (coût d'acquisition, contour, système géodésique, superficie), **▶ Compléter une par une (N)** ouvre la première fiche sur le bon onglet ; **chaque enregistrement ouvre la suivante** (message « Fiche suivante : n restante(s) »), puis le tableau de bord se recalcule à la fin. C'est l'enregistrement habituel de la fiche : ses contrôles et les écritures comptables d'acquisition restent en vigueur, ce qui évite tout import en masse qui les contournerait. Fermer une fiche sans l'enregistrer la laisse dans la file. Pour le contour, l'onglet *Bornage* offre déjà la saisie, l'import CSV et l'import DXF/DWG du géomètre.
+
+## 3 octovicies. Territoire en onglets
+
+Le module Territoire n'est plus une longue page : il s'organise en **six onglets**, une tâche par onglet.
+
+| Onglet | Contenu |
+|---|---|
+| 📊 Tableau de bord | portefeuille lu à travers les couches, patrimoine (répartition, évolution, valeur) |
+| 🧭 Préparation | état des données avant toute projection, remèdes cliquables ; pastille rouge (bloquants) ou orange (partiels) |
+| 💡 Recommandations | règles auditables, décisions de la direction ; pastille = nombre à décider |
+| 🔎 Secteurs | recherche, recherches enregistrées, simulation, scénarios ; pastille = recherches à examiner |
+| 🗺 Carte | carte des couches et des parcelles |
+| 🌍 Couches | couches, import, repositionnement, zones |
+
+Les onglets ne font que **montrer ou cacher** des zones déjà calculées : changer d'onglet ne recalcule ni ne reconstruit rien, et la carte est redimensionnée à l'affichage de son onglet. Les raccourcis suivent : « Ouvrir les couches » (préparation) mène à l'onglet *Couches*, « Voir sur la carte » et l'audit d'une parcelle mènent à l'onglet *Carte*.
+
+Tests : `tests-caisse/foncier-territoire-tableau.test.js` (onglets). Au passage : correction de l'ordre des lignes de `saveParcelle` (l'alerte territoriale suit directement le toast ; la file de saisie vient après), exigé par `foncier-alerte-parcelle.test.js`.
