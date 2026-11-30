@@ -61,3 +61,24 @@ test('tableau de bord : calcul par tranches rempli dans la zone dédiée', async
   });
   assert.match(r, /Tableau de bord territorial/); assert.match(r, /4 parcelle\(s\) actives/);
 });
+
+test('Territoire en onglets : six onglets, un seul visible à la fois, badges, calculs conservés, carte redimensionnée à son affichage', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(async () => {
+    var root = document.createElement('div'); root.id = 'fon-territoire-root'; document.body.appendChild(root);
+    window.toast = function () {}; DATA.couches_territoriales = []; DATA.zones_territoriales = []; DATA.parcelles = []; DATA.recherches_territoriales = [{ id: 'r', nom: 'R', actif: true, non_lu: true, alertes: [], dernier: { secteurs: {} } }];
+    try { fonTerritoireRender(); } catch (e) { return { err: String(e) }; }
+    var noms = Array.prototype.map.call(document.querySelectorAll('#fon-ter-nav .tab-btn'), function (b) { return b.getAttribute('data-ter-onglet'); });
+    var visibles = function () { return FON_TER_ONGLETS.filter(function (o) { return document.getElementById('fon-ter-p-' + o[0]).style.display !== 'none'; }).map(function (o) { return o[0]; }); };
+    var depart = visibles(), marque = document.getElementById('fon-ter-liste-zone'); marque.setAttribute('data-test', 'garde');
+    var resized = 0; FON_TER.map = { resize: function () { resized++; } };
+    fonTerritoireOnglet('prep'); var v1 = visibles(), actif1 = document.querySelector('#fon-ter-nav .tab-btn.active').getAttribute('data-ter-onglet');
+    fonTerritoireOnglet('carte'); var v2 = visibles(); fonTerritoireOnglet('couches'); fonTerritoireOnglet('inconnu');
+    var badgeSecteurs = document.querySelector('[data-ter-onglet="secteurs"] .tbadge'); var v3 = visibles();
+    fonTerritoireAllerA(5, -4); var v4 = visibles(); fonTerritoireRender();
+    return { noms: noms, depart: depart, v1: v1, actif1: actif1, v2: v2, resized: resized, bs: badgeSecteurs.textContent + '|' + badgeSecteurs.style.display, v3: v3, v4: v4, garde: document.getElementById('fon-ter-liste-zone').getAttribute('data-test'), apres: visibles(), zones: ['tableau', 'prep', 'reco', 'recherche', 'carte', 'liste'].every(function (z) { return !!document.getElementById('fon-ter-' + z + '-zone'); }) };
+  });
+  assert.equal(r.err, undefined, r.err); assert.deepEqual(r.noms, ['tableau', 'prep', 'reco', 'secteurs', 'carte', 'couches']); assert.deepEqual(r.depart, ['tableau']); assert.deepEqual(r.v1, ['prep']); assert.equal(r.actif1, 'prep'); assert.deepEqual(r.v2, ['carte']);
+  assert.equal(r.resized >= 1, true, 'la carte est redimensionnée quand on affiche son onglet'); assert.equal(r.bs, '1|', 'recherche à examiner : badge sur Secteurs'); assert.deepEqual(r.v3, ['tableau'], 'onglet inconnu : retour au tableau de bord');
+  assert.deepEqual(r.v4, ['carte'], 'aller à un point de la carte ouvre l\'onglet Carte'); assert.equal(r.garde, 'garde', 'changer d\'onglet ne reconstruit rien'); assert.deepEqual(r.apres, ['carte']); assert.equal(r.zones, true);
+});
