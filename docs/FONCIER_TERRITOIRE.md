@@ -552,3 +552,24 @@ Nouvel onglet **📈 Projections** (septième onglet). Il **calcule dès mainten
 **Garde-fous** : jamais « confirmée » ; « probable » seulement si la préparation des données est « possible », sinon « signal à vérifier » ; donnée absente = « non évaluable » (jamais un zéro inventé) ; hypothèses invalides refusées à l'enregistrement et corrompues ignorées ; l'aperçu pendant la saisie n'enregistre rien ; seuls les lots disponibles non rattachés à un souscripteur entrent dans le stock. Indicatif : ni avis de valeur ni engagement.
 
 Tests : `tests-caisse/foncier-territoire-projection.test.js` (calculs vérifiés à la main sur des jeux de test, indépendants des données réelles).
+
+## 3 tricies. Densité de population, recherche de parcelles et lotissement
+
+**Densité de population** (nouveau type de couche « Densité de population (hab/km²) » et table par commune). Deux sources, toutes deux **avec provenance** (source et année) :
+1. une **couche** importée comme les autres : chaque zone porte une densité (propriétés `densite`, `density`, `hab_km2`…) ou une population et une superficie (la densité est alors calculée : population ÷ superficie ; à défaut de superficie en km², la surface du contour) ;
+2. une **table par commune** saisie dans l'onglet 🌍 Couches, bloc **👥 Densité de population** (commune, densité, source obligatoire, année) ; enregistrée, journalisée (`FONCIER_DENSITE_COMMUNE`), partagée entre postes.
+
+Ordre de lecture d'un lieu : zone de couche contenant le point (la plus petite l'emporte), sinon commune, sinon **« densité inconnue »** (jamais une valeur par défaut). Classes de lecture : < 200 rural, < 1 000 périurbain, < 5 000 urbain, au-delà très dense. Une couche de densité **informe** : elle ne contrôle ni n'alerte et n'est pas comptée comme couche de contrainte.
+
+**Recherche de secteurs** : deux critères optionnels, densité min et max. Un secteur de densité inconnue n'est **jamais écarté** par ce critère (raison : « critère non évalué ») ; la densité s'affiche sous la surface.
+
+**Recherche de parcelles** (onglet 🔎 Recherche, au-dessus de la recherche de secteurs) : texte (référence, lieu, titre), commune, régime, statut (détenues, prospection, toutes), surface min/max, exposition territoriale tolérée, densité min/max, libre de programme et de lots. Chaque parcelle est qualifiée :
+- **Lotissable** : acquise ou disponible, au moins 2 000 m², libre de programme et de lots, sans contrainte critique opposable ;
+- **À vérifier** : contrainte critique en simple signal, contrainte majeure, contrôle impossible (sans contour ou sans couche) ou système géodésique à confirmer ;
+- **Non lotissable**, avec la raison (statut, surface, déjà rattachée, contrainte critique confirmée ou probable).
+
+**Lotissement** : **🏗 Lotir** ouvre la simulation sur la parcelle (surface, part inconstructible et sous condition, déjà lues). La simulation ajoute le **nombre d'habitants attendus** (lots ou logements × personnes par ménage, 5 par défaut, modifiable), la **densité du programme** (habitants ÷ surface aménageable) et la **densité environnante** ; une alerte signale un programme plus de trois fois plus dense que son environnement. Le tableau de comparaison des scénarios affiche aussi les habitants attendus.
+
+**Préparation des données** : nouveau critère **« Densité de population renseignée »**, *partiel* (jamais bloquant) tant qu'aucune couche de densité ni aucune densité par commune n'est saisie.
+
+Tests : `tests-caisse/foncier-territoire-densite-parcelles.test.js`.

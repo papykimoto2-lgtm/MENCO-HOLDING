@@ -28,15 +28,15 @@ test('seuils : ≥ 80 % = partiel, en dessous = bloquant ; datum à confirmer et
 
 test('verdict : « avec réserves » quand il ne reste que du partiel ; « possible » quand tout est ok', async () => {
   const app = await ouvrirApp();
-  const r = await app.page.evaluate(([c, route]) => {
+  const r = await app.page.evaluate(([c, route, pop]) => {
     var mk = function (o) { return Object.assign({ sans_contour: false, sans_superficie: false, datum_a_confirmer: false }, o); }; 
     DATA.cessions_foncieres = []; DATA.lots = []; for (var i = 0; i < 6; i++) DATA.lots.push({ id: 'l' + i, type: 'terrain', surface: 100, prix: 2000000, prix_m2: 20000 });
     var bon = []; for (var j = 0; j < 10; j++) bon.push(mk({}));
-    var tout = fonTerritoirePreparation(bon, { n: 10, valeur: { nb_cout: 10 } }, [c, route], [{ id: 'z', couche_id: 'c', nom: 'A', bbox: [5, -4, 5.1, -3.9] }], DATA.lots);
-    var res = fonTerritoirePreparation(bon.map((l, i) => mk({ sans_contour: i === 0 })), { n: 10, valeur: { nb_cout: 10 } }, [c, route], [], DATA.lots);
+    var tout = fonTerritoirePreparation(bon, { n: 10, valeur: { nb_cout: 10 } }, [c, route, pop], [{ id: 'z', couche_id: 'c', nom: 'A', bbox: [5, -4, 5.1, -3.9] }], DATA.lots);
+    var res = fonTerritoirePreparation(bon.map((l, i) => mk({ sans_contour: i === 0 })), { n: 10, valeur: { nb_cout: 10 } }, [c, route, pop], [], DATA.lots);
     var html = fonTerritoirePreparationHtml(tout), html2 = fonTerritoirePreparationHtml(res);
     return { tout: tout.verdict, res: res.verdict, html: html, html2: html2, blo: res.bloquants };
-  }, [COUCHE(), COUCHE({ id: 'r', type: 'infrastructure', nom: 'Routes' })]);
+  }, [COUCHE(), COUCHE({ id: 'r', type: 'infrastructure', nom: 'Routes' }), COUCHE({ id: 'pp', type: 'population', statut: 'indicatif', nom: 'Densité' })]);
   assert.equal(r.tout, 'possible'); assert.equal(r.res, 'reserves'); assert.equal(r.blo, 0);
   assert.match(r.html, /Données suffisantes pour une projection/); assert.match(r.html2, /Projection possible avec réserves/); assert.match(r.html2, /Parcelles avec contour/); assert.match(r.html, /Aucune projection n'est produite/);
 });
