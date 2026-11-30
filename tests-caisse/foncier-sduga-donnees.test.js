@@ -53,3 +53,19 @@ test('contrôle réel : une parcelle dans une aire protégée du SDUGA remonte e
   }, { st: stub.toString(), txt });
   assert.equal(r.c1[0], true); assert.ok(r.c1[1], 'croisement attendu'); assert.deepEqual(r.c2, [true, 0]);
 });
+test('contrôle d\'envoi : « enregistré » n\'est pas « en base » — base non configurée, hors session, en attente, quarantaine, envoyé', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(async () => {
+    var o = {}; window.__T = []; window.toast = function (m) { window.__T.push(m); }; window.__LOG = []; window.logAction = async function (a, d) { window.__LOG.push(a + ' ' + d); };
+    window.flushDirtySync = async function () {}; window.flushSyncOutbox = async function () {}; var fil = [], quar = []; window._outboxRead = function () { return fil; }; window._quarRead = function () { return quar; };
+    var sb = { url: SB.url, key: SB.key }; var etat = function (v) { return v.cause; };
+    SB.url = ''; SB.key = ''; o.sansBase = etat(await fonSdugaVerifierEnvoi(1, 2, 1));
+    SB.url = 'https://x.supabase.co'; SB.key = 'k'; window.staffActif = function () { return false; }; o.sansSession = etat(await fonSdugaVerifierEnvoi(1, 2, 1));
+    window.staffActif = function () { return true; }; fil.push({ table: 'pi_zones_territoriales', id: 'z1' }); window._lastSupaError = 'HTTP 404 : relation does not exist'; o.attente = etat(await fonSdugaVerifierEnvoi(1, 2, 1));
+    fil.length = 0; quar.push({ table: 'pi_couches_territoriales', id: 'c1', quarantaine_le: new Date().toISOString(), raison: 'HTTP 422 : contrainte' }); o.quar = etat(await fonSdugaVerifierEnvoi(1, 2, 1));
+    quar.length = 0; var v = await fonSdugaVerifierEnvoi(1, 2, 1); o.ok = [v.ok, v.cause]; o.autreTable = (fil.push({ table: 'pi_clients', id: 'x' }), (await fonSdugaVerifierEnvoi(1, 2, 1)).ok);
+    o.log = window.__LOG.filter(function (l) { return /^FONCIER_SDUGA_ENVOI/.test(l); }).length; o.dernier = window.__T.slice(-1)[0]; SB.url = sb.url; SB.key = sb.key; return o;
+  });
+  assert.match(r.sansBase, /pas configurée/); assert.match(r.sansSession, /session du personnel/); assert.match(r.attente, /1 enregistrement\(s\) en attente.*404.*foncier_territoire_l18\.sql/);
+  assert.match(r.quar, /refusé\(s\) par la base.*422/); assert.deepEqual(r.ok, [true, '']); assert.equal(r.autreTable, true); assert.equal(r.log, 6); assert.match(r.dernier, /envoyé à la base/);
+});
