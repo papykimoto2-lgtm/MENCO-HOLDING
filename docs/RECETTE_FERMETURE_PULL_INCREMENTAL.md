@@ -46,6 +46,8 @@ Vérifier **l'organisation et le nom du projet** avant chaque commande SQL (conf
 
 ## 2. Obtenir les deux jetons de test
 
+**Créer d'abord les deux comptes de test sur la copie** : `supabase/recette_comptes_test.sql` (compte du personnel `recette.personnel`, rôle non administrateur, et compte portail souscripteur, identifiant `RECETTE-0001`). Renseigner dans le script la confirmation `v_copie = 'OUI'`, le mot de passe et le code d'accès (jamais dans le dépôt ni dans une conversation) ; il refuse de s'exécuter autrement. À la fin de la recette : `supabase/recette_comptes_test_nettoyage.sql`.
+
 ```bash
 # Personnel (compte actif de test, rôle non administrateur de préférence)
 curl -s -X POST "$URL/functions/v1/staff-login" -H "Content-Type: application/json" -H "apikey: $ANON" \
