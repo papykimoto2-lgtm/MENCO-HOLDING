@@ -478,3 +478,11 @@ Sous le tableau de bord, le module liste des **recommandations issues de règles
 **Décision de la direction** : *Retenir*, *Écarter* ou *Reporter*, **motif obligatoire**, conservé (qui, quand, version de règle), journalisé (`FONCIER_RECOMMANDATION`) et partagé entre postes (`params.territoire_reco_decisions`). « Reportée » reste à décider ; si la règle change de version, la décision est à reconsidérer.
 
 Tests : `tests-caisse/foncier-territoire-recommandations.test.js`.
+
+## 3 quinquevicies. Comparaison de scénarios d'aménagement
+
+Dans la fenêtre de simulation d'un secteur retenu, **+ Mémoriser comme scénario** fige une typologie et ses hypothèses (jusqu'à **4**). Le tableau comparatif met les scénarios côte à côte : surface cessible, lots ou logements, investissement, recette, **marge**, écart de marge par rapport au premier, **sensibilité** (marge si prix −10 %, marge si VRD +20 %), rang et fiabilité. Les hypothèses de chaque scénario restent affichées sous le tableau.
+
+**Garde-fous** : chaque scénario est exactement le résultat du simulateur (aucun autre calcul) ; un scénario n'est **jamais « confirmé »** : « probable » seulement si le prix et l'acquisition sont saisis (et le prix différent du défaut du simulateur SIG), sinon « signal à vérifier » ; un scénario sans prix n'est pas classé ; les équipements collectifs (sans recette) ne se comparent pas sur la marge ; **aucune projection dans le temps**. Le classement aide à discuter, il ne désigne pas « le bon » programme et ne vaut ni autorisation d'urbanisme ni avis de valeur. Les scénarios vivent le temps de la fenêtre (non enregistrés).
+
+Tests : `tests-caisse/foncier-territoire-scenarios.test.js`.
