@@ -149,6 +149,7 @@ R = réalise, A = approuve, C = consulté, I = informé.
 1. Pour chaque mouvement « à ventiler », choisir le **compte de contrepartie**.
 2. L'ERP génère l'écriture comptable et marque le mouvement ventilé.
 3. Quand le motif n'est couvert par aucune règle, l'ERP propose de créer une **règle de ventilation automatique** (un mot-clé associé à un compte). Les mouvements suivants au motif similaire se ventileront seuls.
+   *Rattachement analytique (novembre 2026)* : le bon peut porter un programme ou une opération foncière, un dossier foncier et une section ; l'écriture de ventilation les reprend (voir le manuel de comptabilité, « Comptabilité analytique »).
 
 **Contrôles** : une écriture ne se régénère pas dans un **exercice clôturé** ; le mouvement repasse alors à ventiler.
 
