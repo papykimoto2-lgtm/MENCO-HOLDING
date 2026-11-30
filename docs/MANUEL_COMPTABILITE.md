@@ -380,7 +380,9 @@ Aucune correction n'est automatique : chaque ligne se traite après vérificatio
 
 **Sur l'existant** (Comptabilité › Analytique) : un bandeau affiche le nombre d'écritures sans axe, les montants et le pourcentage des charges de l'exercice. **📊 Rattacher…** ouvre une liste filtrable (libellé, référence, origine) : on coche, on choisit programme / opération et section, on applique. Les écritures **visées ou d'un exercice clos sont grisées et refusées** (écriture corrective en comptabilité). Pour une ventilation de caisse, le bon est mis à jour avec la même affectation. Journal : `ANALYTIQUE_RATTACHEMENT`.
 
-**Non fait** : règle de ventilation automatique portant un rattachement par défaut ; contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
+**Règles de ventilation avec rattachement par défaut** (Caisse › ⚙️ Configurer les règles) : une règle « mot-clé → compte » peut porter un programme ou une opération et une section. À la ventilation (automatique ou manuelle), l'écriture **et le bon** reçoivent ce rattachement, **à trois conditions** : le mouvement est ventilé sur le compte de la règle (un autre compte choisi à la main n'hérite de rien), le bon n'a aucun rattachement saisi, et il n'a pas été rattaché à la main (marqué « manuel » dès qu'on modifie son rattachement). Les règles existantes continuent de fonctionner sans changement. Dans « Rattacher… », **⚡ Appliquer les règles de ventilation** rattache d'un coup les écritures de caisse sans axe correspondant à une règle (hors manuelles et visées).
+
+**Non fait** : contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
 
 | Version | Date | Auteur | Objet |
 |---|---|---|---|
