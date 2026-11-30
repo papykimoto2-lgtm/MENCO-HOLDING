@@ -513,3 +513,5 @@ Les projections à 5, 10 ou 20 ans **ne sont pas produites** : un simulateur bâ
 **Verdict** : *projection non recommandée* (au moins un critère bloquant), *possible avec réserves* (que du partiel), *données suffisantes* (tout ok : la projection restera indicative et devra afficher ses hypothèses). Les pondérations de l'indice de potentiel restent à calibrer avec la direction avant toute projection.
 
 Tests : `tests-caisse/foncier-territoire-preparation.test.js`.
+
+**Compléter depuis l'interface (§3 septvicies, suite).** Le bloc de préparation n'est pas qu'un constat : chaque critère non satisfait propose son remède dans l'écran même. Les parcelles concernées s'affichent en boutons (✏️ référence, 8 au plus) qui ouvrent **la fiche parcelle sur le bon onglet** (contour : *Bornage* ; système géodésique et superficie : *Identification* ; coût d'acquisition : *Financier*). Les couches manquantes mènent à **l'écran des couches**, les prix de lots à **l'écran des lots**. La saisie passe par la fiche habituelle : ses contrôles, son droit d'écriture et ses écritures comptables d'acquisition restent en vigueur (aucune saisie parallèle qui les contournerait).

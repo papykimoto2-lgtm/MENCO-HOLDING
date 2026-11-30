@@ -120390,7 +120390,7 @@ function fonTerritoireTableauHtml(T) {
    disposant à la fois d'un coût et d'une estimation. Les parcelles sans coût, sans superficie ou sans comparable sont dénombrées : un total n'est jamais présenté comme complet. */
 var FON_TER_PATRI_DETENU = ['acquis', 'amenage', 'disponible', 'litige'];
 function fonTerritoirePatrimoine(parcelles) {
-  var P = { n: 0, m2: 0, prospection: 0, vendues: 0, par_commune: [], par_secteur: [], par_annee: [], dates_repli: 0, sans_date: 0,
+  var P = { n: 0, m2: 0, sans_cout: [], prospection: 0, vendues: 0, par_commune: [], par_secteur: [], par_annee: [], dates_repli: 0, sans_date: 0,
     valeur: { cout: 0, nb_cout: 0, nb_sans_cout: 0, estimee: 0, min: 0, max: 0, nb_estimees: 0, nb_sans_estimation: 0, pv: 0, nb_pv: 0, n_comp_min: null, fiab: 'signal' }, notes: [] };
   var groupe = function (liste, cle, p, m2, cout, est) {
     var g = liste.filter(function (x) { return x.nom === cle; })[0]; if (!g) { g = { nom: cle, n: 0, m2: 0, cout: 0, valeur: 0, nb_valeur: 0 }; liste.push(g); }
@@ -120400,7 +120400,7 @@ function fonTerritoirePatrimoine(parcelles) {
     var st = _sigStatut(p); if (st === 'prospection') { P.prospection++; return; } if (st === 'vendu') { P.vendues++; return; } if (FON_TER_PATRI_DETENU.indexOf(st) < 0) return;
     var sup = parseFloat(p.superficie) || 0, c = fonCoutAcquisition(p).total, est = null; try { est = _sigEstimerParcelle(p); } catch (e) { est = null; }
     P.n++; P.m2 += sup; var V = P.valeur;
-    if (c > 0) { V.cout += c; V.nb_cout++; } else V.nb_sans_cout++;
+    if (c > 0) { V.cout += c; V.nb_cout++; } else { V.nb_sans_cout++; P.sans_cout.push({ id: p.id, ref: p.ref || p.id }); }
     if (est) { V.estimee += est.valeur; V.min += est.min; V.max += est.max; V.nb_estimees++; V.n_comp_min = V.n_comp_min === null ? est.n : Math.min(V.n_comp_min, est.n); if (c > 0) { V.pv += est.valeur - c; V.nb_pv++; } } else V.nb_sans_estimation++;
     var com = String(p.commune || '').trim() || 'Non renseignée', sec = String(p.sous_prefecture || '').trim() || 'Non renseignée';
     groupe(P.par_commune, com, p, sup, c, est); groupe(P.par_secteur, sec, p, sup, c, est);
@@ -120448,33 +120448,47 @@ function fonTerritoireZonesDoublons(zones) {
 }
 function fonTerritoirePreparation(lignes, patri, couches, zones, lots) {
   var C = [], L = lignes || [], n = L.length, actives = (couches || []).filter(function (c) { return c.actif !== false && c.statut !== 'obsolete' && fonTerritoireProvenanceComplete(c); });
-  var crit = function (id, lib, ok, total, seuilBloquant, pourquoi, action) {
+  var crit = function (id, lib, ok, total, seuilBloquant, pourquoi, action, manq, onglet, aller) {
     var pct = total > 0 ? Math.round(ok / total * 100) : 0, etat = total === 0 ? 'bloquant' : ok >= total ? 'ok' : pct >= seuilBloquant ? 'partiel' : 'bloquant';
-    C.push({ id: id, lib: lib, ok: ok, total: total, pct: pct, etat: etat, pourquoi: etat === 'ok' ? '' : pourquoi, action: etat === 'ok' ? '' : action });
+    C.push({ id: id, lib: lib, ok: ok, total: total, pct: pct, etat: etat, pourquoi: etat === 'ok' ? '' : pourquoi, action: etat === 'ok' ? '' : action, manquants: etat === 'ok' ? [] : (manq || []), onglet: onglet || '', aller: etat === 'ok' ? null : (aller || null) });
   };
-  var binaire = function (id, lib, vrai, pourquoi, action) { C.push({ id: id, lib: lib, ok: vrai ? 1 : 0, total: 1, pct: vrai ? 100 : 0, etat: vrai ? 'ok' : 'bloquant', pourquoi: vrai ? '' : pourquoi, action: vrai ? '' : action }); };
-  binaire('couches', 'Couche territoriale active avec provenance complète', actives.length > 0, 'Sans couche active, aucun croisement n\'est possible.', 'Charger une couche (SDUGA, schéma directeur) avec source, date et version.');
-  binaire('officiel', 'Au moins une couche officielle (opposable)', actives.some(function (c) { return c.statut === 'officiel'; }), 'Sans donnée officielle, toute alerte reste « probable » ou « signal ».', 'Obtenir et charger la couche officielle auprès de l\'autorité compétente.');
-  binaire('routes', 'Couche d\'infrastructure (routes) active', actives.some(function (c) { return c.type === 'infrastructure'; }), 'Sans réseau routier, l\'accessibilité et la distance aux infrastructures ne sont pas évaluables.', 'Charger une couche routes/infrastructures.');
+  var binaire = function (id, lib, vrai, pourquoi, action, aller) { C.push({ id: id, lib: lib, ok: vrai ? 1 : 0, total: 1, pct: vrai ? 100 : 0, etat: vrai ? 'ok' : 'bloquant', pourquoi: vrai ? '' : pourquoi, action: vrai ? '' : action, manquants: [], onglet: '', aller: vrai ? null : (aller || null) }); };
+  binaire('couches', 'Couche territoriale active avec provenance complète', actives.length > 0, 'Sans couche active, aucun croisement n\'est possible.', 'Charger une couche (SDUGA, schéma directeur) avec source, date et version.', { lib: 'Ouvrir les couches', js: 'fonAller(\'tab:territoire\')' });
+  binaire('officiel', 'Au moins une couche officielle (opposable)', actives.some(function (c) { return c.statut === 'officiel'; }), 'Sans donnée officielle, toute alerte reste « probable » ou « signal ».', 'Obtenir et charger la couche officielle auprès de l\'autorité compétente.', { lib: 'Ouvrir les couches', js: 'fonAller(\'tab:territoire\')' });
+  binaire('routes', 'Couche d\'infrastructure (routes) active', actives.some(function (c) { return c.type === 'infrastructure'; }), 'Sans réseau routier, l\'accessibilité et la distance aux infrastructures ne sont pas évaluables.', 'Charger une couche routes/infrastructures.', { lib: 'Ouvrir les couches', js: 'fonAller(\'tab:territoire\')' });
   var dbl = fonTerritoireZonesDoublons(zones); C.push({ id: 'doublons', lib: 'Zones sans doublon', ok: dbl ? 0 : 1, total: 1, pct: dbl ? 0 : 100, etat: dbl ? 'partiel' : 'ok', pourquoi: dbl ? dbl + ' zone(s) en doublon (même couche, même nom, même position) : surfaces et croisements comptés deux fois.' : '', action: dbl ? 'Vider et ré-importer la couche concernée, ou supprimer les doublons.' : '' });
-  crit('contour', 'Parcelles avec contour (3 bornes ou plus)', L.filter(function (l) { return !l.sans_contour; }).length, n, 80, 'Une parcelle sans contour n\'est pas contrôlable.', 'Saisir les bornes (relevé du géomètre).');
-  crit('datum', 'Parcelles au système géodésique confirmé', L.filter(function (l) { return !l.datum_a_confirmer; }).length, n, 80, 'Un mauvais système décale le contour d\'environ 470 m : le croisement peut être faux.', 'Confirmer le système (WGS84 ou Abidjan 1987) sur chaque fiche.');
-  crit('superficie', 'Parcelles avec superficie', L.filter(function (l) { return !l.sans_superficie; }).length, n, 80, 'Sans superficie, ni coût au m² ni valeur estimée.', 'Renseigner la superficie.');
+  crit('contour', 'Parcelles avec contour (3 bornes ou plus)', L.filter(function (l) { return !l.sans_contour; }).length, n, 80, 'Une parcelle sans contour n\'est pas contrôlable.', 'Saisir les bornes (relevé du géomètre).', L.filter(function (l) { return l.sans_contour; }).map(function (l) { return { id: l.id, ref: l.ref }; }), 'bornage');
+  crit('datum', 'Parcelles au système géodésique confirmé', L.filter(function (l) { return !l.datum_a_confirmer; }).length, n, 80, 'Un mauvais système décale le contour d\'environ 470 m : le croisement peut être faux.', 'Confirmer le système (WGS84 ou Abidjan 1987) sur chaque fiche.', L.filter(function (l) { return l.datum_a_confirmer; }).map(function (l) { return { id: l.id, ref: l.ref }; }), 'identification');
+  crit('superficie', 'Parcelles avec superficie', L.filter(function (l) { return !l.sans_superficie; }).length, n, 80, 'Sans superficie, ni coût au m² ni valeur estimée.', 'Renseigner la superficie.', L.filter(function (l) { return l.sans_superficie; }).map(function (l) { return { id: l.id, ref: l.ref }; }), 'identification');
   var P = patri || { n: 0, valeur: {} }, V = P.valeur || {};
-  crit('cout', 'Parcelles détenues avec coût d\'acquisition', V.nb_cout || 0, P.n || 0, 80, 'Sans coût, ni bilan ni plus-value latente.', 'Renseigner prix et frais d\'acquisition.');
+  crit('cout', 'Parcelles détenues avec coût d\'acquisition', V.nb_cout || 0, P.n || 0, 80, 'Sans coût, ni bilan ni plus-value latente.', 'Renseigner prix et frais d\'acquisition.', P.sans_cout || [], 'financier');
   var comp = 0; try { comp = _sigComps().length; } catch (e) { comp = 0; }
-  crit('comparables', 'Comparables de marché (5 minimum)', Math.min(comp, 5), 5, 40, 'Moins de 5 ventes ou lots tarifés : la valeur estimée reste un « signal ».', 'Saisir les prix des lots et les cessions réalisées.');
+  crit('comparables', 'Comparables de marché (5 minimum)', Math.min(comp, 5), 5, 40, 'Moins de 5 ventes ou lots tarifés : la valeur estimée reste un « signal ».', 'Saisir les prix des lots et les cessions réalisées.', [], '', { lib: 'Ouvrir les lots', js: 'goTo(\'lots\')' });
   var LT = (lots || []), tar = LT.filter(function (l) { return (parseFloat(l.prix) || 0) > 0 || (parseFloat(l.prix_m2) || 0) > 0; }).length;
-  crit('prix_lots', 'Lots avec prix de vente', tar, LT.length, 80, 'Sans prix de lot, les recettes d\'un programme ne sont pas calculables.', 'Renseigner le prix de chaque lot.');
+  crit('prix_lots', 'Lots avec prix de vente', tar, LT.length, 80, 'Sans prix de lot, les recettes d\'un programme ne sont pas calculables.', 'Renseigner le prix de chaque lot.', [], '', { lib: 'Ouvrir les lots', js: 'goTo(\'lots\')' });
   var bloq = C.filter(function (c) { return c.etat === 'bloquant'; }), part = C.filter(function (c) { return c.etat === 'partiel'; });
   return { criteres: C, bloquants: bloq.length, partiels: part.length, verdict: bloq.length ? 'non_recommandee' : part.length ? 'reserves' : 'possible' };
+}
+/* Compléter depuis l'interface : chaque manque mène à l'écran qui le corrige (fiche parcelle ouverte sur le bon onglet, couches, lots). Aucune saisie contournée :
+   la fiche garde ses contrôles et ses écritures comptables. */
+function fonTerritoireCompleter(id, onglet) {
+  if (!fcDroitEcriture()) { toast('Votre profil ne permet pas de modifier le module Foncier.', 'error'); return; }
+  if (!(DATA.parcelles || []).some(function (p) { return p.id === id; })) { toast('Parcelle introuvable.', 'error'); return; }
+  openParcelle(id); if (onglet) { try { switchTab('modal-parcelle', onglet); } catch (e) {} }
+}
+function fonTerritoireCompleterHtml(c) {
+  var E = escHtml, h = '';
+  if (c.manquants && c.manquants.length) h += '<div style="margin-top:4px;">' + c.manquants.slice(0, 8).map(function (m) { return '<button type="button" class="btn btn-secondary btn-sm" onclick="fonTerritoireCompleter(\'' + E(String(m.id).replace(/[^A-Za-z0-9_-]/g, '')) + '\',\'' + E(c.onglet) + '\')">✏️ ' + E(m.ref) + '</button> '; }).join('')
+    + (c.manquants.length > 8 ? '<small style="color:var(--dim);">… et ' + (c.manquants.length - 8) + ' autre(s)</small>' : '') + '</div>';
+  if (c.aller) h += '<div style="margin-top:4px;"><button type="button" class="btn btn-primary btn-sm" onclick="' + c.aller.js + '">' + E(c.aller.lib) + '</button></div>';
+  return h;
 }
 function fonTerritoirePreparationHtml(R) {
   var E = escHtml, v = { non_recommandee: ['Projection non recommandée', '#dc2626', 'Des données bloquantes manquent : une projection donnerait une fausse précision.'], reserves: ['Projection possible avec réserves', '#f59e0b', 'Seuls des critères partiels demeurent : toute projection doit les afficher.'], possible: ['Données suffisantes pour une projection', '#16a34a', 'Une projection reste indicative et doit afficher ses hypothèses.'] }[R.verdict];
   var coul = { ok: '#16a34a', partiel: '#f59e0b', bloquant: '#dc2626' }, lib = { ok: 'OK', partiel: 'Partiel', bloquant: 'Bloquant' };
   return '<div style="border:1px solid ' + v[1] + ';border-left:4px solid ' + v[1] + ';border-radius:6px;padding:8px;margin-bottom:6px;font-size:12px;"><b style="color:' + v[1] + ';">' + v[0] + '</b> — ' + v[2] + ' (' + R.bloquants + ' bloquant(s), ' + R.partiels + ' partiel(s))</div>'
     + '<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Critère</th><th style="text-align:right;">Mesure</th><th>État</th><th>Pourquoi / que faire</th></tr></thead><tbody>'
-    + R.criteres.map(function (c) { return '<tr><td>' + E(c.lib) + '</td><td style="text-align:right;">' + c.ok + ' / ' + c.total + ' (' + c.pct + ' %)</td><td style="color:' + coul[c.etat] + ';font-weight:600;">' + lib[c.etat] + '</td><td>' + (c.pourquoi ? E(c.pourquoi) + '<br><small style="color:var(--dim);">→ ' + E(c.action) + '</small>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+    + R.criteres.map(function (c) { return '<tr><td>' + E(c.lib) + '</td><td style="text-align:right;">' + c.ok + ' / ' + c.total + ' (' + c.pct + ' %)</td><td style="color:' + coul[c.etat] + ';font-weight:600;">' + lib[c.etat] + '</td><td>' + (c.pourquoi ? E(c.pourquoi) + '<br><small style="color:var(--dim);">→ ' + E(c.action) + '</small>' + fonTerritoireCompleterHtml(c) : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
     + '<div style="font-size:11px;color:var(--dim);margin-top:4px;">Aucune projection n\'est produite ici. Les pondérations de l\'indice de potentiel restent à calibrer avec la direction avant toute projection.</div>';
 }
 /* Calcul par tranches (le contrôle d'une parcelle est coûteux) : l'écran reste réactif, le résultat s'affiche à la fin. */
