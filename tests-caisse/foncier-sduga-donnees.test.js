@@ -15,16 +15,16 @@ test('fichier : structure, provenance, catégories, comptes, aucun hors pays, po
   const d = JSON.parse(fs.readFileSync(FICHIER, 'utf8'));
   assert.ok(d.meta.source && d.meta.date_source && d.meta.version && d.meta.statut === 'indicatif'); assert.match(d.meta.crs, /470 m/);
   assert.deepEqual(d.couches.map((c) => c.cle + ':' + c.type + ':' + c.categorie), ['zonage:sduga:info', 'zad:zad:sous_condition', 'protegees:protegee:interdit', 'eau:hydrologie:sous_condition', 'equipements:sduga:info', 'infra:infrastructure:alerte']);
-  assert.equal(d.couches.reduce((s, c) => s + c.geojson.features.length, 0), 797); assert.deepEqual(d.plans.map((p) => p.cle), ['voirie', 'masse']);
+  assert.equal(d.couches.reduce((s, c) => s + c.geojson.features.length, 0), 783); assert.deepEqual(d.plans.map((p) => p.cle), ['voirie', 'masse']);
   let hors = 0, ouverts = 0; d.couches.forEach((c) => c.geojson.features.forEach((f) => { assert.equal(f.properties.categorie, c.categorie); assert.ok(f.properties.nom && f.properties.couche_dxf); f.geometry.coordinates.forEach((r) => { const a = r[0], b = r[r.length - 1]; if (a[0] !== b[0] || a[1] !== b[1]) ouverts++; r.forEach((q) => { if (q[0] < -8.7 || q[0] > -2.4 || q[1] < 4.2 || q[1] > 10.8) hors++; }); }); }));
   assert.equal(hors, 0); assert.equal(ouverts, 0);
 });
-test('chargement : 6 couches, 797 zones, 2 plans, provenance, journal ; relance sans effet ; annulation ; fichier absent ; sans droit', async () => {
+test('chargement : 6 couches, 783 zones, 2 plans, provenance, journal ; relance sans effet ; annulation ; fichier absent ; sans droit', async () => {
   const app = await ouvrirApp(); const txt = fs.readFileSync(FICHIER, 'utf8');
   const r = await app.page.evaluate(async ({ st, txt }) => {
     new Function('(' + st + ')()')(); var o = {}; window.fetch = async function (u) { return { ok: true, status: 200, json: async function () { return JSON.parse(txt); } }; };
     window.confirm = function () { return false; }; o.annule = await fonSdugaCharger(); o.apresAnnul = [DATA.couches_territoriales.length, DATA.zones_territoriales.length];
-    var msg = ''; window.confirm = function (m) { msg = m; return true; }; o.ok = await fonSdugaCharger(); o.msg = [/797 zone/.test(msg), /indicatif/.test(msg), /470 m/.test(msg), /valider par la direction/.test(msg)];
+    var msg = ''; window.confirm = function (m) { msg = m; return true; }; o.ok = await fonSdugaCharger(); o.msg = [/783 zone/.test(msg), /indicatif/.test(msg), /470 m/.test(msg), /valider par la direction/.test(msg)];
     var C = DATA.couches_territoriales; o.couches = C.map(function (c) { return c.type + ':' + c.statut + ':' + c.actif + ':' + c.import_nb; }).join('|'); o.refs = /^COU-\d{4}-001$/.test(C[0].reference) && /^COU-\d{4}-006$/.test(C[5].reference);
     o.prov = C.every(function (c) { return fonTerritoireProvenanceComplete(c) && /^sduga-2014:/.test(c.origine_donnees); }); o.zones = DATA.zones_territoriales.length;
     var cat = {}; DATA.zones_territoriales.forEach(function (z) { cat[z.categorie] = (cat[z.categorie] || 0) + 1; }); o.cat = cat; o.actives = fonTerritoireCouchesActives().length;
@@ -36,8 +36,8 @@ test('chargement : 6 couches, 797 zones, 2 plans, provenance, journal ; relance 
     return o;
   }, { st: stub.toString(), txt });
   assert.equal(r.annule, false); assert.deepEqual(r.apresAnnul, [0, 0]); assert.equal(r.ok, true); assert.deepEqual(r.msg, [true, true, true, true]);
-  assert.match(r.couches, /^sduga:indicatif:true:344\|zad:indicatif:true:31\|protegee:indicatif:true:128\|hydrologie:indicatif:true:32\|sduga:indicatif:true:254\|infrastructure:indicatif:true:8$/);
-  assert.ok(r.refs && r.prov); assert.equal(r.zones, 797); assert.deepEqual(r.cat, { info: 598, sous_condition: 63, interdit: 128, alerte: 8 }); assert.equal(r.actives, 6);
+  assert.match(r.couches, /^sduga:indicatif:true:344\|zad:indicatif:true:31\|protegee:indicatif:true:114\|hydrologie:indicatif:true:32\|sduga:indicatif:true:254\|infrastructure:indicatif:true:8$/);
+  assert.ok(r.refs && r.prov); assert.equal(r.zones, 783); assert.deepEqual(r.cat, { info: 598, sous_condition: 63, interdit: 114, alerte: 8 }); assert.equal(r.actives, 6);
   assert.equal(r.plans.length, 2); assert.match(r.plans[0], /^dxf:true:\d+\/\d+$/); assert.equal(r.refsP, 'PLN-AAAA-001,PLN-AAAA-002'); assert.equal(r.log, 1);
   assert.equal(r.relance, false); assert.ok(r.idem); assert.match(r.msgRelance, /déjà chargé/); assert.equal(r.absent, false); assert.match(r.msgAbsent, /introuvable/); assert.equal(r.sansDroit, false); assert.equal(r.vide, 0);
 });
