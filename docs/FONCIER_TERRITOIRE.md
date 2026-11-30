@@ -366,7 +366,7 @@ En tête de l'onglet **Territoire**, un tableau de bord lit le **portefeuille de
 
 Principes : **indicatif** (il alerte, n'autorise rien ; l'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées) ; sans couche active, le tableau le dit au lieu d'afficher « tout va bien » ; le calcul se fait par tranches de 30 ms pour ne pas figer l'écran et réutilise le cache des badges de parcelle. Code : `fonTerritoireTableauLigne` (une parcelle), `fonTerritoireTableauAgreger` (totaux), `fonTerritoireTableauHtml`, `fonTerritoireTableauMaj`. Tests : `tests-caisse/foncier-territoire-tableau.test.js`.
 
-Hors périmètre (étapes suivantes de la feuille de route) : veille élargie.
+Hors périmètre : conserver une recherche de secteurs et alerter quand un secteur devient plus intéressant (la recherche n'est pas enregistrée aujourd'hui).
 
 ## 3 septdecies. Recherche de secteurs
 
@@ -421,3 +421,11 @@ Chaque secteur **retenu** de la recherche a un bouton **🏗 Simuler**. Un panne
 - **Simulation technique : elle ne vaut ni permis de lotir, ni arrêté de lotissement, ni certificat d'urbanisme, ni avis de valeur.** Le dessin des lots reste dans le simulateur SIG (parcelle à contour).
 
 Code : `fonTerritoireSimuler` (pure), `fonTerritoireSimuHtml`, `fonTerritoireSimuOuvrir`, `FON_TER_SIMU_TYPES`. Tests : `tests-caisse/foncier-territoire-simulation.test.js`.
+
+## 3 unvicies. Veille élargie : impact sur le portefeuille, justifié par la source
+
+À chaque **import** (premier ou nouvelle version), **activation ou désactivation** de couche et **repositionnement manuel**, l'ERP compare, **avant et après**, le niveau de contrainte de chaque parcelle à contour, et journalise le résultat sur la couche (`journal_veille`, 30 dernières entrées). Visible dans l'onglet Territoire, couche sélectionnée (👁 Voir) : **« Évolutions et impact sur le portefeuille »**.
+
+Chaque entrée porte : la **cause**, la **version**, la **source** et la **date de la source** ; une **lecture** du changement selon le type de couche (nouvelles infrastructures, infrastructures retirées, périmètres protégés ou d'utilité publique modifiés, zones d'eau modifiées, changements de zonage, avec les noms) ; et les parcelles MENCO **nouvellement exposées** (« aucun → critique » avec la zone, la couche et le % touché) ou **allégées**. Un message d'alerte et une ligne de journal `FONCIER_TERRITOIRE_IMPACT` signalent les parcelles plus exposées.
+
+Limites assumées : une parcelle **sans contour** n'est pas comparée (jamais comptée « sans changement ») ; le niveau « sans couche active » est non contrôlable, donc **activer la toute première couche active ne produit aucune comparaison** ; indicatif, il alerte et n'autorise rien. Les secteurs surveillés gardent leur propre veille (analyse et alertes de secteur, inchangée). Code : `fonTerritoireInstantane`, `fonTerritoireImpact`, `fonTerritoireLectureChangements`, `fonTerritoireVeillePortefeuille`, `fonTerritoireJournalHtml`. Tests : `tests-caisse/foncier-territoire-veille-impact.test.js`.
