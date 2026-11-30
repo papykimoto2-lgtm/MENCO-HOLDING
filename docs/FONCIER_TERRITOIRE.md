@@ -366,7 +366,7 @@ En tête de l'onglet **Territoire**, un tableau de bord lit le **portefeuille de
 
 Principes : **indicatif** (il alerte, n'autorise rien ; l'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées) ; sans couche active, le tableau le dit au lieu d'afficher « tout va bien » ; le calcul se fait par tranches de 30 ms pour ne pas figer l'écran et réutilise le cache des badges de parcelle. Code : `fonTerritoireTableauLigne` (une parcelle), `fonTerritoireTableauAgreger` (totaux), `fonTerritoireTableauHtml`, `fonTerritoireTableauMaj`. Tests : `tests-caisse/foncier-territoire-tableau.test.js`.
 
-Hors périmètre (étapes suivantes de la feuille de route) : simulateur d'aménagement, veille élargie.
+Hors périmètre (étapes suivantes de la feuille de route) : veille élargie.
 
 ## 3 septdecies. Recherche de secteurs
 
@@ -406,3 +406,18 @@ Chaque **secteur retenu** par la recherche reçoit un **indice de potentiel de 0
 **Règles** : pondérations de départ **à calibrer avec la direction** (modifiables dans « Pondérations », poids relatifs) ; les **contraintes éliminatoires restent hors du score** (un secteur trop recouvert d'inconstructible est écarté, jamais « mal noté ») ; un critère sans donnée est **non évaluable**, sort du calcul (poids renormalisés) et la **couverture** est affichée ; sous 60 % de couverture le secteur est « non évaluable faute de données » ; un secteur dont le risque d'eau dépasse 60 % (score risque < 40) est classé « à risque ». **Classes** : élevé (≥ 70), intermédiaire (45–69), faible (< 45), à risque, non évaluable. Les secteurs retenus sont triés par classe puis par score.
 
 Indicatif : ni avis de valeur ni autorisation d'urbanisme. Code : `fonTerritoirePotentiel` (pure, testable), `FON_TER_POT_CRITERES`. Tests : `tests-caisse/foncier-territoire-potentiel.test.js`.
+
+## 3 vicies. Simulateur de programme sur un secteur
+
+Chaque secteur **retenu** de la recherche a un bouton **🏗 Simuler**. Un panneau calcule un **bilan surfacique et financier** pour cinq typologies : lotissement résidentiel, programme résidentiel collectif, zone commerciale, zone industrielle, équipements collectifs.
+
+**Cascade de surfaces** : secteur − inconstructible − part non constructible des zones « sous condition » (hypothèse : 50 % constructible, modifiable) = **surface aménageable** ; − voirie − espaces verts − équipements (ratios de la typologie, modifiables) = **surface cessible**. Puis : lots (surface cessible ÷ taille de lot) ou, pour le collectif, surface de plancher (cessible × COS) et logements ; coût des VRD, coût d'acquisition, investissement, recette, marge.
+
+**Honnêteté des hypothèses**
+- Les ratios et tailles sont des **hypothèses modifiables**, affichées sous le bilan.
+- Prix de vente et coût des VRD par défaut = ceux du simulateur SIG existant (15 000 et 6 000 FCFA/m²), **à remplacer par vos chiffres**. Le prix d'un programme collectif est **laissé vide** : recette et marge « non calculées » plutôt qu'inventées.
+- Coût d'acquisition : prérempli depuis les parcelles MENCO du secteur quand il est connu ; à 0, la simulation avertit que la marge est optimiste.
+- Alertes : part « à surveiller » non retirée, ratios à 100 %, équipements sans recette.
+- **Simulation technique : elle ne vaut ni permis de lotir, ni arrêté de lotissement, ni certificat d'urbanisme, ni avis de valeur.** Le dessin des lots reste dans le simulateur SIG (parcelle à contour).
+
+Code : `fonTerritoireSimuler` (pure), `fonTerritoireSimuHtml`, `fonTerritoireSimuOuvrir`, `FON_TER_SIMU_TYPES`. Tests : `tests-caisse/foncier-territoire-simulation.test.js`.
