@@ -1,6 +1,6 @@
 # Note de décision pour l'expert-comptable — coûts fonciers, purge, titre et redevances
 
-**Destinataire** : expert-comptable de MENCO HOLDING · **Émetteur** : direction · **Objet** : 8 décisions comptables qui bloquent la suite des interconnexions Foncier ↔ Comptabilité ↔ Bilan de promotion.
+**Destinataire** : expert-comptable de MENCO HOLDING · **Émetteur** : direction · **Objet** : 11 décisions comptables qui bloquent la suite des interconnexions Foncier ↔ Comptabilité ↔ Bilan de promotion.
 **Rien n'a été modifié en comptabilité** : l'ERP comptabilise aujourd'hui le seul coût d'acquisition (prix + frais de mutation + frais de bornage + frais notariaux) et les frais du titre **individuel**. Les points ci-dessous sont ceux que le cahier des charges (FUR-502, FUR-508) renvoie à votre arbitrage. Les numéros de comptes cités sont des **hypothèses de travail à confirmer**, pas une position.
 
 ## Rappel du fonctionnement actuel
@@ -50,6 +50,21 @@ Un transfert enregistré dans l'ERP n'entraîne aucun droit. Qui supporte et com
 ### D8 — Taux fiscaux
 Valider les taux en vigueur (4 % et 0,4 % saisis) et leur **période de validité** : l'ERP les paramétrerait **par année**, partagés par tous les postes, avec historique.
 
+## Décisions complémentaires — versements, ventes de lots, analytique (constat du 30/11/2026)
+
+### D9 — Versements souscripteurs sans écriture comptable (régularisation)
+Rapprochement versements ↔ écritures sur le projet MENCO HOLDING : **123 versements, 340,5 M FCFA, n'ont aucune écriture** (31 en 2021 pour 55,8 M ; 2 en 2022 pour 1 M ; 13 en 2023 pour 33,8 M ; 31 en 2024 pour 32,3 M ; 25 en 2025 pour 39,2 M ; 21 en 2026 pour 178,4 M). 30 autres versements ont une écriture sous un identifiant différent (doublons à traiter) et **163 écritures de versement n'ont plus de versement** (à contre-passer après vérification).
+- L'écran **Paiements › Contrôles** génère les écritures manquantes (Débit trésorerie / Crédit client) en brouillard ; il exclut les exercices clos.
+- **Question** : régulariser chaque écriture à la **date du versement** (exercices ouverts) ou en **une écriture de régularisation datée de 2026** pour les exercices antérieurs (surtout si clos) ? Contrepartie et compte de trésorerie de chaque mode de paiement à confirmer.
+
+### D10 — Produit des ventes de lots (aucune écriture de vente à ce jour)
+Aucune écriture de vente de lot (produit, classe 7) n'existe : le chiffre d'affaires des lots vendus n'est pas constaté en comptabilité, alors que les souscripteurs ont versé plus de 1 Md FCFA. L'ERP sait générer la vente d'un terrain (Débit client / Crédit 702, TVA si viabilisé, déstockage) et d'un logement.
+- **Question** : à quel moment constater le produit (réservation, contrat, solde, livraison, remise du titre) ? Quel compte (702 ?) et quel traitement des **encaissements d'avance** (avances reçues sur lots non livrés) ?
+- **Effet** : sans cela, le résultat analytique par programme ne montre aucun produit des ventes.
+
+### D11 — Contrôle « charges analytiques d'un programme ↔ bilan de promotion »
+Les deux ne mesurent pas la même chose (stock, calendrier, TVA). Souhaitez-vous un rapprochement et selon quelle règle d'écart acceptable ?
+
 ## Ce que l'ERP fera selon vos réponses
 
 | Décision | Livraison côté ERP |
@@ -75,5 +90,8 @@ Aucune écriture n'est passée tant que les comptes ne sont pas paramétrés : l
 | D6 Contrepartie | | | | |
 | D7 Transfert | | | | |
 | D8 Taux | | | | |
+| D9 Régularisation des versements | | | | |
+| D10 Produit des ventes de lots | | | | |
+| D11 Contrôle analytique / bilan | | | | |
 
 *Document de travail interne : données stratégiques, ne pas diffuser en dehors de l'expert-comptable.*
