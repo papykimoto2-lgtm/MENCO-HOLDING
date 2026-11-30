@@ -351,3 +351,29 @@ Choix à valider par la direction :
 - **Date de source** : lue dans le nom du fichier (août 2023) ; le cartouche porte « ABIDJAN, LE 26-07-2023 » et l'approbation « par arrêté » n'est pas complétée.
 
 Règles d'extraction (outil `tools/extraire_schema_directeur_yamoussoukro.py`, LibreDWG + ezdxf + shapely + pyproj) : seule la **carte principale** est retenue (X de 215 000 à 285 000 m : légendes et carte de synthèse exclues) ; hachures et contours qui se recouvrent sont **fusionnés** ; les **trous** sont ignorés (l'ERP additionne les anneaux d'une zone) ; simplification ≈ 1 m ; au plus 1 500 zones par couche et 800 points par contour (limites de l'ERP). Des 8 836 entités du calque `0` et des couches d'annotation, rien n'est repris.
+
+## 3 sexdecies. Tableau de bord territorial
+
+En tête de l'onglet **Territoire**, un tableau de bord lit le **portefeuille de parcelles à travers les couches actives** et répond en quelques secondes à :
+
+| Question | Où la lire |
+|---|---|
+| Combien d'hectares ? | tuile « Portefeuille » (superficie déclarée de la parcelle, à défaut l'aire de son contour ; parcelles fusionnées ou découpées exclues) |
+| Quelle part est exposée à une contrainte ? | tuile « Exposées » (critique + majeur) et barre de répartition par niveau |
+| Quelle surface est touchée par un inconstructible, par du « sous condition » ? | deux tuiles dédiées (somme des croisements par catégorie, plafonnée à la surface de la parcelle : deux couches peuvent se recouvrir) |
+| Quels actifs sont mal documentés ? | liste : sans contour (moins de 3 bornes), sans superficie, système géodésique à confirmer, rural sans audit pré-acquisition |
+| Quels dossiers suspendre ou approfondir ? | tableau trié par gravité puis % de la parcelle touché, avec le nombre de dossiers fonciers ouverts et le bouton « Voir » vers la carte |
+
+Principes : **indicatif** (il alerte, n'autorise rien ; l'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées) ; sans couche active, le tableau le dit au lieu d'afficher « tout va bien » ; le calcul se fait par tranches de 30 ms pour ne pas figer l'écran et réutilise le cache des badges de parcelle. Code : `fonTerritoireTableauLigne` (une parcelle), `fonTerritoireTableauAgreger` (totaux), `fonTerritoireTableauHtml`, `fonTerritoireTableauMaj`. Tests : `tests-caisse/foncier-territoire-tableau.test.js`.
+
+Hors périmètre (étapes suivantes de la feuille de route) : indice de potentiel, simulateur d'aménagement, veille élargie.
+
+## 3 septdecies. Recherche de secteurs
+
+Sous le tableau de bord, la carte **Recherche de secteurs** trouve, dans les zones des couches actives, celles qui répondent à un cahier des charges. Chaque secteur est **retenu ou écarté avec sa raison**.
+
+- **Candidats** : zones des couches cochées (par défaut les couches SDUGA et PUd actives) de catégorie « information » ou « sous condition », dont la surface est dans la fourchette demandée (défaut 5–20 ha). Les autres ne sont pas examinées.
+- **Écarté** si l'inconstructible (toute autre couche active) recouvre le secteur au-delà du seuil (défaut 5 %), ou si l'infrastructure la plus proche est au-delà de la distance maximale demandée.
+- **Retenu** : le secteur indique ses contraintes (zone, couche, catégorie, % touché), la distance à l'infrastructure la plus proche, les parcelles MENCO dont le centre est dans le secteur, et un bouton 🗺 qui centre la carte. Tri : moins d'inconstructible, puis infrastructure la plus proche, puis plus de parcelles MENCO.
+- **Honnêteté des données** : sans couche d'infrastructure active, la distance est « non évaluable » et le critère n'est **pas appliqué** (jamais « 0 km » ni « conforme »). Les voiries du schéma directeur de Yamoussoukro sont des plans de lecture, pas des zones : elles ne servent pas à ce calcul. La distance est mesurée du centre du secteur au bord de l'infrastructure.
+- **Limites** : indicatif, ni autorisation d'urbanisme ni avis de valeur ; l'absence de contrainte ne vaut pas conformité, seules les couches chargées sont croisées. Calcul par tranches de 30 ms. Code : `fonTerritoireRechercher`, `fonTerritoireRechercheZone`, `fonTerritoireRechercheHtml`. Tests : `tests-caisse/foncier-territoire-recherche.test.js`.
