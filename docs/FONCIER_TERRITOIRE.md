@@ -351,3 +351,19 @@ Choix à valider par la direction :
 - **Date de source** : lue dans le nom du fichier (août 2023) ; le cartouche porte « ABIDJAN, LE 26-07-2023 » et l'approbation « par arrêté » n'est pas complétée.
 
 Règles d'extraction (outil `tools/extraire_schema_directeur_yamoussoukro.py`, LibreDWG + ezdxf + shapely + pyproj) : seule la **carte principale** est retenue (X de 215 000 à 285 000 m : légendes et carte de synthèse exclues) ; hachures et contours qui se recouvrent sont **fusionnés** ; les **trous** sont ignorés (l'ERP additionne les anneaux d'une zone) ; simplification ≈ 1 m ; au plus 1 500 zones par couche et 800 points par contour (limites de l'ERP). Des 8 836 entités du calque `0` et des couches d'annotation, rien n'est repris.
+
+## 3 sexdecies. Tableau de bord territorial
+
+En tête de l'onglet **Territoire**, un tableau de bord lit le **portefeuille de parcelles à travers les couches actives** et répond en quelques secondes à :
+
+| Question | Où la lire |
+|---|---|
+| Combien d'hectares ? | tuile « Portefeuille » (superficie déclarée de la parcelle, à défaut l'aire de son contour ; parcelles fusionnées ou découpées exclues) |
+| Quelle part est exposée à une contrainte ? | tuile « Exposées » (critique + majeur) et barre de répartition par niveau |
+| Quelle surface est touchée par un inconstructible, par du « sous condition » ? | deux tuiles dédiées (somme des croisements par catégorie, plafonnée à la surface de la parcelle : deux couches peuvent se recouvrir) |
+| Quels actifs sont mal documentés ? | liste : sans contour (moins de 3 bornes), sans superficie, système géodésique à confirmer, rural sans audit pré-acquisition |
+| Quels dossiers suspendre ou approfondir ? | tableau trié par gravité puis % de la parcelle touché, avec le nombre de dossiers fonciers ouverts et le bouton « Voir » vers la carte |
+
+Principes : **indicatif** (il alerte, n'autorise rien ; l'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées) ; sans couche active, le tableau le dit au lieu d'afficher « tout va bien » ; le calcul se fait par tranches de 30 ms pour ne pas figer l'écran et réutilise le cache des badges de parcelle. Code : `fonTerritoireTableauLigne` (une parcelle), `fonTerritoireTableauAgreger` (totaux), `fonTerritoireTableauHtml`, `fonTerritoireTableauMaj`. Tests : `tests-caisse/foncier-territoire-tableau.test.js`.
+
+Hors périmètre (étapes suivantes de la feuille de route) : recherche de secteurs multicritère, indice de potentiel, simulateur d'aménagement, veille élargie.

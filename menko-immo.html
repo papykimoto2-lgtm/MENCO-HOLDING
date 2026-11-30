@@ -119638,12 +119638,17 @@ function fonTerritoireSigParcelle(p) {
   var q = _sigParcellePath(p), g = (q && q.length >= 3) ? q.map(function (x) { return Math.round(x[0] * 1e6) + ',' + Math.round(x[1] * 1e6); }).join(';') : '';
   return g + '#' + fonTerritoireSignatureZones();
 }
+/* Surface de la parcelle touchée par catégorie (somme des croisements, plafonnée à la surface : deux couches peuvent se recouvrir). */
+function fonTerritoireM2Categories(ct) {
+  var m = { interdit: 0, sous_condition: 0, alerte: 0, info: 0 }; (ct.croisements || []).forEach(function (c) { if (m[c.categorie] !== undefined) m[c.categorie] += c.m2 || 0; });
+  Object.keys(m).forEach(function (k) { m[k] = Math.min(m[k], ct.aire_m2 || 0); }); return m;
+}
 function fonTerritoireBadgeCalculer(p) {
   var sig = fonTerritoireSigParcelle(p), c = FON_TER_BADGE.cache[p.id]; if (c && c.sig === sig) return c.r;
   var r, q = _sigParcellePath(p);
   if (!fonTerritoireCouchesActives().length) r = { niveau: 'sans', nb: 0 };
   else if (!q || q.length < 3) r = { niveau: 'contour', nb: 0 };
-  else { var ct = fonTerritoireControle(p), top = ct.croisements.slice().sort(function (a, b) { return b.pct - a.pct; })[0]; r = { niveau: fonTerritoireNiveauMax(ct), nb: ct.croisements.length, zone: top ? top.zone_nom : '', couche: top ? top.couche_nom : '', pct: top ? top.pct : 0 }; }
+  else { var ct = fonTerritoireControle(p), top = ct.croisements.slice().sort(function (a, b) { return b.pct - a.pct; })[0]; r = { niveau: fonTerritoireNiveauMax(ct), nb: ct.croisements.length, zone: top ? top.zone_nom : '', couche: top ? top.couche_nom : '', pct: top ? top.pct : 0, aire_m2: ct.aire_m2, m2: fonTerritoireM2Categories(ct) }; }
   FON_TER_BADGE.cache[p.id] = { sig: sig, r: r }; return r;
 }
 function fonTerritoireBadgeDe(p, r) {
@@ -119948,6 +119953,68 @@ async function fonTerritoireRapport() {
 }
 function fonTerritoireAuditCarte(pid) { try { closeModal('modal-fon-audit'); } catch (e) {} FON_TER.focus = pid; FON_TER.resultat = null; fonAller('tab:territoire'); }
 function fonTerritoireVoir(id) { FON_TER.sel = (FON_TER.sel === id ? '' : id); fonTerritoireRender(); }
+/* ═══ Tableau de bord territorial : le portefeuille MENCO lu à travers les couches du Territoire ═══
+   Répond en quelques secondes : combien d'hectares, quelle part sous contrainte, quels actifs mal documentés, quels dossiers à approfondir.
+   Indicatif comme tout le module : il alerte, il n'autorise rien ; une parcelle « sans croisement » n'est conforme que pour les couches chargées. */
+function fonTerritoireTableauLigne(p) {
+  var r = fonTerritoireBadgeCalculer(p), q = _sigParcellePath(p), contour = !!(q && q.length >= 3), sup = parseFloat(p.superficie) || 0, m2 = sup > 0 ? sup : (r.aire_m2 || 0);
+  var dos = (DATA.dossiers_fonciers || []).filter(function (d) { return d.parcelle_id === p.id && ['cloture', 'annule'].indexOf(d.statut) === -1; }).length;
+  var sansAudit = fonRegimeParcelle(p) === 'rural' && !(DATA.audits_fonciers || []).some(function (a) { return a.parcelle_id === p.id; });
+  return { id: p.id, ref: p.ref || p.id, statut: p.statut || '—', regime: fonRegimeParcelle(p), m2: m2, niveau: r.niveau, zone: r.zone || '', couche: r.couche || '', pct: r.pct || 0, nb: r.nb || 0,
+    m2_interdit: (r.m2 && r.m2.interdit) || 0, m2_cond: (r.m2 && r.m2.sous_condition) || 0, sans_contour: !contour, sans_superficie: !(sup > 0),
+    datum_a_confirmer: !!(p.bornes && p.bornes.length >= 3 && !(p.geo_polygon && p.geo_polygon.length >= 3) && !fonDatumConfirme(p)), sans_audit: sansAudit, dossiers_ouverts: dos };
+}
+function fonTerritoireTableauAgreger(lignes) {
+  var T = { n: lignes.length, m2: 0, niveaux: {}, interdit_m2: 0, cond_m2: 0, statuts: {}, doc: { sans_contour: [], sans_superficie: [], datum_a_confirmer: [], sans_audit: [] }, approfondir: [] };
+  ['critique', 'majeur', 'info', 'aucun', 'contour', 'sans'].forEach(function (k) { T.niveaux[k] = { n: 0, m2: 0 }; });
+  lignes.forEach(function (l) {
+    T.m2 += l.m2; var nv = T.niveaux[l.niveau] || T.niveaux.sans; nv.n++; nv.m2 += l.m2; T.interdit_m2 += l.m2_interdit; T.cond_m2 += l.m2_cond;
+    var st = T.statuts[l.statut] = T.statuts[l.statut] || { n: 0, m2: 0 }; st.n++; st.m2 += l.m2;
+    Object.keys(T.doc).forEach(function (k) { if (l[k]) T.doc[k].push(l.ref); });
+    if (l.niveau === 'critique' || l.niveau === 'majeur') T.approfondir.push(l);
+  });
+  var rang = { critique: 0, majeur: 1 }; T.approfondir.sort(function (a, b) { return rang[a.niveau] - rang[b.niveau] || b.pct - a.pct; });
+  T.documentees = lignes.filter(function (l) { return !l.sans_contour && !l.sans_superficie && !l.datum_a_confirmer; }).length;
+  var C = DATA.couches_territoriales || []; T.couches = { total: C.length, actives: fonTerritoireCouchesActives().length, provenance_incomplete: C.filter(function (c) { return !fonTerritoireProvenanceComplete(c); }).length, zones: (DATA.zones_territoriales || []).length };
+  return T;
+}
+var _fonTbHa = function (m2) { return (Math.round(m2 / 100) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' ha'; };
+function fonTerritoireTableauHtml(T) {
+  var E = escHtml, pc = function (x) { return T.m2 > 0 ? Math.round(x / T.m2 * 1000) / 10 : 0; }, tuile = function (titre, val, sous, col) { return '<div style="flex:1 1 150px;min-width:150px;border:1px solid var(--border,#e2e8f0);border-left:4px solid ' + col + ';border-radius:8px;padding:8px 10px;"><div style="font-size:11px;color:var(--dim);">' + titre + '</div><div style="font-size:20px;font-weight:700;">' + val + '</div><div style="font-size:11px;color:var(--dim);">' + sous + '</div></div>'; };
+  if (!T.n) return '<div style="color:var(--dim);font-size:12px;">Aucune parcelle dans le portefeuille.</div>';
+  var N = T.niveaux, exposeN = N.critique.n + N.majeur.n, h = '';
+  if (!T.couches.actives) h += '<div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:6px;padding:8px;font-size:12px;margin-bottom:8px;">⚠ Aucune couche territoriale active : aucun croisement n\'a pu être calculé. Chargez le SDUGA ou le schéma directeur ci-dessous.</div>';
+  h += '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">'
+    + tuile('Portefeuille', _fonTbHa(T.m2), T.n + ' parcelle(s) actives', '#2563eb')
+    + tuile('Exposées (critique + majeur)', exposeN + ' parcelle(s)', _fonTbHa(N.critique.m2 + N.majeur.m2) + ' · ' + pc(N.critique.m2 + N.majeur.m2) + ' % du portefeuille', exposeN ? '#ef4444' : '#22c55e')
+    + tuile('Inconstructible touché', _fonTbHa(T.interdit_m2), pc(T.interdit_m2) + ' % du portefeuille', '#b91c1c')
+    + tuile('Sous condition touché', _fonTbHa(T.cond_m2), pc(T.cond_m2) + ' % du portefeuille', '#f59e0b')
+    + tuile('Bien documentées', T.documentees + ' / ' + T.n, 'contour, superficie, système géodésique', T.documentees === T.n ? '#22c55e' : '#f59e0b') + '</div>';
+  var lib = { critique: ['Critique', '#ef4444'], majeur: ['Majeur', '#f59e0b'], info: ['Information', '#3b82f6'], aucun: ['Aucun croisement', '#22c55e'], contour: ['Sans contour : non contrôlable', '#64748b'], sans: ['Aucune couche active', '#94a3b8'] };
+  h += '<div style="font-size:12px;font-weight:600;margin:4px 0;">Répartition par niveau de contrainte</div><div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin-bottom:4px;">'
+    + Object.keys(lib).map(function (k) { return N[k].m2 > 0 ? '<div title="' + E(lib[k][0]) + ' : ' + _fonTbHa(N[k].m2) + '" style="flex:' + N[k].m2 + ';background:' + lib[k][1] + ';"></div>' : ''; }).join('') + '</div>'
+    + '<div style="font-size:11px;margin-bottom:10px;">' + Object.keys(lib).filter(function (k) { return N[k].n; }).map(function (k) { return '<span style="color:' + lib[k][1] + ';">●</span> ' + E(lib[k][0]) + ' : <b>' + N[k].n + '</b> (' + _fonTbHa(N[k].m2) + ')'; }).join(' · ') + '</div>';
+  if (T.approfondir.length) h += '<div style="font-size:12px;font-weight:600;margin:4px 0;">Dossiers à suspendre ou approfondir</div><div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Parcelle</th><th>Niveau</th><th>Zone la plus touchée</th><th>% parcelle</th><th>Dossiers ouverts</th><th></th></tr></thead><tbody>'
+    + T.approfondir.slice(0, 15).map(function (l) { return '<tr><td><b>' + E(l.ref) + '</b></td><td style="color:' + lib[l.niveau][1] + ';font-weight:600;">' + lib[l.niveau][0] + '</td><td>' + E(l.zone) + '<br><small style="color:var(--dim);">' + E(l.couche) + '</small></td><td>' + l.pct + ' %</td><td>' + l.dossiers_ouverts + '</td><td>' + _fonBtn('🗺 Voir', 'fonTerritoireVoirParcelleListe(\'' + E(l.id) + '\')') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+    + (T.approfondir.length > 15 ? '<div style="font-size:11px;color:var(--dim);">… et ' + (T.approfondir.length - 15) + ' autre(s).</div>' : '');
+  var docL = [['sans_contour', 'sans contour (moins de 3 bornes)'], ['sans_superficie', 'sans superficie'], ['datum_a_confirmer', 'système géodésique à confirmer'], ['sans_audit', 'rural sans audit pré-acquisition']].filter(function (d) { return T.doc[d[0]].length; });
+  if (docL.length) h += '<div style="font-size:12px;font-weight:600;margin:10px 0 4px;">Actifs insuffisamment documentés</div><ul style="font-size:12px;margin:0 0 6px 18px;">' + docL.map(function (d) { var a = T.doc[d[0]]; return '<li><b>' + a.length + '</b> ' + d[1] + ' : ' + E(a.slice(0, 8).join(', ')) + (a.length > 8 ? '…' : '') + '</li>'; }).join('') + '</ul>';
+  h += '<div style="font-size:11px;color:var(--dim);margin-top:8px;">Couches : <b>' + T.couches.actives + '</b> active(s) sur ' + T.couches.total + ' · ' + T.couches.zones + ' zone(s)' + (T.couches.provenance_incomplete ? ' · <span style="color:#dc2626;">' + T.couches.provenance_incomplete + ' couche(s) sans source, date ou version</span>' : '') + '. Surfaces : superficie déclarée de la parcelle, à défaut l\'aire de son contour. Indicatif : l\'absence de croisement ne vaut pas conformité, seules les couches chargées sont contrôlées.</div>';
+  return h;
+}
+/* Calcul par tranches (le contrôle d'une parcelle est coûteux) : l'écran reste réactif, le résultat s'affiche à la fin. */
+async function fonTerritoireTableauMaj() {
+  var host = document.getElementById('fon-ter-tableau-zone'); if (!host) return;
+  var jeton = FON_TER.tbJeton = (FON_TER.tbJeton || 0) + 1, parcelles = _sigParcellesActives(), lignes = [], i = 0;
+  var cadre = function (corps) { return '<div class="card"><div class="card-title">📊 Tableau de bord territorial</div>' + corps + '</div>'; };
+  host.innerHTML = cadre('<div style="font-size:12px;color:var(--dim);">Calcul en cours…</div>');
+  while (i < parcelles.length) {
+    var t0 = Date.now(); while (i < parcelles.length && Date.now() - t0 < 30) { try { lignes.push(fonTerritoireTableauLigne(parcelles[i])); } catch (e) { console.warn('[tableau]', e); } i++; }
+    if (i < parcelles.length) { await new Promise(function (r) { setTimeout(r, 0); }); if (jeton !== FON_TER.tbJeton) return; }
+  }
+  if (jeton !== FON_TER.tbJeton) return; var h2 = document.getElementById('fon-ter-tableau-zone'); if (!h2) return;
+  FON_TER.tableau = fonTerritoireTableauAgreger(lignes); h2.innerHTML = cadre(fonTerritoireTableauHtml(FON_TER.tableau));
+}
 function fonTerritoireRender() {
   var root = document.getElementById('fon-territoire-root'); if (!root) return;
   var E = escHtml, L = (DATA.couches_territoriales || []).slice().sort(function (a, b) { return String(a.reference || '').localeCompare(String(b.reference || '')); });
@@ -119966,11 +120033,11 @@ function fonTerritoireRender() {
       + '<div style="font-size:12px;margin-bottom:6px;">' + Object.keys(FON_TER_CATEGORIES).map(function (k) { return compte[k] ? '<span style="color:' + FON_TER_COULEURS[k] + ';">●</span> ' + E(FON_TER_CATEGORIES[k]) + ' : <b>' + compte[k] + '</b>' : ''; }).filter(Boolean).join(' · ') + '</div>'
       + (Z.length ? fonTerritoireSvg(Z) + '<div class="table-wrap" style="margin-top:8px;max-height:320px;overflow:auto;"><table style="width:100%;font-size:12px;"><thead><tr><th>Zone</th><th>Catégorie</th><th>Contours</th></tr></thead><tbody>' + Z.slice(0, 200).map(function (z) { return '<tr><td>' + E(z.nom) + '</td><td>' + E(FON_TER_CATEGORIES[z.categorie] || z.categorie) + '</td><td>' + (z.anneaux || []).length + '</td></tr>'; }).join('') + '</tbody></table></div>' + (Z.length > 200 ? '<div style="font-size:11px;color:var(--dim);">200 premières zones affichées.</div>' : '') : '<div style="color:var(--dim);font-size:12px;">Aucune zone : importez un fichier GeoJSON.</div>') + fonTerritoireHistoriqueHtml(c) + '</div>';
   }
-  if (!document.getElementById('fon-ter-liste-zone') || !document.getElementById('fon-ter-carte-zone') || !root.contains(document.getElementById('fon-ter-carte-zone'))) {
+  if (!document.getElementById('fon-ter-liste-zone') || !document.getElementById('fon-ter-tableau-zone') || !document.getElementById('fon-ter-carte-zone') || !root.contains(document.getElementById('fon-ter-carte-zone'))) {
     if (FON_TER.map) { try { FON_TER.map.remove(); } catch (e) {} FON_TER.map = null; FON_TER.pret = false; }
-    root.innerHTML = '<div id="fon-ter-carte-zone"></div><div id="fon-ter-liste-zone"></div>';
+    root.innerHTML = '<div id="fon-ter-tableau-zone"></div><div id="fon-ter-carte-zone"></div><div id="fon-ter-liste-zone"></div>';
   }
-  document.getElementById('fon-ter-liste-zone').innerHTML = h; fonTerritoireCarteMaj();
+  document.getElementById('fon-ter-liste-zone').innerHTML = h; fonTerritoireCarteMaj(); fonTerritoireTableauMaj();
 }
 /* Contrôle d'une parcelle contre les couches actives (aucune écriture). */
 function fonTerritoireControle(p) {
