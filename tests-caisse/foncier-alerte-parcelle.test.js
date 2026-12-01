@@ -67,6 +67,6 @@ test('alerte à l\'enregistrement : avertissement si critique ou majeur (zone, c
 });
 
 test('l\'enregistrement d\'une parcelle appelle l\'alerte territoriale sans jamais la bloquer', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'menko-immo.html'), 'utf8'), i = src.indexOf('async function saveParcelle() {'), j = src.indexOf('async function deleteParcelle', i);
+  const src = fs.readFileSync((function () { const f = ['index.html', 'menko-immo.html'].map(x => path.join(__dirname, '..', x)).find(x => fs.existsSync(x) && fs.readFileSync(x, 'utf8').indexOf('async function caisseOuvrir()') !== -1); return f; })(), 'utf8'), i = src.indexOf('async function saveParcelle() {'), j = src.indexOf('async function deleteParcelle', i);
   const corps = src.slice(i, j); assert.match(corps, /toast\('Parcelle enregistrée\.', 'success'\);\s*try \{ fonTerritoireAlerteParcelle\(p\); \} catch/);
 });

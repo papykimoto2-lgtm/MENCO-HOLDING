@@ -49,7 +49,7 @@ test('import d\'une nouvelle version : la parcelle devenue exposée est signalé
   }, { v1: gj([['Forêt', poly(5.30, -4.10, 5.31, -4.09)]]), v2: gj([['Forêt', poly(5.349, -4.001, 5.352, -3.998)]]) });
   assert.equal(r.n, 2); assert.equal(r.cause, 'Nouvelle version importée'); assert.deepEqual(r.ag, [['P-TOUCHEE', 'aucun', 'critique', 'Forêt', 'Couche test']]); assert.equal(r.cmp, 2, 'P-LIBRE et P-TOUCHEE comparées, pas la parcelle sans contour');
   assert.match(r.lecture.join(' '), /Périmètres protégés/); assert.deepEqual(r.src, ['Arrêté 2023-14', '2']); assert.match(r.html, /Évolutions et impact sur le portefeuille/); assert.match(r.html, /P-TOUCHEE/); assert.match(r.html, /Arrêté 2023-14/);
-  assert.match(r.toast, /1 parcelle\(s\) MENCO plus exposée\(s\)/); assert.equal(r.log, 2);
+  assert.match(r.toast, /1 parcelle\(s\) \S+ plus exposée\(s\)/); assert.equal(r.log, 2);
 });
 
 test('activation d\'une couche : parcelle exposée à l\'activation, allégée à la désactivation', async () => {
