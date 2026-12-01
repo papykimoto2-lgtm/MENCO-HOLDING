@@ -1,11 +1,11 @@
-/* Foncier L2 — géométrie : chevauchement, lecture GeoJSON/KML. Extrait le code RÉEL de menko-immo.html. */
+/* Foncier L2 — géométrie : chevauchement, lecture GeoJSON/KML. Extrait le code RÉEL de l'ERP (index.html ou menko-immo.html). */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'menko-immo.html'), 'utf8');
+const html = fs.readFileSync((function () { const f = ['index.html', 'menko-immo.html'].map(x => path.join(__dirname, '..', x)).find(x => fs.existsSync(x) && fs.readFileSync(x, 'utf8').indexOf('async function caisseOuvrir()') !== -1); return f; })(), 'utf8');
 function extraire(nom) {
   const i = html.search(new RegExp('function ' + nom + '\\s*\\('));
   assert.ok(i >= 0, 'introuvable : ' + nom);

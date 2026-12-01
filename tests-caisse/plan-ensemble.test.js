@@ -104,7 +104,7 @@ test('portail : l\'image n\'est affichée que si elle est raster ; SVG ou conten
 });
 
 test('cohérence : mentions juridiques identiques dans l\'ERP et le portail ; SQL : publié seulement, copie figée, pas de donnée interne, droits réduits', () => {
-  const erp = fs.readFileSync(path.join(__dirname, '..', 'menko-immo.html'), 'utf8'), por = fs.readFileSync(path.join(__dirname, '..', 'portail-unique.html'), 'utf8');
+  const erp = fs.readFileSync((function () { const f = ['index.html', 'menko-immo.html'].map(x => path.join(__dirname, '..', x)).find(x => fs.existsSync(x) && fs.readFileSync(x, 'utf8').indexOf('async function caisseOuvrir()') !== -1); return f; })(), 'utf8'), por = fs.readFileSync(path.join(__dirname, '..', 'portail-unique.html'), 'utf8');
   for (const cle of ['projet', 'depose', 'approuve']) {
     const t = (src, nom) => { const m = src.match(new RegExp(nom + '[\\s\\S]{0,900}?\\b' + cle + ':\\s*"([^"]+)"')); return m && m[1]; };
     assert.ok(t(erp, 'FON_PLAN_MENTIONS'), 'mention ERP ' + cle); assert.equal(t(erp, 'FON_PLAN_MENTIONS'), t(por, 'ENS_MENTIONS'), 'mention différente : ' + cle);
@@ -117,7 +117,7 @@ test('cohérence : mentions juridiques identiques dans l\'ERP et le portail ; SQ
 });
 
 test('aucune fonction de premier niveau n\'est déclarée deux fois dans l\'ERP (la seconde écrase silencieusement la première : « fonPlanRetirer » a ainsi cassé le retrait d\'un plan publié ; un remplacement voulu se fait en renommant l\'ancienne, comme chargerPrixAncien)', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'menko-immo.html'), 'utf8'), vus = {}, doubles = [];
+  const src = fs.readFileSync((function () { const f = ['index.html', 'menko-immo.html'].map(x => path.join(__dirname, '..', x)).find(x => fs.existsSync(x) && fs.readFileSync(x, 'utf8').indexOf('async function caisseOuvrir()') !== -1); return f; })(), 'utf8'), vus = {}, doubles = [];
   src.split('\n').forEach((l, i) => { const m = /^(?:async )?function ([A-Za-z_$][\w$]*)\(/.exec(l); if (m) { if (vus[m[1]]) doubles.push(m[1] + ' (lignes ' + vus[m[1]] + ' et ' + (i + 1) + ')'); else vus[m[1]] = i + 1; } });
   assert.deepEqual(doubles, []);
 });
