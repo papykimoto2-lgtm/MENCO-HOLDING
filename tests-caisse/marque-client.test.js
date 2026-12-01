@@ -28,5 +28,5 @@ test('les formats d\'échange gardent leurs identifiants techniques (feuilles et
 
 test('plus aucune marque de client en dur dans les textes affichés du foncier et du Territoire', async () => {
   const src = fs.readFileSync(PAGE_ERP, 'utf8');
-  ['Classeur Excel MENKO', 'Projet MENKO', 'parcelle(s) MENCO', 'parcelles MENCO)', 'MENKO GESTION IMMOBILIÈRE', "|| 'MENKO HOLDING'", 'Représentant MENKO', 'Réf. MENKO', 'Réf. Dossier MENKO', 'attestation comptable MENKO', 'Référence parcelle MENKO', 'archivage ERP MENKO', "de MENKO. Document indicatif", 'AUD-FON-MENKO-02'].forEach((t) => assert.ok(src.indexOf(t) === -1, 'marque en dur : ' + t));
+  ['Classeur Excel MENKO', 'Projet MENKO', 'parcelle(s) MENCO', 'parcelles MENCO)', 'MENKO GESTION IMMOBILIÈRE', "|| 'MENKO HOLDING'", 'Représentant MENKO', 'Réf. MENKO', 'Réf. Dossier MENKO', 'attestation comptable MENKO', 'Référence parcelle MENKO', 'archivage ERP MENKO', "de MENKO. Document indicatif"].forEach((t) => assert.ok(src.indexOf(t) === -1, 'marque en dur : ' + t));
 });

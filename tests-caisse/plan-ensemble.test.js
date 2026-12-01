@@ -103,11 +103,13 @@ test('portail : l\'image n\'est affichée que si elle est raster ; SVG ou conten
   assert.equal(r.corps, JSON.stringify({ p_plan_id: 'pl1' })); assert.equal(r.img, true); assert.equal(r.svg, false); assert.equal(r.alerte, 1); assert.equal(r.js, false); assert.deepEqual(erreurs, []);
 });
 
-test('cohérence : mentions juridiques identiques dans l\'ERP et le portail ; SQL : publié seulement, copie figée, pas de donnée interne, droits réduits', () => {
+test('cohérence : mentions juridiques identiques dans l\'ERP et le portail ; SQL : publié seulement, copie figée, pas de donnée interne, droits réduits', async () => {
   const erp = fs.readFileSync((function () { const f = ['index.html', 'menko-immo.html'].map(x => path.join(__dirname, '..', x)).find(x => fs.existsSync(x) && fs.readFileSync(x, 'utf8').indexOf('async function caisseOuvrir()') !== -1); return f; })(), 'utf8'), por = fs.readFileSync(path.join(__dirname, '..', 'portail-unique.html'), 'utf8');
+  /* Les mentions de l'ERP portent la marque du déploiement (immoMarque) : on compare la valeur évaluée dans l'ERP à celle du portail. */
+  const app = await ouvrirApp(); const mentionsErp = await app.page.evaluate(() => FON_PLAN_MENTIONS);
   for (const cle of ['projet', 'depose', 'approuve']) {
     const t = (src, nom) => { const m = src.match(new RegExp(nom + '[\\s\\S]{0,900}?\\b' + cle + ':\\s*"([^"]+)"')); return m && m[1]; };
-    assert.ok(t(erp, 'FON_PLAN_MENTIONS'), 'mention ERP ' + cle); assert.equal(t(erp, 'FON_PLAN_MENTIONS'), t(por, 'ENS_MENTIONS'), 'mention différente : ' + cle);
+    assert.ok(mentionsErp[cle], 'mention ERP ' + cle); assert.equal(mentionsErp[cle], t(por, 'ENS_MENTIONS'), 'mention différente : ' + cle);
   }
   const sql = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'portail_plan_ensemble.sql'), 'utf8').split('-- ── Retour arrière')[0];
   assert.match(sql, /force row level security/); assert.match(sql, /revoke all on table public\.pi_plans_ensemble from anon/);
