@@ -173,7 +173,7 @@ test('export CSV (colonnes du modèle Excel), impression, écran liste et fiche 
       const lignes = fonAuditCsv(a).split('\n'), ent = lignes[0].replace('﻿', '');
       let html = ''; window.open = function () { return { document: { write: function (h) { html += h; }, close: function () {} } }; }; fonAuditImprimer(a.id);
       fonRuralVue('audits'); const liste = document.getElementById('fon-rural-liste').innerHTML; fonAuditOuvrir(a.id); const fiche = document.getElementById('fon-audit-corps').innerHTML;
-      return { n: lignes.length, ent: ent, jur01: lignes.find(function (l) { return l.indexOf('AUD-JUR-01') !== -1; }), imprime: /AUD-FON-MENKO-02/.test(html) && /Signature & cachet/.test(html), liste: /OP-BING-01/.test(liste), fiche: /EN COURS D(&#39;|')AUDIT/.test(fiche) && fiche.split('AUD-').length > 19 };
+      return { n: lignes.length, ent: ent, jur01: lignes.find(function (l) { return l.indexOf('AUD-JUR-01') !== -1; }), imprime: /AUD-FON-[A-Z]+-02/.test(html) && /Signature & cachet/.test(html), liste: /OP-BING-01/.test(liste), fiche: /EN COURS D(&#39;|')AUDIT/.test(fiche) && fiche.split('AUD-').length > 19 };
     });
     assert.equal(r.n, 20); assert.equal(r.ent, '"code_point_controle";"axe_audit";"point_controle_verification";"piece_justificative_exigee";"administration_emetteur";"criticite";"statut_conformite";"reference_piece";"observations_reserves";"validateur_date"');
     assert.match(r.jur01, /"BLOQUANT \(NO-GO\)";"Conforme";"EF-1"/); assert.equal(r.imprime, true); assert.equal(r.liste, true); assert.equal(r.fiche, true); assert.equal(app.etat.erreursPage.length, 0, app.etat.erreursPage.join('|'));

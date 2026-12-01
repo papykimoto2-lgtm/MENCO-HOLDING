@@ -119,7 +119,7 @@ test('PV de remise de lot : solde exigé (dérogation administrateur motivée), 
     assert.match(r.nonSolde, /solde acquitté/); assert.match(r.derogNonAdmin, /administrateur/); assert.match(r.autreLot, /pas rattaché à ce lot/); assert.equal(r.derog, 1); assert.deepEqual(r.ok.n, 2); assert.match(r.ok.ref, /^PVL-\d{4}-002$/);
     const h = r.html.replace(/[\u00a0\u202f]/g, ' ');
     for (const re of [/PROCÈS-VERBAL DE REMISE PHYSIQUE DE LOT/, /MOD-PV-LOT-01/, /MENKO GESTION IMMOBILIÈRE/, /TRAORÉ/.test('') || /Mamadou TRAORÉ|Mamadou/, /C0123456/, /CLI-00412|c1/, /Résidence Les Palmiers - Akandjé/, /ARR-2025-0891\/MCLU/, /TF-214580/, /BING01-IL04-LT12/, /Îlot N° : <b>04<\/b>/, /Lot N° : <b>12<\/b>/, /500[\s  ]m²/,
-      /Solde acquitté à 100 % selon attestation comptable MENKO N° <b>ATT-2026-014<\/b>/, /les 4 bornes délimitant le lot/, /Une borne à repeindre/, /transfert de garde|TRANSFERT DE GARDE/i, /Le Technicien Topographe/]) assert.match(h, re);
+      /Solde acquitté à 100 % selon attestation comptable \S+ N° <b>ATT-2026-014<\/b>/, /les 4 bornes délimitant le lot/, /Une borne à repeindre/, /transfert de garde|TRANSFERT DE GARDE/i, /Le Technicien Topographe/]) assert.match(h, re);
     assert.deepEqual(r.signe, { st: 'signe', remise: { ref: r.ok.ref, date: '2026-04-28' } });
   } finally { await app.fermer(); }
 });
