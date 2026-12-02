@@ -27267,17 +27267,55 @@ function _outboxRead() {
   try { return JSON.parse(localStorage.getItem(_SYNC_OUTBOX_KEY) || '[]'); }
   catch(e) { return []; }
 }
-function _outboxWrite(q) {
+var _OUTBOX_SLIM_BYTES = 8192;   /* au-delà : l'objet n'est plus copié dans la file */
+var _outboxToastTs = 0;
+function _outboxTry(q) {
   try { localStorage.setItem(_SYNC_OUTBOX_KEY, JSON.stringify(q)); return true; }
-  catch(e) {
-    /* Quota localStorage dépassé (grosse session hors-ligne, objets volumineux) :
-       ne JAMAIS échouer en silence — l'opération resterait perdue. On alerte ;
-       les enregistrements restent dans IndexedDB et marqués _dirtySync, donc le
-       cycle 30 s les re-poussera dès le retour du réseau même sans la file. */
-    console.error('[SYNC] File d\'attente saturée (localStorage) :', e && e.name);
+  catch(e) { return false; }
+}
+/* Allège la file : les objets volumineux (pièces jointes base64…) sont remplacés
+   par une référence {ref:true}. Au flush, l'objet est relu depuis la RAM/IndexedDB
+   (source de vérité locale). Aucune donnée perdue. */
+function _outboxSlim(q) {
+  q.forEach(function(e){
+    if (e && e.obj && !e.ref) {
+      var s; try { s = JSON.stringify(e.obj).length; } catch(_) { s = 0; }
+      if (s > _OUTBOX_SLIM_BYTES) { delete e.obj; e.ref = true; }
+    }
+  });
+  return q;
+}
+function _outboxWrite(q) {
+  if (_outboxTry(q)) return true;
+  /* 1) Quarantaine : audit seulement → on garde 20 entrées sans objet. */
+  try {
+    var qa = _quarRead().slice(-20);
+    qa.forEach(function(e){ if (e && e.obj) { delete e.obj; e.ref = true; } });
+    localStorage.setItem(_SYNC_QUARANTINE_KEY, JSON.stringify(qa));
+  } catch(_){ try { localStorage.removeItem(_SYNC_QUARANTINE_KEY); } catch(__){} }
+  if (_outboxTry(q)) return true;
+  /* 2) Références au lieu d'objets volumineux. */
+  _outboxSlim(q);
+  if (_outboxTry(q)) return true;
+  /* 3) Tout en référence (IndexedDB reste la source). */
+  q.forEach(function(e){ if (e && e.obj) { delete e.obj; e.ref = true; } });
+  if (_outboxTry(q)) return true;
+  /* Échec total : données toujours en IndexedDB + _dirtySync (cycle 30 s). Toast limité à 1/5 min. */
+  console.error('[SYNC] File d\'attente saturée (localStorage)');
+  var now = Date.now();
+  if (now - _outboxToastTs > 300000) {
+    _outboxToastTs = now;
     try { if (typeof toast === 'function') toast('⚠️ File de synchro saturée — les modifications restent locales et seront repoussées automatiquement au retour du réseau.', 'error'); } catch(_){}
-    return false;
   }
+  return false;
+}
+/* Relit l'objet d'une entrée allégée depuis la RAM (DATA) ; null si supprimé. */
+function _outboxRehydrate(e) {
+  var p = SUPA_STORE_MAP.find(function(x){ return x[0] === e.table; });
+  var st = p && p[1];
+  var src = (st && DATA[st]) || (e.table === 'pi_params' ? [DATA.params] : null);
+  if (!Array.isArray(src)) return null;
+  return src.find(function(x){ return x && String(x.id) === String(e.id); }) || null;
 }
 function _outboxEnqueue(entry) {
   /* Réparation/refus des entrées invalides : une écriture sans id provoque un
@@ -30071,6 +30109,11 @@ async function flushSyncOutbox() {
       var e = q[i];
 
       /* Entrée invalide (héritée d'anciennes versions) → quarantaine, on continue. */
+      if (e.op !== 'delete' && e.ref && !e.obj && e.id) {
+        var _ro = _outboxRehydrate(e);
+        if (_ro) e.obj = _ro;
+        else { q.splice(i,1); _outboxWrite(q); continue; }  /* supprimé localement */
+      }
       if (e.op !== 'delete' && (!e.id || !e.obj)) {
         _quarAdd(e, 'Entrée invalide (id ou objet manquant)');
         q.splice(i,1); _outboxWrite(q); continue;
