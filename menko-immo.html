@@ -25748,6 +25748,7 @@ function _dbPutBrut(store, obj, opts) {
     try { if (typeof toast === 'function') toast('🔒 Exercice ' + new Date(obj.date).getFullYear() + ' clôturé — écriture bloquée (' + (obj.libelle || obj.reference || obj.id) + ').', 'error'); } catch(e){}
     return Promise.resolve(false);
   }
+  if (licenceStoreBloque(store)) { licenceToast(); return Promise.resolve(false); }
   return new Promise(function(resolve) {
     if (!db) { console.error('[dbPut] BD non ouverte — écriture perdue', store, obj); resolve(false); return; }
     if (!db.objectStoreNames.contains(store)) { console.error('[dbPut] Store absent — écriture perdue', store); resolve(false); return; }
@@ -25781,6 +25782,7 @@ function dbPutBatch(store, objs) {
   return new Promise(function(resolve) {
     objs = (objs||[]).filter(function(o){ return o; });
     if (!db || !objs.length) { resolve({written:[], rejected:[]}); return; }
+    if (licenceStoreBloque(store)) { licenceToast(); resolve({written:[], rejected:objs}); return; }
     if (!db.objectStoreNames.contains(store)) { resolve({written:[], rejected:objs}); return; }
     var rejected = [];
     var toWrite = objs.filter(function(obj) {
@@ -25811,6 +25813,7 @@ function dbPutBatch(store, objs) {
 /* dbDelete — silencieux si store absent */
 function dbDelete(store, id) {
   if (store === 'documents') _docsClientInvalider();
+  if (licenceStoreBloque(store)) { licenceToast(); return Promise.resolve(); }
   return new Promise(function(resolve) {
     if (!db) { resolve(); return; }
     if (!db.objectStoreNames.contains(store)) { resolve(); return; }
@@ -27257,6 +27260,60 @@ window.addEventListener('offline', function() {
   _majBadgeSync('offline');
 });
 
+/* ── Licence : mode LECTURE SEULE (facture impayée) ──────────────────────────
+   Source de vérité : table pi_licence (verrou SERVEUR, supabase/licence_verrou.sql).
+   Ici : lecture de l'état, blocage local des écritures synchronisées (retour
+   immédiat à l'utilisateur, pas de divergence locale) et reconnaissance du refus
+   serveur LICENCE_LECTURE_SEULE. Exceptions : paie, déclarations, technique. */
+var LICENCE = { lectureSeule: false, motif: '', depuis: '' };
+var _LIC_KEY = 'pici_licence_etat';
+var _LIC_EXEMPT = { pi_employes:1, pi_bulletins:1, pi_quinzainiers:1, pi_pointages:1, pi_conges_rh:1,
+  pi_mobilites_rh:1, pi_declarations:1, pi_params:1, pi_users:1, pi_logs_connexion:1, pi_audit_log:1, pi_licence:1 };
+var _licToastTs = 0;
+try { var _lc = JSON.parse(localStorage.getItem(_LIC_KEY) || 'null'); if (_lc && typeof _lc.lectureSeule === 'boolean') LICENCE = _lc; } catch(_) {}
+
+function licenceTableBloquee(table) {
+  return !!(LICENCE.lectureSeule && table && !_LIC_EXEMPT[table]);
+}
+function licenceStoreBloque(store) {
+  if (!LICENCE.lectureSeule || _pulling) return false;
+  var t = (typeof _SYNC_TABLE_BY_STORE !== 'undefined') ? _SYNC_TABLE_BY_STORE[store] : null;
+  return !!(t && !_LIC_EXEMPT[t]);   /* stores non synchronisés (locaux/techniques) : jamais bloqués */
+}
+function licenceToast() {
+  var n = Date.now();
+  if (n - _licToastTs < 8000) return;
+  _licToastTs = n;
+  try { if (typeof toast === 'function') toast('🔒 Licence en lecture seule (facture impayée) — modification impossible. Consultation, export, paie et déclarations restent disponibles.', 'error', 7000); } catch(_) {}
+}
+function licenceAppliquer(ro, motif, depuis) {
+  var chg = LICENCE.lectureSeule !== !!ro;
+  LICENCE = { lectureSeule: !!ro, motif: motif || '', depuis: depuis || '' };
+  try { localStorage.setItem(_LIC_KEY, JSON.stringify(LICENCE)); } catch(_) {}
+  try { document.documentElement.classList.toggle('lic-ro', LICENCE.lectureSeule); } catch(_) {}
+  try { window.dispatchEvent(new CustomEvent('menko-licence', { detail: LICENCE })); } catch(_) {}
+  /* Levée du verrou : on rejoue immédiatement ce qui attendait. */
+  if (chg && !ro) { try { if (typeof flushSyncOutbox === 'function') setTimeout(flushSyncOutbox, 500); if (typeof flushDirtySync === 'function') setTimeout(flushDirtySync, 1500); } catch(_) {} }
+}
+async function licenceCharger() {
+  if (!SB.url || !SB.key || !navigator.onLine) return;
+  try {
+    var r = await sbFetch('pi_licence?id=eq.main&select=mode,motif,depuis', 'GET');
+    if (r && r.length) licenceAppliquer(r[0].mode === 'lecture_seule', r[0].motif, r[0].depuis);
+    /* r === null (réseau/table absente) : on garde l'état connu (cache local). */
+  } catch(_) {}
+}
+/* Refus serveur reconnu : l'état local est aligné sur le serveur. */
+function licenceRefusServeur(err) {
+  if (!/LICENCE_LECTURE_SEULE/.test(String(err || ''))) return false;
+  if (!LICENCE.lectureSeule) licenceAppliquer(true, LICENCE.motif, LICENCE.depuis);
+  return true;
+}
+document.documentElement.classList.toggle('lic-ro', !!LICENCE.lectureSeule);
+setTimeout(licenceCharger, 3000);
+setInterval(licenceCharger, 300000);
+window.addEventListener('online', function(){ setTimeout(licenceCharger, 1500); });
+
 /* ── File d'attente de synchronisation (résilience hors ligne) ──────────────
    Les écritures qui échouent (hors ligne, erreur réseau) sont mises en file
    dans localStorage et rejouées automatiquement à la reconnexion. */
@@ -27628,6 +27685,7 @@ async function syncToSupabase(table, obj, opts) {
   /* Une fiche de document réduite à ses seuls champs techniques (ni nom, ni rattachement) écraserait le vrai document du cloud
      (upsert par fusion de ligne) : constaté en production sur 95 documents. Jamais envoyée. */
   if (table === 'pi_documents' && obj && !obj.name && !obj.entity_type && !obj.titre) { console.warn('[SYNC] pi_documents : fiche vide non envoyée', obj.id); return true; }
+  if (!_pulling && licenceTableBloquee(table)) return false;   /* licence en lecture seule : rien n'est envoyé ni mis en file */
   if (obj && obj._rejete) return false;   /* écriture refusée par dbPut (pièce visée / exercice clos) : jamais envoyée au cloud */
   if (_envoiBloqueParTombstone(table, obj)) return true;   /* rien à envoyer : traité comme fait */
   if (table === 'pi_ecritures' && obj && obj.date && !_pulling && !obj._forceCloture && !(opts && opts.forceCloture)
@@ -27829,7 +27887,7 @@ async function syncToSupabase(table, obj, opts) {
   try {
     /* Upsert (merge sur la clé id) → plus de conflit 409 "duplicate key". */
     var res = await sbFetch(table + '?on_conflict=id', 'POST', _supaRow(table, obj), _prefUpsert(table));
-    if (res === null) { _outboxEnqueue({ op:'upsert', table:table, id:obj.id, obj:obj }); return false; }
+    if (res === null) { licenceRefusServeur(window._lastSupaError); _outboxEnqueue({ op:'upsert', table:table, id:obj.id, obj:obj }); return false; }
     return true;
   } catch(e) {
     _outboxEnqueue({ op:'upsert', table:table, id:obj.id, obj:obj });
@@ -27849,6 +27907,7 @@ async function syncToSupabase(table, obj, opts) {
    contrôle de conflit de syncToSupabase() ne s'applique de toute façon pas. */
 async function syncToSupabaseBatch(table, objs, chunkSize) {
   chunkSize = chunkSize || 300;
+  if (!_pulling && licenceTableBloquee(table)) return false;
   objs = (objs||[]).filter(function(o){ return o && !_envoiBloqueParTombstone(table, o); });
   if (!objs.length) return true;
   if (table === 'pi_ecritures') {
@@ -27877,6 +27936,7 @@ async function syncToSupabaseBatch(table, objs, chunkSize) {
 }
 
 async function deleteFromSupabase(table, id) {
+  if (!_pulling && licenceTableBloquee(table)) return;   /* licence en lecture seule */
   try { if (typeof tombAdd === 'function') { var _te = SUPA_STORE_MAP.find(function(x){ return x[0] === table; }); if (_te) tombAdd(_te[1], id); } } catch(e){}
   if (!SB.url || !SB.key) return;
   if (!navigator.onLine) { _outboxEnqueue({ op:'delete', table:table, id:id }); return; }
@@ -30135,6 +30195,10 @@ async function flushSyncOutbox() {
         }
       }
 
+      /* Licence en lecture seule : entrée non exemptée conservée telle quelle (aucune
+         tentative comptée), les exemptées (paie, déclarations) continuent de partir. */
+      if (licenceTableBloquee(e.table)) { i++; continue; }
+
       var ok = false;
       window._lastSupaError = '';
       try {
@@ -30148,6 +30212,7 @@ async function flushSyncOutbox() {
       if (ok) { q.splice(i,1); _outboxWrite(q); continue; }
 
       var err = String(window._lastSupaError || '');
+      if (licenceRefusServeur(err)) { _outboxWrite(q); i++; continue; }   /* verrou serveur : on garde, on poursuit */
       /* [FIX] REFUS TOMBSTONE SERVEUR : la base refuse cet enregistrement car il
          a été supprimé (garde trg_guard_tombstone). Ce poste détient donc un
          ZOMBIE dans son cache local — vestige d'une suppression faite ailleurs

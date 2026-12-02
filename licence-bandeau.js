@@ -1,5 +1,6 @@
-/* Bandeau licence — facture impayée. Rouge, visible de tous, NON bloquant (aucun
-   verrou sur le logiciel). Chargé uniquement par les applications Menko
+/* Bandeau licence — facture impayée. Rouge, visible de tous. Le verrou « lecture
+   seule » est géré par supabase/licence_verrou.sql (table pi_licence) et
+   menko-immo.html (window.LICENCE) ; ce fichier n'affiche que l'état. Chargé uniquement par les applications Menko
    (menko-immo.html, menko-agro.html) ; aucune autre page ne l'inclut.
 
    Données : CONFIG ci-dessous. Le montant n'est JAMAIS affiché (bandeau vu de
@@ -126,7 +127,8 @@
       section('3. Aide', liste('ul', aide))
     );
     var inn = el('div', 'lic-in');
-    inn.append(grid, el('div', 'lic-note', "Le logiciel reste pleinement utilisable. Aucune donnée n'est supprimée."));
+    var note = el('div', 'lic-note'); note.id = 'lic-note';
+    inn.append(grid, note);
     var panel = el('div', 'lic-panel'); panel.id = 'lic-panel'; panel.append(inn);
     b.append(bar, panel);
 
@@ -139,6 +141,18 @@
     bPay.onclick = function () { if (!panel.classList.contains('open')) bTog.click(); };
     return b;
   }
+
+  var NOTE_OK = "Le logiciel reste pleinement utilisable. Aucune donnée n'est supprimée.";
+  var NOTE_RO = "🔒 Mode lecture seule actif : consultation et export complets. Paie et déclarations restent modifiables. Aucune donnée n'est supprimée ; accès rétabli dès régularisation.";
+  function majNote() {
+    var n = document.getElementById('lic-note');
+    if (!n) return;
+    var ro = !!(window.LICENCE && window.LICENCE.lectureSeule);
+    n.textContent = ro ? NOTE_RO : NOTE_OK;
+    n.style.borderLeftColor = ro ? '#c0151b' : '#1f7a3d';
+    maj();
+  }
+  window.addEventListener('menko-licence', majNote);
 
   function maj() { /* hauteur du bandeau → barre latérale Agro */
     var b = document.getElementById('lic-bandeau');
@@ -155,7 +169,7 @@
     var b = construire(n); b.classList.add('on');
     if (app) app.insertBefore(b, app.firstChild);
     else { b.classList.add('sticky'); document.documentElement.classList.add('lic-agro'); agro.parentNode.insertBefore(b, agro); }
-    maj(); window.addEventListener('resize', maj);
+    majNote(); window.addEventListener('resize', maj);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', monter); else monter();
