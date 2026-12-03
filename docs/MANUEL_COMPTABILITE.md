@@ -434,6 +434,15 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 - Les écritures déjà passées ne changent pas : seules les nouvelles suivent ces règles.
 - **Non traité** : constatation du produit des logements à l'avancement, TVA des logements (régime à confirmer avec l'expert-comptable).
 
+### Division du foncier
+
+Toute la filière foncière (opérations d'aménagement, parcelles, cessions, acquisitions, stocks fonciers) relève d'une seule entité : **Menko SARL**.
+
+- La division du foncier se règle dans **Contrôles des écritures → Sans division → « Division du foncier »**. À défaut, l'ERP retient la seule division dont le nom contient « menko » et « sarl ».
+- Une pièce foncière sans division reçoit cette division, quel que soit son programme.
+- Les pièces foncières déjà rattachées à une autre division, non visées et sur exercice ouvert, se réaffectent d'un clic (« Réaffecter »). Les pièces visées et celles des exercices clos ne sont jamais touchées : contre-passation.
+- Les ventes de lots et de logements des programmes suivent la division de leur programme, pas celle du foncier.
+
 **Non fait** : contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
 
 | Version | Date | Auteur | Objet |
@@ -446,3 +455,4 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 | 1.5 | Décembre 2026 | | Assistant d'opération intragroupe, compte 451 surveillé par défaut |
 | 1.6 | Décembre 2026 | | FEC : numérotation des écritures déterministe (date, création, référence, id) |
 | 1.7 | Décembre 2026 | | Avances reçues (419) et reclassement à la vente, TVA sur frais de souscription, alerte coût de revient |
+| 1.8 | Décembre 2026 | | Division du foncier (Menko SARL) : rattachement automatique et réaffectation |

@@ -48146,9 +48146,23 @@ async function tvaDefautAppliquer(cle) {
    (elle tombe sur « Non affecté » en consolidation). Les pièces VISÉES ne sont jamais modifiées ici. */
 function _ecrSpecialDiv(e) { return !!e && (e.journal === 'CLO' || e.journal === 'AN' || e.type === 'cloture' || e.type === 'a_nouveau'); }
 function _divExiste(id) { return !!id && (DATA.divisions || []).some(function(d){ return d.id === id; }); }
+/* Division du foncier : toute la filière foncière (opérations, parcelles, cessions, acquisitions, stocks fonciers) relève d'une seule entité, Menko SARL. Réglage : params.division_fonciere ; à défaut, la seule division dont le nom contient « menko » et « sarl ». */
+function divisionFonciere() {
+  var p = (DATA.params || {}).division_fonciere;
+  if (_divExiste(p)) return p;
+  var c = (DATA.divisions || []).filter(function(d){ var n = String((d.raisonSociale || '') + ' ' + (d.nom || '')).toLowerCase(); return n.indexOf('menko') >= 0 && n.indexOf('sarl') >= 0; });
+  return c.length === 1 ? c[0].id : '';
+}
+function ecrEstFoncier(e) {
+  if (!e) return false;
+  var id = String(e.id || ''), ref = String(e.ref || e.piece || '');
+  return e.source === 'cession_fonciere' || e.source === 'foncier' || !!e.cession_id || !!e.operation_id || String(e._auto || '').indexOf('sortie_parcelle') === 0
+    || id.indexOf('ecr_ces_') === 0 || /^(CESS|STK-SORT|ENC-CESS|ENC-ACQ|STK-FONC)-/.test(ref);
+}
 function ecrDivisionDeduite(e, _prof) {
   if (!e) return '';
   if (_divExiste(e.division)) return e.division;
+  if (ecrEstFoncier(e)) { var _df = divisionFonciere(); if (_df) return _df; }
   var R = _resolveDivisionEcriture, id = String(e.id || ''), d = '', m, cli, lot, vr, com, src;
   var par = function(c) { return (DATA.clients || []).find(function(x){ return x.id === c; }); };
   if (e.programme_id) d = R('programme', e.programme_id);
@@ -48179,6 +48193,37 @@ function ecrCtlSansDivision() {
     out.aRattacher.push({ e: e, cible: cible });
   });
   return out;
+}
+/* Pièces foncières (non visées, exercice ouvert) rattachées à une autre division que celle du foncier. */
+function ecrFoncierHorsDivision() {
+  var df = divisionFonciere(), out = [];
+  if (!df) return out;
+  (DATA.ecritures || []).forEach(function(e){
+    if (!e || _ecrSpecialDiv(e) || !ecrEstFoncier(e) || e.division === df || ecrEstValidee(e) || exerciceEstClos(e.date, df) || (e.division && exerciceEstClos(e.date, e.division))) return;
+    out.push(e);
+  });
+  return out;
+}
+async function ecrFoncierDivisionChoisir(id) {
+  if (!exigerDroit('Parametres', 'm', 'la division du foncier')) return;
+  DATA.params = DATA.params || {}; DATA.params.division_fonciere = id || '';
+  await dbPut('params', DATA.params); if (typeof syncToSupabase === 'function') syncToSupabase('pi_params', DATA.params);
+  ecrCtlRender();
+}
+async function ecrFoncierReaffecter() {
+  if (!exigerDroit('Comptabilite', 'm', 'le rattachement du foncier')) return;
+  var L = ecrFoncierHorsDivision(), df = divisionFonciere(); if (!L.length) { toast('Rien à réaffecter.', 'info'); return; }
+  if (!confirm(L.length + ' pièce(s) foncières non visées, sur exercice ouvert, passeront à la division du foncier.\n\nLes pièces visées et celles des exercices clos ne sont pas touchées.')) return;
+  var ok = 0, ko = 0;
+  for (var i = 0; i < L.length; i++) {
+    var e = L[i], av = e.division;
+    try { e.division = df; e._modifie = new Date().toISOString(); var r = await dbPut('ecritures', e); if (r === false) { ko++; e.division = av; continue; } if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', e); ok++; }
+    catch (err) { ko++; e.division = av; }
+  }
+  if (typeof logAction === 'function') { try { logAction('DIVISION_FONCIER', ok + ' pièce(s) foncières réaffectées'); } catch (er) {} }
+  if (typeof buildBalance === 'function') buildBalance(); if (typeof filterEcritures === 'function') filterEcritures();
+  toast(ok + ' pièce(s) réaffectée(s)' + (ko ? ' · ' + ko + ' refusée(s)' : '') + '.', ko ? 'error' : 'success');
+  ecrCtlRender();
 }
 async function ecrDivisionsRattacher() {
   if (!exigerDroit('Comptabilite', 'm', 'le rattachement des écritures à une division')) return;
@@ -48255,6 +48300,8 @@ async function ecrCtlRender() {
     var nom = function(id){ var d = divs.filter(function(x){ return x.id === id; })[0]; return d ? (d.raisonSociale || d.nom || id) : id; };
     h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Chaque division est une entité juridique : une pièce sans division sort de ses états, de sa TVA et de sa clôture (« Non affecté » en consolidation). ' + (divs.length < 2 ? '<strong>Une seule division ou aucune : sans objet.</strong>' : '') + '</div>'
       + '<div style="margin-bottom:10px;font-size:13px;"><strong>' + C.total + '</strong> pièce(s) sans division · <span style="color:var(--vert);">' + C.aRattacher.length + ' rattachable(s)</span> · ' + C.visees.length + ' visée(s) · ' + C.closes.length + ' sur exercice clos · <span style="color:var(--or);">' + C.aArbitrer.length + ' à arbitrer</span></div>'
+      + (divs.length > 1 ? '<div class="card" style="padding:8px 12px;margin-bottom:10px;font-size:12.5px;"><strong>🌍 Division du foncier</strong> (opérations, parcelles, cessions, acquisitions) : <select class="form-control" style="max-width:260px;display:inline-block;" onchange="ecrFoncierDivisionChoisir(this.value)"><option value="">— Non définie —</option>' + divs.map(function(d){ return '<option value="' + E(d.id) + '"' + (divisionFonciere() === d.id ? ' selected' : '') + '>' + E(d.raisonSociale || d.nom || d.id) + '</option>'; }).join('') + '</select>'
+        + (divisionFonciere() ? (function(){ var n = ecrFoncierHorsDivision().length; return n ? ' <span style="color:var(--or);">' + n + ' pièce(s) foncières dans une autre division</span> <button class="btn btn-secondary btn-sm" onclick="ecrFoncierReaffecter()">Réaffecter</button>' : ' <span style="color:var(--vert);">✓ pièces foncières cohérentes</span>'; })() : ' <span style="color:var(--or);">à définir</span>') + '</div>' : '')
       + '<div style="margin-bottom:8px;"><button class="btn btn-primary btn-sm" onclick="ecrDivisionsRattacher()"' + (C.aRattacher.length ? '' : ' disabled') + '>Rattacher les ' + C.aRattacher.length + ' pièce(s) déductibles</button></div>'
       + '<div class="table-wrap" style="max-height:46vh;overflow:auto;"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Origine</th><th style="text-align:right;">Montant</th><th>Action</th></tr></thead><tbody>'
       + C.aArbitrer.slice(0, 300).map(function(x){ return ligne(x, sel(x.e)); }).join('')
@@ -95850,6 +95897,7 @@ function _progDivId(progId) {
 }
 function _resolveDivisionEcriture(entity_type, entity_id) {
   if (!entity_id) return '';
+  if (['af_operation', 'parcelle', 'convention_amenagement', 'foncier'].indexOf(entity_type) >= 0) { var _dfo = divisionFonciere(); if (_dfo) return _dfo; }   /* filière foncière : une seule entité */
   if (entity_type === 'division')   return entity_id;
   if (entity_type === 'programme')  return _progDivId(entity_id);
   if (entity_type === 'client') {
