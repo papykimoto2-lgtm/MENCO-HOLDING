@@ -8,8 +8,8 @@ Ma journée : nouvelle liste « Lot visé plus disponible » — lead ouvert don
 
 ## Deux kanbans : Foncier et Immobilier (v14.220)
 Pipeline Leads : deux onglets.
-- **Commercial Foncier** : ventes de terrains.
-- **Commercial Immobilier** : ventes de logements.
+- **Vente de terrains** (ex « Commercial Foncier ») : ventes de parcelles.
+- **Vente de logements** (ex « Commercial Immobilier »).
 
 Filière d'un lead : champ « Filière commerciale » de la fiche. Si vide (Auto) : type souhaité « Terrain nu » → Foncier, sinon Immobilier. Un nouveau prospect créé depuis un onglet prend la filière de cet onglet.
 
@@ -76,3 +76,13 @@ Pipeline Leads › bascule **Prospects / Parcelles**. Suit l'onglet Foncier (ter
 - Périmètre : le commercial choisi (ou toute l'équipe), la division de l'utilisateur est respectée. Prospects perdus ou convertis exclus.
 - **Exporter .ics** : événements des 90 prochains jours, importables dans Google Agenda, Outlook ou le calendrier du téléphone (événements « journée entière », pas d'heure).
 - Pas de notification automatique hors application : l'export .ics permet les rappels du calendrier personnel.
+
+## Lien acquisition → vente (v14.227)
+Deux pipelines distincts, reliés par les lots :
+- **Acquisition & Aménagement Foncier** (amont) : achat et aménagement des sites auprès des propriétaires.
+- **Pipeline Leads** (aval) : vente des parcelles et logements aux acquéreurs. Onglets renommés **Vente de terrains** et **Vente de logements**.
+
+Le lien est le champ « Opération » du lot (fiche lot).
+- **Pipeline d'acquisition** : chaque site affiche le nombre de lots, vendus, réservés, en litige, et un lien **Voir les parcelles →** qui ouvre la vue Parcelles filtrée sur ce site.
+- **Vue Parcelles** : nouveau filtre « opération d'acquisition » et pastille 🌍 du site d'origine sur chaque lot.
+- Les lots sans opération renseignée restent visibles ; le lien n'existe que pour ceux qui portent l'opération.
