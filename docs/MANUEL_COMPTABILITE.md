@@ -443,6 +443,15 @@ Toute la filière foncière (opérations d'aménagement, parcelles, cessions, ac
 - Les pièces foncières déjà rattachées à une autre division, non visées et sur exercice ouvert, se réaffectent d'un clic (« Réaffecter »). Les pièces visées et celles des exercices clos ne sont jamais touchées : contre-passation.
 - Les ventes de lots et de logements des programmes suivent la division de leur programme, pas celle du foncier.
 
+### Filtre par division
+
+Le sélecteur **🏢 Toutes divisions** en tête de la comptabilité s'applique à tous les états : journal, balance, grand livre (et son intervalle), compte de résultat, bilan, trésorerie, état périodique, état du journal, tiers 461/462 et totaux de personnel.
+
+- **Une division** : seules ses pièces comptent. Le sélecteur s'affiche en gras et cerclé quand un filtre est actif.
+- **⚠️ Pièces sans division** : les pièces sans division (ou rattachées à une division supprimée), à rattacher via Contrôles → Sans division.
+- Un utilisateur limité à sa division ne peut pas changer de filtre.
+- L'export FEC et la clôture ont leur propre choix de division.
+
 **Non fait** : contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
 
 | Version | Date | Auteur | Objet |
@@ -456,3 +465,4 @@ Toute la filière foncière (opérations d'aménagement, parcelles, cessions, ac
 | 1.6 | Décembre 2026 | | FEC : numérotation des écritures déterministe (date, création, référence, id) |
 | 1.7 | Décembre 2026 | | Avances reçues (419) et reclassement à la vente, TVA sur frais de souscription, alerte coût de revient |
 | 1.8 | Décembre 2026 | | Division du foncier (Menko SARL) : rattachement automatique et réaffectation |
+| 1.9 | Décembre 2026 | | Filtre par division étendu à tous les états, option « Pièces sans division » |
