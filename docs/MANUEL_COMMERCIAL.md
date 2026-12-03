@@ -119,3 +119,7 @@ Page **Paiements & Échéanciers → 🖨️ État des versements (PDF)**.
 - **Ma journée** : les anneaux (CA, ventes, leads) utilisent l'objectif du commercial choisi ; « Toute l'équipe » garde l'objectif global.
 - **Classement Direction** : affiche ventes réalisées/objectif et % de l'objectif de CA (vert ≥100 %, orange ≥60 %, rouge sinon). Vue « Cette année » = objectif × 12.
 - **Stockage** : sur la fiche employé (`obj_ca`, `obj_ventes`, `obj_leads`), synchronisée avec `pi_employes`. Aucune migration SQL.
+
+## Commissions dans Ma journée
+
+Quatrième carte : **Commissions du mois** du commercial sélectionné (toute l'équipe si aucun). Détail : total à payer, total déjà payé. Source : commissions de type « commercial », annulées exclues. Mois = date du versement générateur.
