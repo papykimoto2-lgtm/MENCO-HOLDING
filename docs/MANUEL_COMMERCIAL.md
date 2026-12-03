@@ -111,3 +111,19 @@ Page **Paiements & Échéanciers → 🖨️ État des versements (PDF)**.
 - **PDF A4 paysage** : en-tête société, période, tri par souscripteur puis date, sous-totaux par souscripteur, total général, pagination.
 - **Un seul souscripteur** : ajoute prix total, total versé à ce jour, reste à payer.
 - Versements annulés exclus. Nécessite une connexion au 1er usage (librairie PDF).
+
+## Objectifs par commercial
+
+- **Où** : Ma journée → onglet **Direction** → panneau « 🎯 Objectifs mensuels par commercial ».
+- **Saisie** : CA vendu, nombre de ventes, nombre de leads (par mois). Champ vide = objectif global des Paramètres.
+- **Ma journée** : les anneaux (CA, ventes, leads) utilisent l'objectif du commercial choisi ; « Toute l'équipe » garde l'objectif global.
+- **Classement Direction** : affiche ventes réalisées/objectif et % de l'objectif de CA (vert ≥100 %, orange ≥60 %, rouge sinon). Vue « Cette année » = objectif × 12.
+- **Stockage** : sur la fiche employé (`obj_ca`, `obj_ventes`, `obj_leads`), synchronisée avec `pi_employes`. Aucune migration SQL.
+
+## Commissions dans Ma journée
+
+Quatrième carte : **Commissions du mois** du commercial sélectionné (toute l'équipe si aucun). Détail : total à payer, total déjà payé. Source : commissions de type « commercial », annulées exclues. Mois = date du versement générateur.
+
+## Comparateur de parcelles
+
+Pipeline → vue Parcelles : bouton **⚖ Comparer** sur 2 à 3 lots, puis **Comparer (n)**. Tableau côte à côte : programme, site d'origine, statut, surface, prix, prix/m², apport, mensualité, prospects intéressés. Apport (%) et durée (mois) modifiables. Meilleure valeur de chaque ligne en vert. Simulation indicative.
