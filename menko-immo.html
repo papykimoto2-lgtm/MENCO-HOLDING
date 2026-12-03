@@ -49744,7 +49744,7 @@ function _lfCalc2(annee, divF) {
    participation et dégagement des intérêts minoritaires.
    Périmètre et méthodes sont paramétrables et persistés dans pi_params.
 ════════════════════════════════════════════════════════════════════════ */
-var CONSO_LIAISON_DEFAUT = ['185','178','278','166','4581','4582'];
+var CONSO_LIAISON_DEFAUT = ['185','178','278','166','4581','4582','451'];   /* 451 « Groupe et associés » : seul compte de liaison présent au plan interne */
 
 function _consoCfg() {
   var c = (DATA.params && DATA.params.consolidation) || {};
@@ -50549,6 +50549,127 @@ function _intragRender() {
 function _intragSetAnnee() { _intragAnnee = (document.getElementById('intrag-annee')||{}).value || _intragAnnee; _intragRenderFlux(); _intragRenderExport(); }
 function _intragSetDiv()   { _intragDiv = (document.getElementById('intrag-div')||{}).value || ''; _intragRenderFlux(); }
 function _intragSetCompte(){ _intragCompte = (document.getElementById('intrag-compte')||{}).value || ''; _intragRenderFlux(); }
+/* ══ Assistant d'opération intragroupe ══
+   Une opération entre deux divisions (entités juridiques) = deux pièces miroir, une chez chacune. Saisies séparément, elles divergent (montant, date, compte, oubli d'un côté) et
+   la réciprocité casse. L'assistant passe les deux d'un seul geste : mêmes date, montant et libellé, comptes de liaison réciproques, référence de l'opération partagée (intra_id),
+   numérotation propre à chaque division. Pièces laissées en brouillard : à viser par chaque entité. */
+var IG_TYPES = {
+  treso:  { lib: 'Avance ou remboursement de trésorerie', aide: 'A verse de l\'argent à B (prêt, avance) ou B rembourse A : même écriture dans les deux sens, le payeur est « émettrice ».' },
+  refact: { lib: 'Refacturation de charges / prestation', aide: 'A refacture à B une charge ou une prestation (produit chez A, charge chez B), avec TVA éventuelle. La facture normalisée (FNE) de A justifie la TVA déductible de B.' }
+};
+function _igComptes(filtre, defauts, sel) {
+  var l = (APP.planComptable || []).filter(function(c){ return c && c.code && !c._horsPlan && filtre(String(c.code)) && !compteEstParent(c.code); });
+  var def = sel || (defauts || []).filter(function(d){ return l.some(function(c){ return c.code === d; }); })[0] || (l[0] && l[0].code) || '';
+  return '<option value="">— Choisir —</option>' + l.map(function(c){ return '<option value="' + escHtml(c.code) + '"' + (c.code === def ? ' selected' : '') + '>' + escHtml(c.code + ' — ' + (c.label || c.libelle || '')) + '</option>'; }).join('');
+}
+function igOuvrir() {
+  var divs = _consoDivisions();
+  if (divs.length < 2) { toast('Il faut au moins 2 divisions.', 'error'); return; }
+  var el = document.getElementById('modal-intrag');
+  if (!el) { el = document.createElement('div'); el.className = 'modal-overlay'; el.id = 'modal-intrag'; document.body.appendChild(el); }
+  var liaison = _consoCfg().liaison, isL = function(c){ return liaison.some(function(p){ return c.indexOf(p) === 0; }); };
+  var dOpt = function(sel){ return divs.map(function(d, i){ return '<option value="' + escHtml(d.id) + '"' + (i === sel ? ' selected' : '') + '>' + escHtml(d.nom) + '</option>'; }).join(''); };
+  var fg = function(lbl, ctl, id){ return '<div class="form-group" style="margin:0;"' + (id ? ' id="' + id + '"' : '') + '><label style="font-size:11px;">' + lbl + '</label>' + ctl + '</div>'; };
+  var sc = function(id, opts){ return '<select class="form-control" id="' + id + '">' + opts + '</select>'; };
+  el.innerHTML = '<div class="modal modal-lg"><div class="modal-header"><h3>🔗 Opération intragroupe</h3><button class="btn btn-secondary btn-icon" onclick="closeModal(\'modal-intrag\')">✕</button></div>'
+    + '<div class="modal-body"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">'
+    + fg('Nature', '<select class="form-control" id="ig-type" onchange="igBascule()">' + Object.keys(IG_TYPES).map(function(k){ return '<option value="' + k + '">' + IG_TYPES[k].lib + '</option>'; }).join('') + '</select>')
+    + fg('Date', '<input type="date" class="form-control" id="ig-date" value="' + today() + '">')
+    + fg('Division émettrice (A)', sc('ig-a', dOpt(0)))
+    + fg('Division bénéficiaire (B)', sc('ig-b', dOpt(1)))
+    + fg('Montant HT / net (FCFA)', '<input type="number" class="form-control" id="ig-mt" min="1" step="1">')
+    + fg('Référence (convention, facture)', '<input type="text" class="form-control" id="ig-piece" placeholder="Ex. CONV-2026-01">')
+    + '</div><div class="form-group"><label style="font-size:11px;">Libellé</label><input type="text" class="form-control" id="ig-lib"></div>'
+    + '<div id="ig-aide" style="font-size:11.5px;color:var(--blanc-dim);margin-bottom:8px;"></div>'
+    + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;">'
+    + fg('Compte de liaison chez A', sc('ig-la', _igComptes(isL, [])))
+    + fg('Compte de liaison chez B', sc('ig-lb', _igComptes(isL, [])))
+    + fg('Trésorerie chez A (payeur)', sc('ig-ta', _igComptes(function(c){ return c.charAt(0) === '5'; }, [cptDefautSouple('treso_banque', '521')])), 'ig-g-ta')
+    + fg('Trésorerie chez B (receveur)', sc('ig-tb', _igComptes(function(c){ return c.charAt(0) === '5'; }, [cptDefautSouple('treso_banque', '521')])), 'ig-g-tb')
+    + fg('Produit chez A', sc('ig-pa', _igComptes(function(c){ return c.charAt(0) === '7'; }, ['706', '7061', '7062'])), 'ig-g-pa')
+    + fg('Charge chez B', sc('ig-cb', _igComptes(function(c){ return c.charAt(0) === '6'; }, [])), 'ig-g-cb')
+    + fg('TVA (%)', '<input type="number" class="form-control" id="ig-taux" value="18" min="0" max="100" step="0.01">', 'ig-g-tx')
+    + fg('TVA collectée chez A', sc('ig-tca', _igComptes(function(c){ return c.indexOf('443') === 0; }, ['44312', '44311', '4431'])), 'ig-g-tca')
+    + fg('TVA déductible chez B', sc('ig-tdb', _igComptes(function(c){ return c.indexOf('445') === 0; }, ['4454', '4452'])), 'ig-g-tdb')
+    + '</div>' + (_igComptes(isL, []).indexOf('<option value="', 20) < 0 ? '<div class="alert alert-error" style="font-size:12px;margin-top:10px;">⛔ Aucun compte de liaison au plan comptable. Créez-en un (ex. 4511 « Compte courant Groupe — divisions ») au Paramétrage, puis rouvrez l\'assistant.</div>' : '')
+    + '<div class="alert alert-warn" style="font-size:11.5px;margin-top:10px;">Comptes à valider avec l\'expert-comptable. Les deux pièces restent en brouillard : chaque entité les vise.</div></div>'
+    + '<div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal(\'modal-intrag\')">Annuler</button><button class="btn btn-primary" onclick="igEnregistrer()">✔ Passer les deux pièces</button></div></div>';
+  el.classList.add('open'); igBascule();
+}
+function igBascule() {
+  var t = (document.getElementById('ig-type') || {}).value || 'treso';
+  var a = document.getElementById('ig-aide'); if (a) a.textContent = IG_TYPES[t].aide;
+  var show = function(id, v){ var e = document.getElementById(id); if (e) e.style.display = v ? '' : 'none'; };
+  ['ig-g-ta', 'ig-g-tb'].forEach(function(i){ show(i, t === 'treso'); });
+  ['ig-g-pa', 'ig-g-cb', 'ig-g-tx', 'ig-g-tca', 'ig-g-tdb'].forEach(function(i){ show(i, t === 'refact'); });
+}
+/* Construit les deux jeux de lignes ; retourne { erreur } ou { A: lignes, B: lignes, montant }. Pure : testable sans interface. */
+function igConstruire(f) {
+  var mt = Math.round(parseFloat(f.montant) || 0);
+  if (mt <= 0) return { erreur: 'Montant invalide.' };
+  if (!f.la || !f.lb) return { erreur: 'Choisissez les comptes de liaison des deux divisions.' };
+  var A, B;
+  if (f.type === 'treso') {
+    if (!f.ta || !f.tb) return { erreur: 'Choisissez les comptes de trésorerie.' };
+    A = [{ compte: f.la, sens: 'D', montant: mt }, { compte: f.ta, sens: 'C', montant: mt }];
+    B = [{ compte: f.tb, sens: 'D', montant: mt }, { compte: f.lb, sens: 'C', montant: mt }];
+  } else {
+    if (!f.pa || !f.cb) return { erreur: 'Choisissez le compte de produit (A) et de charge (B).' };
+    var tva = Math.round(mt * (parseFloat(f.taux) || 0) / 100), ttc = mt + tva;
+    if (tva && (!f.tca || !f.tdb)) return { erreur: 'Choisissez les comptes de TVA.' };
+    A = [{ compte: f.la, sens: 'D', montant: ttc }, { compte: f.pa, sens: 'C', montant: mt }];
+    B = [{ compte: f.cb, sens: 'D', montant: mt }, { compte: f.lb, sens: 'C', montant: ttc }];
+    if (tva) { A.push({ compte: f.tca, sens: 'C', montant: tva }); B.splice(1, 0, { compte: f.tdb, sens: 'D', montant: tva }); }
+  }
+  var eq = function(L){ return L.reduce(function(a, l){ return a + (l.sens === 'D' ? l.montant : -l.montant); }, 0); };
+  if (eq(A) !== 0 || eq(B) !== 0) return { erreur: 'Écriture déséquilibrée.' };
+  return { A: A, B: B, montant: A.filter(function(l){ return l.sens === 'D'; }).reduce(function(a, l){ return a + l.montant; }, 0) };
+}
+async function igEnregistrer() {
+  if (!exigerDroit('Comptabilite', 'v', 'une opération intragroupe')) return;
+  var g = function(i){ return ((document.getElementById(i) || {}).value || '').trim(); };
+  var f = { type: g('ig-type'), date: g('ig-date'), a: g('ig-a'), b: g('ig-b'), montant: g('ig-mt'), piece: g('ig-piece'), lib: g('ig-lib'),
+    la: g('ig-la'), lb: g('ig-lb'), ta: g('ig-ta'), tb: g('ig-tb'), pa: g('ig-pa'), cb: g('ig-cb'), taux: g('ig-taux'), tca: g('ig-tca'), tdb: g('ig-tdb') };
+  if (!f.date) { toast('Date requise.', 'error'); return; }
+  if (!f.a || !f.b || f.a === f.b) { toast('Choisissez deux divisions différentes.', 'error'); return; }
+  if (!f.lib) { toast('Libellé requis.', 'error'); return; }
+  var R = igConstruire(f); if (R.erreur) { toast('⛔ ' + R.erreur, 'error'); return; }
+  var _surv = _consoCfg().liaison, _hors = [f.la, f.lb].filter(function(c){ return !_surv.some(function(p){ return c.indexOf(p) === 0; }); });
+  if (_hors.length && !confirm('Le compte ' + _hors.join(', ') + ' n\'est pas dans les comptes de liaison surveillés (🏛️ Périmètre groupe) : la réciprocité et la consolidation ne le contrôleront pas.\n\nContinuer ?')) return;
+  if (typeof exerciceEstClos === 'function' && (exerciceEstClos(f.date, f.a) || exerciceEstClos(f.date, f.b))) { toast('🔒 Exercice clos pour l\'une des deux divisions.', 'error'); return; }
+  if (!exigerPlafond(R.montant, 'Cette opération')) return;
+  var an = new Date(f.date).getFullYear(), iid = uid(), nA = _nomDivision(f.a), nB = _nomDivision(f.b);
+  if (!confirm('Passer l\'opération intragroupe ?\n\n' + IG_TYPES[f.type].lib + '\n' + nA + ' → ' + nB + '\nMontant : ' + fmtF(R.montant) + ' FCFA\n\nDeux pièces seront créées, une dans chaque division.')) return;
+  var piece = function(div, lignes, role, autre, nomAutre){
+    var ref = 'JL-' + an + '-' + divCodeRef(div) + '-' + prochainNumeroRef('ecritures', 'JL', an, 5, div);
+    var d = lignes.filter(function(l){ return l.sens === 'D'; })[0], c = lignes.filter(function(l){ return l.sens === 'C'; })[0];
+    return { id: uid(), ref: ref, date: f.date, journal: 'OD', type: 'od', piece: f.piece || ref, libelle: f.lib + ' — ' + 'avec ' + nomAutre,
+      lignes: lignes, source: 'intragroupe', intra_id: iid, intra_role: role, intra_nature: f.type, intra_contrepartie: autre, division: div,
+      compte: d.compte, compte_debit: d.compte, compte_credit: c.compte, montant: R.montant, created_at: today() };
+  };
+  var eA = piece(f.a, R.A, 'A', '', nB), eB = piece(f.b, R.B, 'B', eA.id, nA); eA.intra_contrepartie = eB.id;
+  DATA.ecritures.push(eA, eB);
+  await dbPut('ecritures', eA); await dbPut('ecritures', eB);
+  if (typeof syncToSupabase === 'function') { syncToSupabase('pi_ecritures', eA); syncToSupabase('pi_ecritures', eB); }
+  closeModal('modal-intrag');
+  toast('🔗 Opération passée : ' + eA.ref + ' (' + nA + ') · ' + eB.ref + ' (' + nB + ').', 'success');
+  if (typeof filterEcritures === 'function') try { filterEcritures(); } catch (e) {}
+  _intragRender();
+}
+/* Pièces touchant un compte de liaison sans passer par l'assistant : à apparier (contrepartie à vérifier chez l'autre division). */
+function igNonAppariees(annee) {
+  var liaison = _consoCfg().liaison, n = 0, mt = 0;
+  (DATA.ecritures || []).forEach(function(e){
+    if (!e.date || e.date.slice(0, 4) !== String(annee) || e.intra_id || e.journal === 'CLO' || e.journal === 'AN') return;
+    var m = 0; ecrLignes(e).forEach(function(l){ if (liaison.some(function(p){ return String(l.compte || '').indexOf(p) === 0; })) m += parseFloat(l.montant) || 0; });
+    if (m) { n++; mt += m; }
+  });
+  return { nb: n, montant: mt };
+}
+function igBanniere(annee) {
+  var N = igNonAppariees(annee); if (!N.nb) return '';
+  return '<div class="alert alert-warn" style="font-size:12px;margin:8px 0;">🔗 <b>' + N.nb + ' pièce(s)</b> (' + fmtF(Math.round(N.montant)) + ' FCFA sur comptes de liaison) saisies hors assistant : leur pièce miroir chez l\'autre division n\'est pas garantie. Utilisez « Opération intragroupe » pour les nouvelles ; contrôlez la matrice de réciprocité pour les anciennes.</div>';
+}
 function _intragSetTerme() { _intragTerme = (document.getElementById('intrag-recherche')||{}).value || ''; _intragRenderFlux(); }
 
 function _intragRenderFlux() {
@@ -50568,10 +50689,12 @@ function _intragRenderFlux() {
     + '</select>'
     + '<input type="text" class="form-control" id="intrag-compte" placeholder="Compte (préfixe)" value="' + escHtml(_intragCompte) + '" oninput="_debInput(\'_intragSetCompte\')" style="width:140px;">'
     + '<input type="text" class="search-input" id="intrag-recherche" placeholder="🔍 Pièce, libellé, journal..." value="' + escHtml(_intragTerme) + '" oninput="_debInput(\'_intragSetTerme\')" style="min-width:200px;">'
+    + '<button class="btn btn-primary btn-sm" onclick="igOuvrir()" title="Passe d\'un seul geste les deux pièces miroir, une dans chaque division">➕ Opération intragroupe</button>'
     + '<button class="btn btn-secondary btn-sm" onclick="_intragExportCSV()">⬇ CSV</button>'
     + '<button class="btn btn-secondary btn-sm" onclick="_intragExportPDF()">🖨️ PDF</button>'
     + '</div><div style="font-size:11px;color:var(--blanc-dim);margin-top:6px;">Comptes de liaison surveillés : ' + escHtml(_consoCfg().liaison.join(', ')) + ' — configurables via 🏛️ Périmètre groupe.</div></div>';
 
+  filtres += igBanniere(_intragAnnee);
   var rowsHtml = flux.slice(0, 500).map(function(x){
     return '<tr><td>' + dateShort(x.date) + '</td><td>' + escHtml(_nomDivision(x.division)) + '</td><td>' + escHtml(x.journal) + '</td>'
       + '<td style="font-family:monospace;font-size:10.5px;">' + escHtml(x.piece || '—') + '</td>'

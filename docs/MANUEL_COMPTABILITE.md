@@ -401,6 +401,22 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 - Les pièces automatiques (commissions, encaissements, stock…) gardent la séquence commune : leur division est affectée après coup.
 - Les références déjà émises ne changent pas. Une séquence n'est jamais réutilisée, même après suppression.
 
+### Opération intragroupe (assistant)
+
+**Comptabilité → Intragroupe → Registre des flux → ➕ Opération intragroupe.** Une opération entre deux divisions passe d'un seul geste en deux pièces miroir, une par division.
+
+| Nature | Division A (émettrice) | Division B (bénéficiaire) |
+|---|---|---|
+| Avance ou remboursement de trésorerie | D liaison / C trésorerie | D trésorerie / C liaison |
+| Refacturation de charges ou prestation | D liaison TTC / C produit HT / C TVA collectée | D charge HT / D TVA déductible / C liaison TTC |
+
+- Mêmes date, montant et libellé ; `intra_id` commun ; numérotation propre à chaque division ; pièces en brouillard, visées par chaque entité.
+- Refus si les deux divisions sont identiques, si l'exercice d'une des deux est clos, ou si le montant est nul.
+- La TVA déductible de B suit le circuit normal : enregistrer la FNE de A dans « Justif. TVA ».
+- Bandeau d'alerte : pièces sur comptes de liaison saisies hors assistant (contrepartie non garantie). La matrice de réciprocité reste le contrôle de fond.
+- Le compte **451 Groupe et associés** (seul compte de liaison du plan interne) est surveillé par défaut. Créer un compte de détail (ex. 4511) au Paramétrage si besoin. Comptes à valider avec l'expert-comptable.
+- Non traité : élimination des marges internes (stocks, cessions d'immobilisations), à saisir en élimination manuelle.
+
 **Non fait** : contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
 
 | Version | Date | Auteur | Objet |
@@ -410,3 +426,4 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 | 1.2 | Décembre 2026 | | Onglet « Sans division » des contrôles, division déduite à l'enregistrement |
 | 1.3 | Décembre 2026 | | TVA déclarée, liquidée et reportée par division |
 | 1.4 | Décembre 2026 | | Numérotation des écritures par division |
+| 1.5 | Décembre 2026 | | Assistant d'opération intragroupe, compte 451 surveillé par défaut |
