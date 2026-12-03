@@ -99,3 +99,15 @@ Accès : bouton **🧮 Simulateur** (Ma journée), **🧮** sur chaque carte de 
 - **Enregistrer sur le prospect** : prix, apport, durée, mensualité, tracés dans le journal.
 - **Conversion en souscripteur** : prix, apport et durée de la simulation pré-remplissent la fiche souscripteur.
 - Sans intérêt ni frais de crédit : la simulation reproduit le calcul de la fiche souscripteur.
+
+## État périodique des versements (PDF)
+
+Page **Paiements & Échéanciers → 🖨️ État des versements (PDF)**.
+
+- **Période** : du / au, ou raccourcis (ce mois, mois précédent, trimestre, année, tout).
+- **Souscripteur** : tous, ou un seul (liste limitée à votre périmètre/division).
+- **Frais de souscription** : case à cocher. Listés, totalisés à part (n'imputent pas le prix).
+- **Aperçu** en direct : nombre de versements, souscripteurs, total.
+- **PDF A4 paysage** : en-tête société, période, tri par souscripteur puis date, sous-totaux par souscripteur, total général, pagination.
+- **Un seul souscripteur** : ajoute prix total, total versé à ce jour, reste à payer.
+- Versements annulés exclus. Nécessite une connexion au 1er usage (librairie PDF).
