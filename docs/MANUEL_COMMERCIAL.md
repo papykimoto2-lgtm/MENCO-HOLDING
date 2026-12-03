@@ -111,3 +111,11 @@ Page **Paiements & Échéanciers → 🖨️ État des versements (PDF)**.
 - **PDF A4 paysage** : en-tête société, période, tri par souscripteur puis date, sous-totaux par souscripteur, total général, pagination.
 - **Un seul souscripteur** : ajoute prix total, total versé à ce jour, reste à payer.
 - Versements annulés exclus. Nécessite une connexion au 1er usage (librairie PDF).
+
+## Objectifs par commercial
+
+- **Où** : Ma journée → onglet **Direction** → panneau « 🎯 Objectifs mensuels par commercial ».
+- **Saisie** : CA vendu, nombre de ventes, nombre de leads (par mois). Champ vide = objectif global des Paramètres.
+- **Ma journée** : les anneaux (CA, ventes, leads) utilisent l'objectif du commercial choisi ; « Toute l'équipe » garde l'objectif global.
+- **Classement Direction** : affiche ventes réalisées/objectif et % de l'objectif de CA (vert ≥100 %, orange ≥60 %, rouge sinon). Vue « Cette année » = objectif × 12.
+- **Stockage** : sur la fiche employé (`obj_ca`, `obj_ventes`, `obj_leads`), synchronisée avec `pi_employes`. Aucune migration SQL.
