@@ -506,3 +506,10 @@ Les régularisations saisies avant cette version n'ont pas de division : elles a
 ### Numéros de pièce uniques
 - Deux postes peuvent attribuer la même référence (le numéro est calculé sur la copie locale). Si la base refuse une référence déjà prise, la pièce reçoit automatiquement le numéro libre suivant et repart ; l'ancienne référence est conservée dans la pièce (`ref_precedente`) et un message l'indique.
 - L'index unique côté base est préparé, non appliqué : `supabase/compta_ref_unique.sql` (ordre : publier l'application, vérifier qu'il n'y a aucun doublon, créer l'index). Il ne couvre que les références numérotées ; les références répétées par nature (BO-2026, AN-2026) sont exclues.
+
+### Produit des ventes de logements à l'avancement des travaux
+- Paramètres › « Constatation du produit des ventes de logements » : **À la vente** (défaut, comportement historique : 100 % du prix en produit) ou **À l'avancement**.
+- À l'avancement, une nouvelle vente débite le client du prix TTC, crédite le produit de la part acquise (prix HT × avancement du programme), le solde en **produits constatés d'avance (477)** et la TVA collectée. Exemple : prix 11 800 TTC, avancement 40 % → 702 : 4 000, 477 : 6 000, TVA : 1 800.
+- Fin de période : Comptabilité › Régularisations › **Produit à l'avancement**. Pour chaque programme : avancement calculé (dernière situation de chaque marché, pondérée par le montant) modifiable, date, « Constater ». L'écriture OD (477 / produit) ne passe que l'écart ; un avancement revu à la baisse passe l'écriture inverse. Rejouer à la même date remplace l'écriture.
+- Supprimer la vente supprime aussi ses écritures d'avancement. Les ventes déjà comptabilisées à la vente ne changent pas.
+- Hors périmètre : sortie du coût de revient des logements (pas de compte de stock logement) ; à arbitrer avec le cabinet pour la méthode retenue.
