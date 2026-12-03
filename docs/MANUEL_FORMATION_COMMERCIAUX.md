@@ -1,10 +1,10 @@
-# Manuel de formation — Commerciaux ZAHARA
+# Manuel de formation — Commerciaux
 
-**Logiciel** : ImmoSuite ERP · **Public** : commerciaux de ZAHARA · **Version** 1.0 · **Date** Décembre 2026
+**Entreprise** : {{entreprise}} · **Logiciel** : ImmoSuite ERP · **Public** : commerciaux, responsables commerciaux, agents d'accueil · **Version** 1.1
 **Objet** : apprendre à utiliser l'ERP pour tout le cycle de vente : prospect, visite, réservation, souscription, suivi des paiements, relance, accès portail.
 **Principe directeur** : *tout ce que vous faites avec un client est saisi dans l'ERP, le jour même*. Ce qui n'est pas dans l'ERP n'existe pas pour la comptabilité, ni pour votre commission.
 
-> Les noms de modules et de boutons sont ceux de l'ERP. Les valeurs entre crochets **[à compléter]** sont propres à ZAHARA : le formateur les renseigne avant la session. Les valeurs « par défaut » sont celles du logiciel ; l'administrateur peut les avoir modifiées.
+> Ce manuel s'adapte à votre entreprise. Dans l'ERP (Paramètres › Manuels & flux), les valeurs marquées ⚙ (seuil, délai, entreprise, mode de commission) sont lues dans **vos paramètres**. Dans le PDF, ce sont les valeurs par défaut du logiciel.
 
 ---
 
@@ -47,7 +47,7 @@
 
 ### 2.1 Première connexion
 
-1. Ouvrir l'adresse de l'ERP de ZAHARA : **[adresse à compléter]**.
+1. Ouvrir l'adresse de l'ERP de {{entreprise}} (fournie par l'administrateur).
 2. Saisir son **identifiant** et son **mot de passe**, puis **Connexion**.
 3. Changer le mot de passe fourni si l'ERP le demande.
 
@@ -215,8 +215,8 @@ Exigés : **chef de mission**, **équipe** (au moins un agent), **division**, **
 | **Réservé** | Rattaché à un souscripteur, seuil non atteint | **L'enregistrement de la souscription** |
 | **Vendu** | Seuil d'immobilisation atteint | **Les versements** (automatique) |
 
-- **Seuil d'immobilisation** : **70 % du montant total** par défaut **[confirmer le seuil de ZAHARA]**.
-- Une **réservation** est valable **30 jours** par défaut **[confirmer]**. Sans versement dans ce délai, le lot peut être libéré par un manager.
+- **Seuil d'immobilisation** ⚙ : **{{seuil}} % du montant total** chez {{entreprise}}.
+- Une **réservation** ⚙ est valable **{{delai_resa}} jours** chez {{entreprise}}. Sans versement dans ce délai, le lot peut être libéré par un manager.
 - Un lot rattaché à un souscripteur ne peut **jamais** être attribué à un autre.
 
 ### 6.3 Nature du bien
@@ -250,7 +250,7 @@ Exigés : **chef de mission**, **équipe** (au moins un agent), **division**, **
 | **3. Identité** | Nom, prénoms, naissance, nationalité, profession, adresse, pièce d'identité | **Nom et téléphone obligatoires** |
 | **4. Téléphones** | Téléphone 1 (10 chiffres) ; téléphone 2 facultatif et **différent** | Format ancien à 8 chiffres refusé |
 | **5. Cas particuliers** | Famille ou groupe : ajouter les co-souscripteurs avec leur **part** (total ≤ 100 %). Mineur : date de naissance, lien, justificatif du représentant légal | Parts incohérentes ou mineur sans justificatif : refusé |
-| **6. Conditions financières** | Montant total, **apport**, **durée** (60 mois par défaut), date de début, date de souscription | L'ERP calcule la mensualité et l'échéancier |
+| **6. Conditions financières** | Montant total, **apport**, **durée** (60 mois proposés par défaut, modifiables), date de début, date de souscription | L'ERP calcule la mensualité et l'échéancier |
 | **7. Rattachement** | Vous-même comme **commercial**, ou l'**apporteur** | Aucun des deux : refusé |
 | **8. Consentement** | Informer le client sur ses données, cocher la case | Date et auteur conservés |
 | **9. Enregistrer** | **Enregistrer** (un seul clic) | Code dossier **SS001, SS002…** attribué, lot passé à « réservé » |
@@ -311,7 +311,7 @@ L'ERP calcule : **attendu** = apport + mois écoulés × mensualité (plafonné 
 
 ### 8.4 Pourquoi le lot reste « réservé » alors que le client a payé
 
-Le statut passe à « vendu » seulement quand le total versé sur le prix atteint le **seuil** (70 % par défaut). Les **frais de souscription** ne comptent pas. Vérifier le seuil et le cumul avant de s'inquiéter.
+Le statut passe à « vendu » seulement quand le total versé sur le prix atteint le **seuil** ({{seuil}} % chez {{entreprise}}). Les **frais de souscription** ne comptent pas. Vérifier le seuil et le cumul avant de s'inquiéter.
 
 ---
 
@@ -392,7 +392,7 @@ Les commissions sont **calculées par l'ERP à partir des versements**. **Jamais
 | Règle | Détail |
 |---|---|
 | **Déclenchement** | À chaque versement, une commission est générée pour le **commercial** et pour l'**apporteur** du dossier, une seule fois par bénéficiaire |
-| **Taux** | Taux de la fiche apporteur s'il est renseigné, sinon taux général : **10 % à la souscription, 5 % ensuite** par défaut **[confirmer les taux de ZAHARA]** |
+| **Taux** | Taux de la fiche apporteur s'il est renseigné, sinon taux général défini dans les Paramètres. Mode de calcul ⚙ : **{{commission_mode}}** |
 | **Frais de souscription** | Ne génèrent **pas** de commission, sauf option activée |
 | **Statut** | « À payer », puis payée par la comptabilité après validation de la direction |
 | **Annulation d'un versement** | Retire les commissions non payées |
@@ -458,7 +458,7 @@ Tâches : créer la souscription, vérifier la mensualité, imprimer les documen
 
 Tâches : expliquer pourquoi, dire qui enregistre le versement.
 
-> **Corrigé** : les frais ne s'imputent pas sur le prix ; 1 000 000 F = 16,7 % < seuil de 70 % ; le lot reste donc réservé. Le versement est saisi par la comptabilité ou la caisse, pas par le commercial.
+> **Corrigé** : les frais ne s'imputent pas sur le prix ; 1 000 000 F = 16,7 %, inférieur au seuil de {{seuil}} % ; le lot reste donc réservé. Le versement est saisi par la comptabilité ou la caisse, pas par le commercial.
 
 ### Cas 6 — Relance
 
@@ -482,8 +482,8 @@ Cochez la bonne réponse. Seuil de réussite : **12 sur 15**.
 6. Et à une souscription de **terrain** ? *(plusieurs)*
 7. Que se passe-t-il si aucun commercial ni apporteur n'est renseigné ? *(l'enregistrement est refusé)*
 8. Les frais de souscription réduisent-ils le solde dû ? *(non)*
-9. Quel est le seuil par défaut du passage à « vendu » ? *(70 % du montant total)*
-10. Quelle est la durée par défaut d'une réservation sans versement ? *(30 jours)*
+9. Quel est le seuil du passage à « vendu » dans votre entreprise ? *({{seuil}} % du montant total)*
+10. Quelle est la durée d'une réservation sans versement dans votre entreprise ? *({{delai_resa}} jours)*
 11. À partir de quel retard une mise en demeure est-elle déclenchée ? *(3 mois)*
 12. Qui décide d'une résiliation ? *(la direction)*
 13. Combien de fois le code d'accès portail s'affiche-t-il ? *(une seule fois)*
@@ -521,6 +521,12 @@ Cochez la bonne réponse. Seuil de réussite : **12 sur 15**.
 
 | Besoin | Interlocuteur |
 |---|---|
+| Droit manquant, mot de passe, blocage | L'administrateur de {{entreprise}} |
+| Versement, reçu, paiement | La comptabilité ou la caisse |
+| Prix, réservation, remise | Votre responsable commercial |
+| Décision de mise en demeure ou résiliation | La direction |
+
+---|---|
 | Droit manquant, mot de passe, blocage | Administrateur : **[nom, téléphone]** |
 | Versement, reçu, paiement | Comptabilité : **[nom, téléphone]** |
 | Prix, réservation, remise | Responsable commercial : **[nom, téléphone]** |
@@ -580,12 +586,13 @@ La **SANIX IA** de l'ERP peut aussi répondre à vos questions de procédure, à
 
 ## 17. Suivi des révisions
 
-| Version | Date | Objet |
-|---|---|---|
-| 1.0 | Décembre 2026 | Création, à partir des manuels PRO-CRM, PRO-SOU, PRO-PRG, PRO-REL, PRO-CRC et des droits du rôle commercial |
+| Version | Objet |
+|---|---|
+| 1.1 | Version générique, valeurs lues dans les paramètres de l'entreprise |
+| 1.0 | Création, à partir des manuels PRO-CRM, PRO-SOU, PRO-PRG, PRO-REL, PRO-CRC et des droits du rôle commercial |
 
-### Points à compléter avant la session (formateur)
+### Avant la session (formateur)
 
-- Adresse de l'ERP de ZAHARA, noms et téléphones des interlocuteurs (section 14).
-- Seuil d'immobilisation, durée de réservation, taux de commission, durée d'échéancier **propres à ZAHARA**.
-- Programme et lots de démonstration, clients fictifs.
+- Vérifier les paramètres : seuil, délai de réservation, taux de commission (Paramètres).
+- Préparer un programme de démonstration avec 6 lots fictifs et des clients fictifs.
+- Renseigner les contacts de l'entreprise sur la feuille de la section 14.
