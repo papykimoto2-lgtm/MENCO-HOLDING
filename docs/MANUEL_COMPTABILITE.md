@@ -383,6 +383,16 @@ Une pièce générée par l'application reçoit désormais sa division à l'enre
 
 **Règles de ventilation avec rattachement par défaut** (Caisse › ⚙️ Configurer les règles) : une règle « mot-clé → compte » peut porter un programme ou une opération et une section. À la ventilation (automatique ou manuelle), l'écriture **et le bon** reçoivent ce rattachement, **à trois conditions** : le mouvement est ventilé sur le compte de la règle (un autre compte choisi à la main n'hérite de rien), le bon n'a aucun rattachement saisi, et il n'a pas été rattaché à la main (marqué « manuel » dès qu'on modifie son rattachement). Les règles existantes continuent de fonctionner sans changement. Dans « Rattacher… », **⚡ Appliquer les règles de ventilation** rattache d'un coup les écritures de caisse sans axe correspondant à une règle (hors manuelles et visées).
 
+### TVA par division
+
+Chaque division est une entité juridique (NCC, RCCM propres) : elle déclare, liquide et reporte son crédit de TVA seule.
+
+- **🧾 Déclaration de TVA → Entité déclarante** : choisir la division. Le calcul, le crédit reporté, le rapprochement et l'impression (NCC, RCCM, raison sociale de la division) ne portent que sur ses pièces.
+- **Toutes** (≥ 2 divisions) : lecture seule. La liquidation exige une division.
+- **Pièces sans division** : calculées à part, à affecter avant de déclarer (Contrôles → Sans division).
+- **Liquidation** : une pièce `TVA-AAAAMM-Dn` par division et par mois, rattachée à la division (clôture de l'exercice de la division respectée).
+- **Reprise** : les déclarations antérieures (sans division) ne sont pas réparties. Le crédit reporté d'une division démarre à 0 : saisir une régularisation d'ouverture si l'entité avait un crédit, après avis de l'expert-comptable.
+
 **Non fait** : contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
 
 | Version | Date | Auteur | Objet |
@@ -390,3 +400,4 @@ Une pièce générée par l'application reçoit désormais sa division à l'enre
 | 1.0 | Octobre 2026 | | Création |
 | 1.1 | Octobre 2026 | | Contrôles des écritures (dates, doublons, extournes de commissions, comptes de TVA par défaut) |
 | 1.2 | Décembre 2026 | | Onglet « Sans division » des contrôles, division déduite à l'enregistrement |
+| 1.3 | Décembre 2026 | | TVA déclarée, liquidée et reportée par division |

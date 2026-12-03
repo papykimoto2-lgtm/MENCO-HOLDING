@@ -47536,12 +47536,21 @@ async function _tvaSave(cfg) {
   await dbPut('params', DATA.params);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_params', DATA.params);
 }
+/* ── TVA par division ──
+   Chaque division est une entité juridique (RCCM, NCC propres) : elle déclare, liquide et reporte son crédit seule. _TVA_DIV : '' = toutes les pièces (entité unique), un identifiant
+   de division, ou DIV_SANS = pièces sans division. Avec ≥ 2 divisions, la vue « toutes » sert à la lecture ; la liquidation exige une division. */
+var _TVA_DIV = '';
+function _tvaDivs() { return DATA.divisions || []; }
+function _tvaDivDe(e) { return _divExiste(e && e.division) ? e.division : DIV_SANS; }
+function _tvaDansDiv(e) { return !_TVA_DIV || _tvaDivDe(e) === _TVA_DIV; }
+function _tvaDeclDiv(d) { return (d && d.division) || ''; }
+function _tvaDivInfo() { return _divExiste(_TVA_DIV) ? _tvaDivs().filter(function(d){ return d.id === _TVA_DIV; })[0] : null; }
 /* Mouvement d'un compte sur la période — sens naturel du compte */
 function _tvaMvt(mois, prefixe, sens) {
   var tot = 0;
   (DATA.ecritures || []).forEach(function(e){
     if (!e.date || e.date.slice(0, 7) !== mois) return;
-    if (e.source === 'liquidation_tva') return;      /* on exclut la liquidation précédente */
+    if (e.source === 'liquidation_tva' || !_tvaDansDiv(e)) return;      /* on exclut la liquidation précédente */
     ecrLignes(e).forEach(function(l){
       if (String(l.compte || '').indexOf(prefixe) !== 0) return;
       var m = parseFloat(l.montant) || 0;
@@ -47554,14 +47563,14 @@ function _tvaMvt(mois, prefixe, sens) {
 function _tvaMvtExact(mois, compte, sens) {
   var tot = 0;
   (DATA.ecritures || []).forEach(function(e){
-    if (!e.date || e.date.slice(0, 7) !== mois || e.source === 'liquidation_tva') return;
+    if (!e.date || e.date.slice(0, 7) !== mois || e.source === 'liquidation_tva' || !_tvaDansDiv(e)) return;
     ecrLignes(e).forEach(function(l){ if (String(l.compte || '') !== compte) return; var m = parseFloat(l.montant) || 0; tot += (l.sens === sens) ? m : -m; });
   });
   return tot;
 }
 function _tvaCreditAnterieur(mois) {
   var cfg = _tvaCfg();
-  var prec = cfg.declarations.filter(function(d){ return d.mois < mois; })
+  var prec = cfg.declarations.filter(function(d){ return d.mois < mois && _tvaDeclDiv(d) === _TVA_DIV; })
     .sort(function(a,b){ return a.mois.localeCompare(b.mois); }).pop();
   return prec ? (parseFloat(prec.credit_reporte) || 0) : 0;
 }
@@ -47633,7 +47642,7 @@ function tvaJAnalyse(e) {
 function tvaJListe(de, a) {
   var out = [];
   (DATA.ecritures || []).forEach(function(e){
-    if (!e || !e.date) return; var m = e.date.slice(0, 7);
+    if (!e || !e.date || !_tvaDansDiv(e)) return; var m = e.date.slice(0, 7);
     if ((de && m < de) || (a && m > a)) return;
     var x = tvaJAnalyse(e); if (x) out.push(x);
   });
@@ -47667,10 +47676,10 @@ function _tvaMoisSuiv(m) { var d = new Date(m + '-01'); d.setMonth(d.getMonth() 
 function tvaRapprochement(mois) {
   var cfg = _tvaCfg(), f = function(v){ return fmtF(Math.round(v || 0)); }, P = [];
   var add = function(cle, niveau, titre, detail, action){ P.push({ cle: cle, niveau: niveau, titre: titre, detail: detail || '', action: action || null }); };
-  var T = calculerTVA(mois), prec = _tvaMoisPrec(mois), decl = cfg.declarations.filter(function(d){ return d.mois === mois; })[0];
+  var T = calculerTVA(mois), prec = _tvaMoisPrec(mois), decl = cfg.declarations.filter(function(d){ return d.mois === mois && _tvaDeclDiv(d) === _TVA_DIV; })[0];
 
   /* 1. Mois précédent liquidé ? (le crédit reporté en dépend) */
-  var Tp = calculerTVA(prec), mvtPrec = Math.round(Tp.totCol) || Math.round(Tp.totDedBrut), declPrec = cfg.declarations.some(function(d){ return d.mois === prec; });
+  var Tp = calculerTVA(prec), mvtPrec = Math.round(Tp.totCol) || Math.round(Tp.totDedBrut), declPrec = cfg.declarations.some(function(d){ return d.mois === prec && _tvaDeclDiv(d) === _TVA_DIV; });
   if (mvtPrec && !declPrec) add('prec', 'bloquant', 'Mois précédent (' + prec + ') non liquidé', 'Il comporte de la TVA (collectée ' + f(Tp.totCol) + ', déductible ' + f(Tp.totDedBrut) + ' FCFA) : le crédit de TVA reporté sur ce mois serait faux. Liquidez ' + prec + ' d\'abord.', { lib: 'Ouvrir ' + prec, js: 'tvaJOuvrirDeclaration(\'' + prec + '\')' });
   else add('prec', 'ok', 'Mois précédent (' + prec + ') ' + (mvtPrec ? 'liquidé' : 'sans mouvement de TVA'));
 
@@ -48207,6 +48216,7 @@ async function ecrCtlRender() {
   host.innerHTML = h;
 }
 function ouvrirDeclarationTVA() {
+  if (_tvaDivs().length === 1 && !_TVA_DIV) _TVA_DIV = _tvaDivs()[0].id;   /* une seule division : c'est l'entité déclarante */
   var d = new Date(); d = new Date(d.getFullYear(), d.getMonth() - 1, 1);   /* 1er du mois : plus de débordement les 29 à 31 */
   var moisDefaut = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
   var el = document.getElementById('modal-tva');
@@ -48217,6 +48227,10 @@ function ouvrirDeclarationTVA() {
     + '<div class="filters-bar" style="margin-bottom:10px;align-items:flex-end;">'
     + '<div class="form-group" style="margin:0;"><label style="font-size:11px;">Période (mois)</label>'
     + '<input type="month" class="form-control" id="tva-mois" value="' + moisDefaut + '" onchange="renderDeclarationTVA()"></div>'
+    + (_tvaDivs().length ? '<div class="form-group" style="margin:0;"><label style="font-size:11px;">Entité déclarante</label><select class="form-control" id="tva-div" onchange="_TVA_DIV=this.value;renderDeclarationTVA()">'
+        + '<option value=""' + (!_TVA_DIV ? ' selected' : '') + '>' + (_tvaDivs().length > 1 ? 'Toutes (lecture seule)' : 'Entité unique') + '</option>'
+        + _tvaDivs().map(function(d){ return '<option value="' + escHtml(d.id) + '"' + (_TVA_DIV === d.id ? ' selected' : '') + '>' + escHtml(d.raisonSociale || d.nom || d.id) + '</option>'; }).join('')
+        + '<option value="' + DIV_SANS + '"' + (_TVA_DIV === DIV_SANS ? ' selected' : '') + '>Pièces sans division</option></select></div>' : '')
     + '<div class="form-group" style="margin:0;"><label style="font-size:11px;">Prorata de déduction (%)</label>'
     + '<input type="number" class="form-control" id="tva-prorata" value="' + _tvaCfg().prorata + '" min="0" max="100" step="0.01" style="width:110px;" oninput="renderDeclarationTVA()"></div>'
     + '<button class="btn btn-secondary btn-sm" onclick="tvaJOuvrir(\'rapprochement\',document.getElementById(\'tva-mois\').value)" title="Contrôles avant de déclarer : FNE, arriéré, mois précédent, ventes">✅ Rapprochement</button><button class="btn btn-secondary btn-sm" onclick="tvaJOuvrir()" title="Justifier la TVA déductible par les FNE des fournisseurs">🧾 Justification FNE</button>'
@@ -48247,7 +48261,11 @@ function renderDeclarationTVA() {
   var lim = new Date(mois + '-01'); lim.setMonth(lim.getMonth() + 1); lim.setDate(15);
   var retard = new Date() > lim;
 
-  box.innerHTML =
+  var _di = _tvaDivInfo(), _multi = _tvaDivs().length > 1;
+  var _ban = _di ? '<div style="font-size:12px;margin-bottom:8px;padding:7px 10px;background:var(--card2);border-radius:5px;"><b>' + escHtml(_di.raisonSociale || _di.nom || '') + '</b> · NCC ' + escHtml(_di.ncc || '—') + ' · RCCM ' + escHtml(_di.rccm || '—') + '</div>'
+    : (_TVA_DIV === DIV_SANS ? '<div class="alert alert-warn" style="font-size:12px;margin-bottom:8px;">Pièces sans division : à affecter (Écritures → Contrôles → Sans division) avant de déclarer.</div>'
+    : (_multi ? '<div class="alert alert-warn" style="font-size:12px;margin-bottom:8px;">Vue consolidée en lecture seule : chaque division déclare sa propre TVA. Choisissez une entité pour liquider.</div>' : ''));
+  box.innerHTML = _ban +
     '<div style="font-weight:700;color:var(--or);font-size:12.5px;margin-bottom:4px;">A — TVA collectée</div>'
     + '<div class="table-wrap"><table><thead><tr><th>Compte</th><th>Nature</th><th style="text-align:right;">Montant</th></tr></thead><tbody>'
     + rows(T.col, 'Aucune TVA collectée sur la période.')
@@ -48286,12 +48304,13 @@ async function passerEcritureTVA() {
   var _tvaMois = (document.getElementById('tva-mois') || {}).value;
   if (_tvaMois) { var _T = calculerTVA(_tvaMois); if (!exigerPlafond(_T.aPayer || _T.credit || 0, 'Cette liquidation')) return; }
   var mois = (document.getElementById('tva-mois') || {}).value; if (!mois) return;
+  if (_tvaDivs().length > 1 && !_divExiste(_TVA_DIV)) { toast('⛔ Choisissez l\'entité déclarante : chaque division liquide sa propre TVA.', 'error'); return; }
   var T = calculerTVA(mois);
   if (!Math.round(T.totCol) && !Math.round(T.totDedBrut)) { toast('Aucun mouvement de TVA sur la période.', 'info'); return; }
   var dateEcr = (function(){ var d = new Date(mois + '-01'); d.setMonth(d.getMonth() + 1); d.setDate(0); return d.toISOString().slice(0, 10); })();
-  if (typeof exerciceEstClos === 'function' && exerciceEstClos(dateEcr)) { toast('🔒 Exercice clos — liquidation impossible.', 'error'); return; }
+  if (typeof exerciceEstClos === 'function' && exerciceEstClos(dateEcr, _divExiste(_TVA_DIV) ? _TVA_DIV : undefined)) { toast('🔒 Exercice clos — liquidation impossible.', 'error'); return; }
   /* Une seule liquidation par mois : une seconde doublerait la TVA collectée soldée. Il faut d'abord contre-passer la première. */
-  var _dejaLiq = (DATA.ecritures || []).filter(function(e){ return e.source === 'liquidation_tva' && e.tva_mois === mois && !e.contrepassee_par; })[0];
+  var _dejaLiq = (DATA.ecritures || []).filter(function(e){ return e.source === 'liquidation_tva' && e.tva_mois === mois && (e.tva_div || '') === _TVA_DIV && !e.contrepassee_par; })[0];
   if (_dejaLiq) { toast('⛔ La liquidation de ' + mois + ' est déjà passée (pièce ' + (_dejaLiq.piece || _dejaLiq.id) + '). Contre-passez-la dans les écritures avant d\'en passer une nouvelle.', 'error'); return; }
   var _R = tvaRapprochement(mois);
   if ((_R.bloquants || !_R.valide) && !confirm('Rapprochement du mois ' + (_R.bloquants ? 'NON PRÊT : ' + _R.bloquants + ' point(s) bloquant(s)' : 'non validé') + '.\n\nPasser quand même la liquidation ?')) return;
@@ -48318,8 +48337,9 @@ async function passerEcritureTVA() {
   if (Math.abs(sD - sC) > 2) { toast('⛔ Écriture déséquilibrée (' + fmtF(sD - sC) + ') — vérifiez les comptes de TVA.', 'error'); return; }
   if (sD !== sC) { lignes.push({ compte: _tvaCptRejet(), sens: sD < sC ? 'D' : 'C', montant: Math.abs(sD - sC), libelle: 'Arrondi de liquidation' }); }
 
-  var ecr = { id: uid(), date: dateEcr, journal: 'OD', type: 'od', piece: 'TVA-' + mois.replace('-', ''),
-    libelle: 'Liquidation TVA — ' + mois, lignes: lignes, source: 'liquidation_tva', tva_mois: mois,
+  var _dv = _tvaDivInfo(), _dvIdx = _dv ? _tvaDivs().indexOf(_dv) + 1 : 0;
+  var ecr = { id: uid(), date: dateEcr, journal: 'OD', type: 'od', piece: 'TVA-' + mois.replace('-', '') + (_dvIdx ? '-D' + _dvIdx : ''),
+    libelle: 'Liquidation TVA — ' + mois + (_dv ? ' — ' + (_dv.raisonSociale || _dv.nom || '') : ''), lignes: lignes, source: 'liquidation_tva', tva_mois: mois, tva_div: _TVA_DIV, division: _dv ? _dv.id : undefined,
     montant: sD, compte_debit: lignes[0].compte, compte_credit: (lignes.find(function(l){ return l.sens === 'C'; }) || {}).compte,
     created_at: today() };
   DATA.ecritures.push(ecr);
@@ -48327,8 +48347,8 @@ async function passerEcritureTVA() {
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', ecr);
 
   var cfg = _tvaCfg();
-  cfg.declarations = cfg.declarations.filter(function(x){ return x.mois !== mois; });
-  cfg.declarations.push({ mois: mois, collectee: Math.round(T.totCol), deductible: Math.round(T.totDed),
+  cfg.declarations = cfg.declarations.filter(function(x){ return !(x.mois === mois && _tvaDeclDiv(x) === _TVA_DIV); });
+  cfg.declarations.push({ mois: mois, division: _TVA_DIV || undefined, collectee: Math.round(T.totCol), deductible: Math.round(T.totDed),
     credit_anterieur: Math.round(T.credAnt), a_payer: Math.round(T.aPayer), credit_reporte: Math.round(T.credit),
     prorata: T.prorata, ecriture_id: ecr.id, le: new Date().toISOString() });
   await _tvaSave(cfg);
@@ -48339,7 +48359,8 @@ async function passerEcritureTVA() {
 
 function imprimerDeclarationTVA() {
   var mois = (document.getElementById('tva-mois') || {}).value; if (!mois) return;
-  var T = calculerTVA(mois), p = DATA.params || {};
+  var T = calculerTVA(mois), p = DATA.params || {}, _dv = _tvaDivInfo();
+  if (_tvaDivs().length > 1 && !_dv) { toast('Choisissez l\'entité déclarante avant d\'imprimer.', 'error'); return; }
   var f = function(v){ return fmtF(Math.round(v || 0)); };
   function tb(list){ return list.map(function(x){
     return '<tr><td>' + escHtml(x.code) + '</td><td>' + escHtml(x.label) + '</td><td class="num">' + f(x.mt) + '</td></tr>'; }).join(''); }
@@ -48356,10 +48377,10 @@ function imprimerDeclarationTVA() {
     + '<div style="text-align:center;font-weight:700;">RÉPUBLIQUE DE CÔTE D\'IVOIRE — DIRECTION GÉNÉRALE DES IMPÔTS</div>'
     + '<h1>DÉCLARATION DE TAXE SUR LA VALEUR AJOUTÉE</h1>'
     + '<div style="text-align:center;font-size:10px;">Période : ' + mois + ' · Régime : ' + escHtml(_tvaCfg().regime) + '</div>'
-    + '<table style="margin-top:10px;"><tbody><tr><td>Contribuable</td><td><b>' + escHtml(p.societe || '') + '</b></td>'
-    + '<td>NCC</td><td><b>' + escHtml(p.ncc || p.cc || '—') + '</b></td></tr>'
-    + '<tr><td>Adresse</td><td>' + escHtml((p.adresse || '') + ' ' + (p.ville || 'Abidjan')) + '</td>'
-    + '<td>RCCM</td><td>' + escHtml(p.rccm || '—') + '</td></tr></tbody></table>'
+    + '<table style="margin-top:10px;"><tbody><tr><td>Contribuable</td><td><b>' + escHtml(_dv ? (_dv.raisonSociale || _dv.nom || '') : (p.societe || '')) + '</b></td>'
+    + '<td>NCC</td><td><b>' + escHtml(_dv ? (_dv.ncc || '—') : (p.ncc || p.cc || '—')) + '</b></td></tr>'
+    + '<tr><td>Adresse</td><td>' + escHtml(_dv ? (_dv.adresse || '') : ((p.adresse || '') + ' ' + (p.ville || 'Abidjan'))) + '</td>'
+    + '<td>RCCM</td><td>' + escHtml(_dv ? (_dv.rccm || '—') : (p.rccm || '—')) + '</td></tr></tbody></table>'
     + '<h2>A — TVA COLLECTÉE</h2><table><thead><tr><th>Compte</th><th>Nature</th><th class="num">Montant</th></tr></thead><tbody>'
     + tb(T.col) + '<tr class="tot"><td colspan="2">TOTAL COLLECTÉE</td><td class="num">' + f(T.totCol) + '</td></tr></tbody></table>'
     + '<h2>B — TVA DÉDUCTIBLE</h2><table><thead><tr><th>Compte</th><th>Nature</th><th class="num">Montant</th></tr></thead><tbody>'
@@ -110080,7 +110101,7 @@ function _synthTexte(date) {
     return (e.date||'').indexOf(annee) === 0 && typeof ecrEstValidee === 'function' && !ecrEstValidee(e); }).length;
   if (brouillard) L.push('✎ Écritures en brouillard à viser : ' + brouillard);
   try {
-    var T = calculerTVA(mois);
+    var _sv = _TVA_DIV; _TVA_DIV = ''; var T; try { T = calculerTVA(mois); } finally { _TVA_DIV = _sv; }
     if (T.aPayer) L.push('🧾 TVA estimée à payer sur ' + mois + ' : ' + F(T.aPayer) + ' FCFA');
     else if (T.credit) L.push('🧾 Crédit de TVA sur ' + mois + ' : ' + F(T.credit) + ' FCFA');
   } catch(e){}
