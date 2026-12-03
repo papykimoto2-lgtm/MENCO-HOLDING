@@ -6863,6 +6863,10 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
                   <input type="text" id="param-frais-souscription-compte" class="form-control" value="" placeholder="Ex : 7088">
                 </div>
                 <div class="form-group">
+                  <label>🧾 TVA sur les frais de souscription</label>
+                  <select id="param-frais-souscription-tva" class="form-control"><option value="oui">Oui — prestation de service taxable (montant versé = TTC)</option><option value="non">Non — hors champ / exonérée</option></select>
+                </div>
+                <div class="form-group">
                   <label>💼 Commissionner les frais de souscription ?</label>
                   <select id="param-commission-sur-frais" class="form-control">
                     <option value="non">Non — frais de dossier, sans commission (recommandé)</option>
@@ -38603,6 +38607,19 @@ async function genererEcritureVersement(versement) {
   var compteCredit = estFrais ? requireParamCompte('compte_frais_souscription', 'Compte produit des frais de souscription') : (requireCompteDefaut('client_lots'));
   var typeLabels = { apport: 'Apport initial', mensualite: 'Mensualité', regularisation: 'Régularisation', frais_souscription: 'Frais de souscription', autre: 'Versement' };
   var divVersement = _divisionClientVersement(client);
+  var _mtV = parseFloat(versement.montant) || 0;
+  /* Frais de souscription : prestation de service taxable (montant versé = TTC) → produit HT + TVA collectée. Sans compte de TVA paramétré : pas de TVA, signalé. */
+  var _tvaF = 0, _htF = _mtV, _cTvaF = '';
+  if (estFrais && (DATA.params || {}).frais_souscription_tva !== 'non' && _mtV > 0) {
+    _cTvaF = String(cd.terrain_tva_collectee || '').trim();
+    var _txF = (cd.terrain_taux_tva != null ? cd.terrain_taux_tva : tvaDefaut()) / 100;
+    if (_cTvaF && _txF > 0) { _htF = Math.round(_mtV / (1 + _txF)); _tvaF = _mtV - _htF; }
+    else if (!_cTvaF) toast('⚠️ Frais de souscription : compte de TVA collectée non paramétré (Paramètres → Comptes par défaut). Écriture passée sans TVA.', 'warning', 6000);
+  }
+  /* Versement avant la vente du lot : le client est créditeur d'une avance, pas d'une créance (419 Clients créditeurs — avances reçues). Reclassé en client à la vente. */
+  var _lotV = estFrais ? null : (DATA.lots || []).find(function(l){ return l.id === lotDuVersement(versement); });
+  var _acompte = !!(_lotV && _lotV.statut !== 'vendu');
+  if (_acompte) compteCredit = cptDefautSouple('client_acomptes', '419');
   var ecr = {
     id: 'ecr_vrs_' + versement.id,
     ref: versement.ref || ('VRS-' + versement.id),
@@ -38617,9 +38634,10 @@ async function genererEcritureVersement(versement) {
     /* Ligne client rattachée à son tiers (lettrage, postes ouverts, FEC) ;
        les frais de souscription sont un produit : pas de tiers. */
     lignes: [
-      { compte: compteTreso, sens: 'D', montant: parseFloat(versement.montant) || 0 },
-      { compte: compteCredit, sens: 'C', montant: parseFloat(versement.montant) || 0, tiers_id: estFrais ? undefined : versement.client_id }
-    ],
+      { compte: compteTreso, sens: 'D', montant: _mtV },
+      { compte: compteCredit, sens: 'C', montant: _htF, tiers_id: estFrais ? undefined : versement.client_id }
+    ].concat(_tvaF > 0 ? [{ compte: _cTvaF, sens: 'C', montant: _tvaF, libelle: 'TVA sur frais de souscription' }] : []),
+    acompte: _acompte || undefined,
     division: divVersement,
     montant: parseFloat(versement.montant) || 0,
     type: 'actif',
@@ -38631,8 +38649,29 @@ async function genererEcritureVersement(versement) {
   if (idx >= 0) DATA.ecritures[idx] = ecr; else DATA.ecritures.push(ecr);
   await dbPut('ecritures', ecr);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', ecr);
+  /* Lot déjà vendu et reclassement existant : le recalculer (versement modifié ou régénéré après la vente). */
+  if (!estFrais && _lotV && _lotV.statut === 'vendu' && DATA.ecritures.some(function(e){ return e.id === 'ecr_reclass_acomptes_' + _lotV.id; })) { try { await reclasserAcomptes(_lotV); } catch (e) {} }
   if (typeof buildBalance === 'function') buildBalance();
   if (typeof buildGrandLivre === 'function') buildGrandLivre();
+  return ecr;
+}
+/* À la vente d'un lot : les avances reçues (419) se soldent au profit du compte client. Idempotent (id ecr_reclass_acomptes_<lot>), recalculé sur les versements-acomptes du lot. */
+async function reclasserAcomptes(lot) {
+  if (!lot) return null;
+  var id = 'ecr_reclass_acomptes_' + lot.id, cAc = cptDefautSouple('client_acomptes', '419');
+  var ac = (DATA.ecritures || []).filter(function(e){ return e && e.acompte && e.lot_id === lot.id; });
+  var tot = ac.reduce(function(a, e){ return a + (parseFloat(e.montant) || 0); }, 0);
+  if (tot <= 0) { if (DATA.ecritures.some(function(e){ return e.id === id; })) await deleteRecord('ecritures', id, { skipIntegrity: true }); return null; }
+  var cClient = requireCompteDefaut('client_lots'), cliId = ac[0].client_id, prog = (DATA.programmes || []).find(function(p){ return p.id === lot.programme_id; });
+  var lib = 'Reclassement des avances reçues — Lot ' + (lot.numero || '') + (prog ? ' — ' + prog.nom : '');
+  var ecr = { id: id, ref: 'RA-' + (lot.numero || lot.id), date: lot.date_vente || today(), piece: 'RA-' + (lot.numero || ''), libelle: lib,
+    lignes: [{ compte: cAc, sens: 'D', montant: tot, libelle: lib, tiers_id: cliId }, { compte: cClient, sens: 'C', montant: tot, libelle: lib, tiers_id: cliId }],
+    client_id: cliId, lot_id: lot.id, programme_id: lot.programme_id || undefined, compte_debit: cAc, compte_credit: cClient, montant: tot, type: 'od', journal: 'OD',
+    division: (prog && prog.division_id) || '', _auto: 'reclass_acomptes', created_at: today() };
+  var idx = DATA.ecritures.findIndex(function(e){ return e.id === id; });
+  if (idx >= 0) DATA.ecritures[idx] = Object.assign({}, DATA.ecritures[idx], ecr); else DATA.ecritures.push(ecr);
+  await dbPut('ecritures', DATA.ecritures[idx >= 0 ? idx : DATA.ecritures.length - 1]);
+  if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', ecr);
   return ecr;
 }
 async function supprimerEcritureVersement(versementId) {
@@ -38709,12 +38748,15 @@ async function comptabiliserVenteTerrain(lot) {
   if (idx >= 0) DATA.ecritures[idx] = ecr; else DATA.ecritures.push(ecr);
   await dbPut('ecritures', ecr);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', ecr);
+  try { await reclasserAcomptes(lot); } catch (e) {}
+  if (!(cStock && cout > 0)) toast('⚠️ Parcelle ' + (lot.numero || '') + ' vendue sans sortie de stock : ' + (cout > 0 ? 'compte de stock des terrains non paramétré' : 'coût de revient non renseigné') + '. La marge est surévaluée tant que le coût n\'est pas saisi.', 'warning', 8000);
   if (typeof buildBalance === 'function') buildBalance();
   if (typeof buildGrandLivre === 'function') buildGrandLivre();
   return ecr;
 }
 
 async function supprimerVenteTerrain(lotId) {
+  if (DATA.ecritures.some(function(e){ return e.id === 'ecr_reclass_acomptes_' + lotId; })) await deleteRecord('ecritures', 'ecr_reclass_acomptes_' + lotId, { skipIntegrity: true });
   var ecrId = 'ecr_vente_terrain_' + lotId;
   if (DATA.ecritures.some(function(e){ return e.id === ecrId; })) {
     await deleteRecord('ecritures', ecrId, { skipIntegrity: true });
@@ -38772,11 +38814,13 @@ async function comptabiliserVenteLogement(lot) {
   if (idx >= 0) DATA.ecritures[idx] = ecr; else DATA.ecritures.push(ecr);
   await dbPut('ecritures', ecr);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', ecr);
+  try { await reclasserAcomptes(lot); } catch (e) {}
   if (typeof buildBalance === 'function') buildBalance();
   if (typeof buildGrandLivre === 'function') buildGrandLivre();
   return ecr;
 }
 async function supprimerVenteLogement(lotId) {
+  if (DATA.ecritures.some(function(e){ return e.id === 'ecr_reclass_acomptes_' + lotId; })) await deleteRecord('ecritures', 'ecr_reclass_acomptes_' + lotId, { skipIntegrity: true });
   var ecrId = 'ecr_vente_logement_' + lotId;
   if (DATA.ecritures.some(function(e){ return e.id === ecrId; })) {
     await deleteRecord('ecritures', ecrId, { skipIntegrity: true });
@@ -55634,6 +55678,7 @@ async function saveParams() {
     comm_apporteur_regulier_pct:  parseFloat(gv('param-comm-apporteur-regulier'))||5,
     frais_souscription:           parseFloat(gv('param-frais-souscription'))||0,
     compte_frais_souscription:    gv('param-frais-souscription-compte')||'',
+    frais_souscription_tva:       gv('param-frais-souscription-tva') === 'non' ? 'non' : 'oui',
     commission_sur_frais_souscription: gv('param-commission-sur-frais')==='oui',
     commission_mode:              gv('param-commission-mode')==='bien' ? 'bien' : 'versement',
     bandeau_couleur:              gv('param-bandeau-couleur')||'#003366',
@@ -56105,6 +56150,7 @@ function loadParamFields() {
   sv('param-comm-apporteur-regulier', p.comm_apporteur_regulier_pct||5);
   sv('param-frais-souscription', p.frais_souscription||0);
   sv('param-frais-souscription-compte', p.compte_frais_souscription||'');
+  sv('param-frais-souscription-tva', p.frais_souscription_tva === 'non' ? 'non' : 'oui');
   sv('param-commission-sur-frais', p.commission_sur_frais_souscription ? 'oui' : 'non');
   sv('param-commission-mode', p.commission_mode === 'bien' ? 'bien' : 'versement');
   sv('param-bandeau-couleur', p.bandeau_couleur||'#003366');

@@ -417,6 +417,23 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 - Le compte **451 Groupe et associés** (seul compte de liaison du plan interne) est surveillé par défaut. Créer un compte de détail (ex. 4511) au Paramétrage si besoin. Comptes à valider avec l'expert-comptable.
 - Non traité : élimination des marges internes (stocks, cessions d'immobilisations), à saisir en élimination manuelle.
 
+### Versements, frais de souscription et ventes (règles métier)
+
+| Situation | Écriture |
+|---|---|
+| Versement avant la vente du lot | D trésorerie / C **419 Clients créditeurs — avances reçues** (acompte) |
+| Vente du lot (passage à « vendu ») | Vente D client / C produit, puis **reclassement** D 419 / C client des avances reçues du lot (`RA-<lot>`) |
+| Versement après la vente | D trésorerie / C client |
+| Frais de souscription (TVA « Oui », défaut) | D trésorerie TTC / C produit HT / C TVA collectée |
+| Frais de souscription (TVA « Non ») | D trésorerie / C produit |
+
+- Le compte d'avances se règle par `comptes_defaut.client_acomptes` (défaut **419**) ; la TVA des frais utilise le compte de TVA collectée des terrains et le taux paramétré.
+- Réglage : Paramètres → Société → Paramètres comptables → « TVA sur les frais de souscription ». Sans compte de TVA collectée paramétré, les frais sont passés sans TVA et un avertissement s'affiche.
+- Le reclassement se recalcule si un versement est modifié après la vente, et disparaît si la vente est annulée.
+- Parcelle vendue sans coût de revient ou sans compte de stock : avertissement « marge surévaluée ».
+- Les écritures déjà passées ne changent pas : seules les nouvelles suivent ces règles.
+- **Non traité** : constatation du produit des logements à l'avancement, TVA des logements (régime à confirmer avec l'expert-comptable).
+
 **Non fait** : contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
 
 | Version | Date | Auteur | Objet |
@@ -428,3 +445,4 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 | 1.4 | Décembre 2026 | | Numérotation des écritures par division |
 | 1.5 | Décembre 2026 | | Assistant d'opération intragroupe, compte 451 surveillé par défaut |
 | 1.6 | Décembre 2026 | | FEC : numérotation des écritures déterministe (date, création, référence, id) |
+| 1.7 | Décembre 2026 | | Avances reçues (419) et reclassement à la vente, TVA sur frais de souscription, alerte coût de revient |
