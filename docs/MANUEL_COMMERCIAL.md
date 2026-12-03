@@ -86,3 +86,16 @@ Le lien est le champ « Opération » du lot (fiche lot).
 - **Pipeline d'acquisition** : chaque site affiche le nombre de lots, vendus, réservés, en litige, et un lien **Voir les parcelles →** qui ouvre la vue Parcelles filtrée sur ce site.
 - **Vue Parcelles** : nouveau filtre « opération d'acquisition » et pastille 🌍 du site d'origine sur chaque lot.
 - Les lots sans opération renseignée restent visibles ; le lien n'existe que pour ceux qui portent l'opération.
+
+## Simulateur de vente (v14.228)
+Accès : bouton **🧮 Simulateur** (Ma journée), **🧮** sur chaque carte de prospect (Ma journée) ou **🧮 Simuler** dans la fiche prospect.
+
+- Choix d'un lot disponible (prix repris, durée du projet proposée si le programme a une date de livraison) ou **prix libre**.
+- **Apport** en FCFA ou en % du prix (les deux champs se calculent l'un l'autre, 30 % par défaut).
+- **Mensualité** = (prix − apport) ÷ durée, arrondie à l'entier supérieur ; la dernière échéance absorbe l'écart d'arrondi : la somme des échéances plus l'apport égale exactement le prix.
+- **Scénarios de durée** (12 à 120 mois) en un clic ; échéancier complet, premier paiement le mois suivant.
+- Rappel des frais de souscription (Paramètres), non remboursables et hors prix.
+- **💬 WhatsApp** : message prêt à envoyer au numéro du prospect. **🖨 Imprimer** : feuille indicative sans valeur contractuelle.
+- **Enregistrer sur le prospect** : prix, apport, durée, mensualité, tracés dans le journal.
+- **Conversion en souscripteur** : prix, apport et durée de la simulation pré-remplissent la fiche souscripteur.
+- Sans intérêt ni frais de crédit : la simulation reproduit le calcul de la fiche souscripteur.
