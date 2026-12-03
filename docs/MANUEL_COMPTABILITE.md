@@ -502,3 +502,7 @@ Les régularisations saisies avant cette version n'ont pas de division : elles a
 - Case cochée : débit client TTC, crédit produit HT, crédit TVA collectée. Le taux est celui des Paramètres (taux TVA des terrains, sinon taux par défaut) ; le compte est `logement_tva_collectee` s'il est paramétré, sinon le compte de TVA collectée des terrains.
 - La TVA collectée alimente la déclaration de TVA du mois et la division du programme.
 - Reste à traiter : constatation du produit à l'avancement des travaux et sortie de coût des logements (pas de compte de stock logement paramétré à ce jour).
+
+### Numéros de pièce uniques
+- Deux postes peuvent attribuer la même référence (le numéro est calculé sur la copie locale). Si la base refuse une référence déjà prise, la pièce reçoit automatiquement le numéro libre suivant et repart ; l'ancienne référence est conservée dans la pièce (`ref_precedente`) et un message l'indique.
+- L'index unique côté base est préparé, non appliqué : `supabase/compta_ref_unique.sql` (ordre : publier l'application, vérifier qu'il n'y a aucun doublon, créer l'index). Il ne couvre que les références numérotées ; les références répétées par nature (BO-2026, AN-2026) sont exclues.
