@@ -25736,6 +25736,10 @@ function _dbPutBrut(store, obj, opts) {
       return Promise.resolve(false);
     }
   }
+  /* Division : une pièce générée sans division la reçoit de son programme, client ou lot (jamais une pièce visée ou de clôture). */
+  if (store === 'ecritures' && obj && !_pulling && !obj.division && !obj.valide_le && typeof ecrDivisionDeduite === 'function' && !_ecrSpecialDiv(obj)) {
+    try { var _dvAuto = ecrDivisionDeduite(obj); if (_dvAuto) obj.division = _dvAuto; } catch (eDv) {}
+  }
   /* ── Verrou clôture : bloque toute écriture (manuelle ou automatique — versement,
      commission, achat, stock, paie…) datée dans un exercice déjà clôturé.
      _pulling=true = réplication venant du cloud (ex. clôture faite sur un autre poste) → laissé passer. */
@@ -48072,11 +48076,82 @@ async function tvaDefautAppliquer(cle) {
   await dbPut('params', DATA.params); if (typeof syncToSupabase === 'function') syncToSupabase('pi_params', DATA.params); toast('Compte par défaut mis à jour : ' + code, 'success'); ecrCtlRender();
 }
 
+/* ── Division des écritures (D2) : déduction centrale, contrôle, rattachement ──
+   Chaque division est une entité juridique : une pièce sans division sort de ses états, de sa TVA et de sa clôture
+   (elle tombe sur « Non affecté » en consolidation). Les pièces VISÉES ne sont jamais modifiées ici. */
+function _ecrSpecialDiv(e) { return !!e && (e.journal === 'CLO' || e.journal === 'AN' || e.type === 'cloture' || e.type === 'a_nouveau'); }
+function _divExiste(id) { return !!id && (DATA.divisions || []).some(function(d){ return d.id === id; }); }
+function ecrDivisionDeduite(e, _prof) {
+  if (!e) return '';
+  if (_divExiste(e.division)) return e.division;
+  var R = _resolveDivisionEcriture, id = String(e.id || ''), d = '', m, cli, lot, vr, com, src;
+  var par = function(c) { return (DATA.clients || []).find(function(x){ return x.id === c; }); };
+  if (e.programme_id) d = R('programme', e.programme_id);
+  if (!d && e.client_id) { cli = par(e.client_id); d = (cli && _divisionClientVersement(cli)) || R('client', e.client_id); }
+  if (!d && e.lot_id) { lot = (DATA.lots || []).find(function(x){ return x.id === e.lot_id; }); d = lot ? R('programme', lot.programme_id) : ''; }
+  if (!d && e.commission_id) { com = (DATA.commissions || []).find(function(x){ return x.id === e.commission_id; }); d = com ? R('client', com.client_id) : ''; }
+  if (!d && e.convention_id) d = R('convention', e.convention_id);
+  if (!d && e.bail_id) d = R('bail', e.bail_id);
+  if (!d && e.bien_id) d = R('bien_locatif', e.bien_id);
+  if (!d && e.parcelle_id) d = R('parcelle', e.parcelle_id);
+  if (!d && (m = id.match(/^ecr_cse_(.+)$/))) d = R('caisse_mouvement', m[1]);
+  if (!d && (m = id.match(/^ecr_vente_(?:terrain|logement)_(.+)$/))) { lot = (DATA.lots || []).find(function(x){ return x.id === m[1]; }); d = lot ? R('programme', lot.programme_id) : ''; }
+  if (!d && (m = id.match(/^ecr_vrs_(.+)$/))) { vr = (DATA.versements || []).find(function(x){ return x.id === m[1]; }); cli = vr ? par(vr.client_id) : null; d = cli ? _divisionClientVersement(cli) : ''; }
+  if (!d && e.contrepassation_de && !_prof) { src = (DATA.ecritures || []).find(function(x){ return x.id === e.contrepassation_de; }); d = src ? ecrDivisionDeduite(src, 1) : ''; }
+  if (!d) { var lg = Array.isArray(e.lignes) ? e.lignes : []; for (var i = 0; i < lg.length && !d; i++) if (lg[i] && lg[i].tiers_id) { cli = par(lg[i].tiers_id); d = cli ? (_divisionClientVersement(cli) || R('client', cli.id)) : ''; } }
+  return _divExiste(d) ? d : '';
+}
+/* Pièces sans division, classées selon ce que l'on peut faire. */
+function ecrCtlSansDivision() {
+  var out = { aRattacher: [], visees: [], closes: [], aArbitrer: [], total: 0 };
+  (DATA.ecritures || []).forEach(function(e){
+    if (!e || _ecrSpecialDiv(e) || _divExiste(e.division)) return;
+    out.total++;
+    var cible = ecrDivisionDeduite(e);
+    if (!cible) { out.aArbitrer.push({ e: e, cible: '' }); return; }
+    if (ecrEstValidee(e)) { out.visees.push({ e: e, cible: cible }); return; }
+    if (exerciceEstClos(e.date, cible) || exerciceEstClos(e.date)) { out.closes.push({ e: e, cible: cible }); return; }
+    out.aRattacher.push({ e: e, cible: cible });
+  });
+  return out;
+}
+async function ecrDivisionsRattacher() {
+  if (!exigerDroit('Comptabilite', 'm', 'le rattachement des écritures à une division')) return;
+  var C = ecrCtlSansDivision();
+  if (!C.aRattacher.length) { toast('Aucune pièce à rattacher.', 'info'); return; }
+  if (!confirm(C.aRattacher.length + ' pièce(s) non visées, sur exercice ouvert, seront rattachées à la division déduite de leur programme, client ou lot.\n\nLes pièces visées et celles des exercices clos ne sont pas touchées.\n\nContinuer ?')) return;
+  var ok = 0, ko = 0, qui = (APP.currentUser && (APP.currentUser.nom || APP.currentUser.login)) || '';
+  for (var i = 0; i < C.aRattacher.length; i++) {
+    var x = C.aRattacher[i];
+    try { x.e.division = x.cible; x.e._modifie = new Date().toISOString(); var r = await dbPut('ecritures', x.e); if (r === false) { ko++; delete x.e.division; continue; } if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', x.e); ok++; }
+    catch (err) { ko++; delete x.e.division; }
+  }
+  if (typeof logAction === 'function') { try { logAction('DIVISION_ECRITURES', ok + ' pièce(s) rattachée(s) à leur division' + (qui ? ' par ' + qui : '')); } catch (er) {} }
+  if (typeof buildBalance === 'function') buildBalance();
+  if (typeof buildBilan === 'function') buildBilan();
+  if (typeof filterEcritures === 'function') filterEcritures();
+  toast(ok + ' pièce(s) rattachée(s)' + (ko ? ' · ' + ko + ' refusée(s)' : '') + '.', ko ? 'error' : 'success');
+  ecrCtlRender();
+}
+async function ecrDivisionChoisir(id, div) {
+  if (!div) return;
+  if (!exigerDroit('Comptabilite', 'm', 'le rattachement d\'une écriture à une division')) return;
+  var e = (DATA.ecritures || []).find(function(x){ return x.id === id; });
+  if (!e || ecrEstValidee(e) || _ecrSpecialDiv(e)) { toast('Pièce visée ou de clôture : contre-passez et ressaisissez.', 'error'); return; }
+  if (exerciceEstClos(e.date, div) || exerciceEstClos(e.date)) { toast('🔒 Exercice clôturé pour cette division.', 'error'); return; }
+  e.division = div; e._modifie = new Date().toISOString();
+  var r = await dbPut('ecritures', e);
+  if (r === false) { delete e.division; return; }
+  if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', e);
+  if (typeof logAction === 'function') { try { logAction('DIVISION_ECRITURE', (e.ref || e.id) + ' → ' + div); } catch (er) {} }
+  ecrCtlRender();
+}
+
 /* ── Rendu ── */
 async function ecrCtlRender() {
   var host = document.getElementById('ecrctl-corps'); if (!host) return;
   var f = function(v){ return fmtF(Math.round(v || 0)); }, E = escHtml, o = _ecrCtl.onglet;
-  var nav = [['dates', '📅 Dates'], ['doublons', '👯 Doublons'], ['extournes', '↩️ Extournes de commissions'], ['tva', '🧾 Comptes de TVA']].map(function(t){ return '<button class="tab-btn' + (o === t[0] ? ' active' : '') + '" onclick="ecrCtlOnglet(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('');
+  var nav = [['dates', '📅 Dates'], ['doublons', '👯 Doublons'], ['extournes', '↩️ Extournes de commissions'], ['divisions', '🏢 Sans division'], ['tva', '🧾 Comptes de TVA']].map(function(t){ return '<button class="tab-btn' + (o === t[0] ? ' active' : '') + '" onclick="ecrCtlOnglet(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('');
   var h = '<div class="tab-nav" style="margin-bottom:10px;">' + nav + '</div>';
   if (o === 'dates') {
     var L = ecrCtlDates(), n = L.filter(function(x){ return x.p.code === 'horodatage'; }).length, aCorr = L.filter(function(x){ return x.p.corrigeable; }), info = L.filter(function(x){ return x.p.info; });
@@ -48107,6 +48182,21 @@ async function ecrCtlRender() {
       + r.absentesCloud.map(function(c){ return ligne(c, 'Extourne présente ici, absente du cloud'); }).join('') + r.sansLocale.map(function(c){ return ligne(c, 'Aucune extourne : charge toujours en place'); }).join('')
       + (r.absentesCloud.length + r.sansLocale.length ? '' : '<tr><td colspan="4" style="text-align:center;color:var(--vert);padding:18px;">✅ Toutes les commissions annulées sont extournées.</td></tr>') + '</tbody></table></div>';
     var box = document.getElementById('ecrctl-ext'); if (box && _ecrCtl.onglet === 'extournes') box.innerHTML = blocs; return;
+  } else if (o === 'divisions') {
+    var C = ecrCtlSansDivision(), divs = DATA.divisions || [];
+    var origine = function(e){ return e.source || e._auto || (String(e.id || '').split('_').slice(0, 2).join('_')) || 'saisie'; };
+    var sel = function(e){ return '<select class="form-control" style="max-width:190px;display:inline-block;" onchange="ecrDivisionChoisir(\'' + E(e.id) + '\',this.value)"><option value="">— Affecter —</option>' + divs.map(function(d){ return '<option value="' + E(d.id) + '">' + E(d.raisonSociale || d.nom || d.id) + '</option>'; }).join('') + '</select>'; };
+    var ligne = function(x, act){ var e = x.e; return '<tr><td style="font-size:12px;white-space:nowrap;">' + E(String(e.date || '—')) + '</td><td style="font-size:12px;">' + E(e.piece || e.ref || '') + '</td><td style="font-size:12px;">' + E(String(e.libelle || '').slice(0, 60)) + '</td><td style="font-size:11px;">' + E(origine(e)) + '</td><td style="text-align:right;">' + f(_ecrMontant(e)) + '</td><td style="font-size:12px;">' + act + '</td></tr>'; };
+    var nom = function(id){ var d = divs.filter(function(x){ return x.id === id; })[0]; return d ? (d.raisonSociale || d.nom || id) : id; };
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Chaque division est une entité juridique : une pièce sans division sort de ses états, de sa TVA et de sa clôture (« Non affecté » en consolidation). ' + (divs.length < 2 ? '<strong>Une seule division ou aucune : sans objet.</strong>' : '') + '</div>'
+      + '<div style="margin-bottom:10px;font-size:13px;"><strong>' + C.total + '</strong> pièce(s) sans division · <span style="color:var(--vert);">' + C.aRattacher.length + ' rattachable(s)</span> · ' + C.visees.length + ' visée(s) · ' + C.closes.length + ' sur exercice clos · <span style="color:var(--or);">' + C.aArbitrer.length + ' à arbitrer</span></div>'
+      + '<div style="margin-bottom:8px;"><button class="btn btn-primary btn-sm" onclick="ecrDivisionsRattacher()"' + (C.aRattacher.length ? '' : ' disabled') + '>Rattacher les ' + C.aRattacher.length + ' pièce(s) déductibles</button></div>'
+      + '<div class="table-wrap" style="max-height:46vh;overflow:auto;"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Origine</th><th style="text-align:right;">Montant</th><th>Action</th></tr></thead><tbody>'
+      + C.aArbitrer.slice(0, 300).map(function(x){ return ligne(x, sel(x.e)); }).join('')
+      + C.aRattacher.slice(0, 200).map(function(x){ return ligne(x, '→ ' + E(nom(x.cible))); }).join('')
+      + C.visees.slice(0, 100).map(function(x){ return ligne(x, '🔒 visée (→ ' + E(nom(x.cible)) + ') : contre-passer'); }).join('')
+      + C.closes.slice(0, 100).map(function(x){ return ligne(x, '🔒 exercice clos'); }).join('')
+      + (C.total ? '' : '<tr><td colspan="6" style="text-align:center;color:var(--vert);padding:18px;">✅ Toutes les pièces ont une division.</td></tr>') + '</tbody></table></div>';
   } else {
     var D = tvaDefautsDiagnostic();
     h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">La déclaration de TVA lit les comptes 4431 (collectée) et 4451 à 4456 (déductible). Un compte par défaut sur un compte de regroupement (443, 445) ou hors de ces familles n\'est pas repris. Choisissez un compte de détail : les écritures déjà passées ne changent pas.</div>'
@@ -48518,6 +48608,12 @@ async function saveEcriture() {
     return;
   }
 
+  /* Division : plusieurs entités et aucune choisie → on avertit (la pièce sortirait des états de chaque entité). */
+  if ((DATA.divisions || []).length >= 2 && !((document.getElementById('e-division') || {}).value) && !(_exist && _exist.division)) {
+    var _dvS = ecrDivisionDeduite({ programme_id: document.getElementById('e-programme').value, lignes: lignesValides });
+    if (_dvS) { var _selD = document.getElementById('e-division'); if (_selD) _selD.value = _dvS; }
+    else if (!confirm('⚠️ Aucune division choisie.\n\nCette pièce n\'appartiendra à aucune entité : elle sortira des états, de la TVA et de la clôture de chaque division (« Non affecté »).\n\nEnregistrer quand même ?')) return;
+  }
   var id = APP.editingId || uid();
   var an = new Date(date).getFullYear();
   /* La référence ne change pas à la modification (et ne consomme pas de numéro : trou dans la séquence JL-). */
