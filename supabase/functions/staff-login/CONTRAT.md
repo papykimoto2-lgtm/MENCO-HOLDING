@@ -187,3 +187,14 @@ monde pendant 24 h — et faisaient retomber l'ERP entier sur la clé anon.
 - [x] Durée réelle du jeton : **8 h**, pas 12 h
 - [x] PBKDF2 : 210 000 itérations, conforme à `pbkdf2Client()`
 - [ ] Décider du traitement de l'exposition décrite en §2 — **hors phase 0**
+
+
+---
+
+## Division (préparé, non déployé)
+
+Le jeton peut porter un claim **`division`** : identifiant de la division de rattachement de l'utilisateur (`pi_users.division_id`), chaîne vide si aucune. Il alimente le cloisonnement RLS par division (`supabase/rls_05_division.sql`) : un utilisateur ne lit et n'écrit que les pièces de sa division ; les rôles listés dans `rls_division.roles_centraux` (par défaut `admin`, `comptable`) voient tout.
+
+- À déployer **avant** d'activer le cloisonnement, sur les deux instances, puis relire la source servie.
+- Les jetons déjà émis n'ont pas le claim : les utilisateurs non centraux devront se reconnecter.
+- Un utilisateur non central sans `division_id` ne voit aucune pièce : rattacher chaque utilisateur à sa division avant l'activation.

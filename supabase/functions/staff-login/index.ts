@@ -262,6 +262,8 @@ Deno.serve(async (req) => {
     aud: "authenticated",
     role: "authenticated",
     app_role: user.role,
+    /* Division de rattachement (entité juridique) : sert au cloisonnement RLS par division (supabase/rls_05_division.sql). Vide = aucune division : seuls les rôles centraux voient tout. */
+    division: String(user.division_id ?? user.data?.division_id ?? ""),
     sub: user.id,
     login: user.login,
     iat: nowSec,
