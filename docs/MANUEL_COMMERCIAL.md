@@ -127,3 +127,7 @@ Quatrième carte : **Commissions du mois** du commercial sélectionné (toute l'
 ## Comparateur de parcelles
 
 Pipeline → vue Parcelles : bouton **⚖ Comparer** sur 2 à 3 lots, puis **Comparer (n)**. Tableau côte à côte : programme, site d'origine, statut, surface, prix, prix/m², apport, mensualité, prospects intéressés. Apport (%) et durée (mois) modifiables. Meilleure valeur de chaque ligne en vert. Simulation indicative.
+
+## Lien compte utilisateur → commercial
+
+Ma journée → Direction → tableau des objectifs : colonne **Compte utilisateur**. Lie un compte à un commercial (un compte = un commercial ; doublon refusé). Priorité : lien explicite, puis e-mail, puis nom. Stocké sur la fiche employé (`compte_id`). Aucun SQL.
