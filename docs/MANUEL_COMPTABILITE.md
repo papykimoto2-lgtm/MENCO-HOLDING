@@ -190,16 +190,17 @@ L'ERP attribue une **référence** : JL-année-numéro de 5 chiffres. L'écritur
 
 #### Contrôles des écritures (bouton 🔎 Contrôles)
 
-**Où** : Comptabilité › Écritures › **🔎 Contrôles**. À lancer avant le visa du mois. Quatre onglets :
+**Où** : Comptabilité › Écritures › **🔎 Contrôles**. À lancer avant le visa du mois. Cinq onglets :
 
 | Onglet | Ce qu'il repère | Action |
 |---|---|---|
 | **Dates** | Date absente, illisible, impossible, année improbable, datée du futur, ou avec une heure | Corriger ou normaliser la date ; les dotations et écritures prévues datées du futur sont signalées à part |
 | **Doublons** | Plusieurs écritures de même date, compte, montant et libellé | Annuler le doublon par contre-passation (COM-09) |
 | **Extournes de commissions** | Extournes non synchronisées avec le cloud | Régulariser (synchronisation) ; l'extourne n'est pas à recréer |
+| **Sans division** | Pièces rattachées à aucune division (entité juridique) : elles sortent des états, de la TVA et de la clôture de chaque division. Classées en : rattachables (division déduite du programme, du client ou du lot), visées, sur exercice clos, à arbitrer | **Rattacher** les pièces déductibles (non visées, exercice ouvert) ; choisir la division à la main pour les autres ; une pièce visée se corrige par contre-passation |
 | **Comptes de TVA** | Comptes de TVA par défaut manquants ou ambigus (le plan interne appelle 443 la TVA facturée, 444 la TVA récupérable, 445 la TVA à décaisser) | Choisir le bon compte dans les paramètres : l'ERP ne convertit rien automatiquement |
 
-Aucune correction n'est automatique : chaque ligne se traite après vérification, et une pièce visée se corrige par contre-passation.
+Une pièce générée par l'application reçoit désormais sa division à l'enregistrement quand elle porte un programme, un client ou un lot. À la saisie manuelle, avec plusieurs divisions, un message prévient si aucune division n'est choisie. Aucune autre correction n'est automatique : chaque ligne se traite après vérification, et une pièce visée se corrige par contre-passation.
 
 ### COM-08 — Viser les écritures
 
@@ -388,3 +389,4 @@ Aucune correction n'est automatique : chaque ligne se traite après vérificatio
 |---|---|---|---|
 | 1.0 | Octobre 2026 | | Création |
 | 1.1 | Octobre 2026 | | Contrôles des écritures (dates, doublons, extournes de commissions, comptes de TVA par défaut) |
+| 1.2 | Décembre 2026 | | Onglet « Sans division » des contrôles, division déduite à l'enregistrement |
