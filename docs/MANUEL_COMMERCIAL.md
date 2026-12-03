@@ -26,3 +26,8 @@ Mêmes six stades, libellés adaptés (visites de site côté foncier, souscript
 - **Cinq onglets** pour éviter le défilement : Relances · Nouveaux · Sans action · Réservations (expirées, bientôt, lot visé pris) · Paiements. L'onglet urgent s'ouvre en premier ; pastille rouge quand il y a un retard.
 - **Cartes** : avatar, étape, retard de relance (rouge), action prévue, lot, budget ; boutons appel, WhatsApp, contacté, report 1/3/7 j, fiche.
 - Liste par pages de 12 (« Voir plus »).
+
+## Pipeline Leads : nouveau design (v14.223)
+- **Trois indicateurs** de la filière affichée : valeur du pipeline (budgets des prospects actifs), taux de conversion, relances à faire.
+- **Onglets** Foncier / Immobilier avec compteurs ; l'ancien bandeau « tunnel » est remplacé par les indicateurs et le pourcentage de passage affiché dans chaque colonne.
+- **Cartes** : avatar coloré, étape, action prévue, relance due ; boutons appel, WhatsApp, modifier, étape suivante (→). Glisser-déposer inchangé.
