@@ -469,3 +469,10 @@ Le sélecteur **🏢 Toutes divisions** en tête de la comptabilité s'applique 
 
 ### Changement d'année ou de division
 Le choix de l'année ou de la division, en haut de la page, recalcule l'onglet ouvert (Comptes tiers avec son sous-onglet, Relations intragroupe, Rapprochement, Versements, Brouillards, Clôture, Bilan d'ouverture, Amortissements). La déclaration de TVA s'ouvre sur la division choisie.
+
+### Bilan d'ouverture par division
+- Un bilan d'ouverture se saisit entité par entité : sélecteur « Entité concernée » en haut de l'onglet (relié au sélecteur de la page).
+- « Toutes divisions » : saisie refusée. « Sans division » : pièces hors groupe.
+- Chaque division s'équilibre séparément (compte de liaison 890).
+- Exercice clôturé pour la division : enregistrement et suppression refusés.
+- L'alerte « à-nouveaux automatiques déjà générés » ne concerne que la division choisie.
