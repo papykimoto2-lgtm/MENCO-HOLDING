@@ -476,3 +476,9 @@ Le choix de l'année ou de la division, en haut de la page, recalcule l'onglet o
 - Chaque division s'équilibre séparément (compte de liaison 890).
 - Exercice clôturé pour la division : enregistrement et suppression refusés.
 - L'alerte « à-nouveaux automatiques déjà générés » ne concerne que la division choisie.
+
+### TVA non récupérable : incorporation au coût
+À la liquidation, la TVA non déductible (quote-part du prorata, pièces sans FNE en politique stricte) s'ajoute au coût de l'élément acheté : débit du compte de charge, de stock ou d'immobilisation de la pièce d'origine, au prorata de son montant. Exemple : prorata 80 %, achat 605 (TVA 180) et immobilisation 241 (TVA 900) → 36 en 605, 180 en 241.
+- Case « Incorporer la TVA non récupérable au coût » dans la déclaration de TVA (cochée par défaut). Décochée : tout va au compte technique unique (6461 par défaut, paramétrable).
+- Pièce sans compte de classe 2, 3 ou 6 débité : part reprise au compte technique.
+- Aucune autre écriture n'est modifiée : le détail par compte de TVA déductible reste soldé en totalité.
