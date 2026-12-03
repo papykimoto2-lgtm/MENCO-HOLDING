@@ -65,3 +65,14 @@ Pipeline Leads › bascule **Prospects / Parcelles**. Suit l'onglet Foncier (ter
 - Cartes : prix, surface, prospects intéressés (cliquables), souscripteur, date de réservation (rouge si délai dépassé).
 - 25 cartes par colonne ; la liste complète reste dans Lots & Réservations.
 - Pas de carte : les lots n'ont pas de géométrie propre, la vue carte passerait par la Cartographie & SIG.
+
+## Agenda et date de visite (v14.226)
+- **Fiche prospect** : champ « Date de visite » (tracé dans le journal).
+- **Ma journée › Agenda** : sept jours glissants, navigation précédent / aujourd'hui / suivant, colonne « En retard » sur la semaine courante. Trois types d'événement :
+  - 📞 relance (date de relance du prospect) ;
+  - 📍 visite (date de visite) ;
+  - ⏳ fin de réservation (date de réservation + délai de validité des Paramètres).
+- Clic sur un événement : ouvre la fiche prospect ou le dossier souscripteur.
+- Périmètre : le commercial choisi (ou toute l'équipe), la division de l'utilisateur est respectée. Prospects perdus ou convertis exclus.
+- **Exporter .ics** : événements des 90 prochains jours, importables dans Google Agenda, Outlook ou le calendrier du téléphone (événements « journée entière », pas d'heure).
+- Pas de notification automatique hors application : l'export .ics permet les rappels du calendrier personnel.
