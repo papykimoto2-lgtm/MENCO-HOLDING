@@ -482,3 +482,17 @@ Le choix de l'année ou de la division, en haut de la page, recalcule l'onglet o
 - Case « Incorporer la TVA non récupérable au coût » dans la déclaration de TVA (cochée par défaut). Décochée : tout va au compte technique unique (6461 par défaut, paramétrable).
 - Pièce sans compte de classe 2, 3 ou 6 débité : part reprise au compte technique.
 - Aucune autre écriture n'est modifiée : le détail par compte de TVA déductible reste soldé en totalité.
+
+### Division et année : couverture par onglet
+| Onglet | Division | Année |
+|---|---|---|
+| Journal, Balance, Grand livre, Bilan, Résultat, Trésorerie, État périodique, Clôture & FEC, Bilan d'ouverture, TVA | oui | oui |
+| Comptes tiers 411, 4111, 422, 401, 44x, 461, Échéances, indicateurs | oui (client = division de son programme ; cession = division du foncier ; employé = sa fiche) | soldes cumulés à ce jour |
+| Versements | oui | exercice choisi (sauf période saisie) |
+| Amortissements | oui | exercice choisi |
+| Rapprochement bancaire (côté comptabilité) | oui | exercice choisi si aucun mois |
+| Analytique | oui | oui |
+| Régularisations | chaque régularisation porte sa division ; saisie refusée sur « Toutes divisions » | oui |
+| Relations intragroupe | sans objet (flux entre divisions) | oui |
+| Factures à ventiler, Brouillards caisse | sans division à ce stade / sélecteur propre | — |
+Les régularisations saisies avant cette version n'ont pas de division : elles apparaissent sous « Toutes » et « Sans division ».
