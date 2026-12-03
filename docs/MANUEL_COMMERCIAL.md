@@ -8,8 +8,8 @@ Ma journée : nouvelle liste « Lot visé plus disponible » — lead ouvert don
 
 ## Deux kanbans : Foncier et Immobilier (v14.220)
 Pipeline Leads : deux onglets.
-- **Commercial Foncier** : ventes de terrains.
-- **Commercial Immobilier** : ventes de logements.
+- **Vente de terrains** (ex « Commercial Foncier ») : ventes de parcelles.
+- **Vente de logements** (ex « Commercial Immobilier »).
 
 Filière d'un lead : champ « Filière commerciale » de la fiche. Si vide (Auto) : type souhaité « Terrain nu » → Foncier, sinon Immobilier. Un nouveau prospect créé depuis un onglet prend la filière de cet onglet.
 
@@ -65,3 +65,37 @@ Pipeline Leads › bascule **Prospects / Parcelles**. Suit l'onglet Foncier (ter
 - Cartes : prix, surface, prospects intéressés (cliquables), souscripteur, date de réservation (rouge si délai dépassé).
 - 25 cartes par colonne ; la liste complète reste dans Lots & Réservations.
 - Pas de carte : les lots n'ont pas de géométrie propre, la vue carte passerait par la Cartographie & SIG.
+
+## Agenda et date de visite (v14.226)
+- **Fiche prospect** : champ « Date de visite » (tracé dans le journal).
+- **Ma journée › Agenda** : sept jours glissants, navigation précédent / aujourd'hui / suivant, colonne « En retard » sur la semaine courante. Trois types d'événement :
+  - 📞 relance (date de relance du prospect) ;
+  - 📍 visite (date de visite) ;
+  - ⏳ fin de réservation (date de réservation + délai de validité des Paramètres).
+- Clic sur un événement : ouvre la fiche prospect ou le dossier souscripteur.
+- Périmètre : le commercial choisi (ou toute l'équipe), la division de l'utilisateur est respectée. Prospects perdus ou convertis exclus.
+- **Exporter .ics** : événements des 90 prochains jours, importables dans Google Agenda, Outlook ou le calendrier du téléphone (événements « journée entière », pas d'heure).
+- Pas de notification automatique hors application : l'export .ics permet les rappels du calendrier personnel.
+
+## Lien acquisition → vente (v14.227)
+Deux pipelines distincts, reliés par les lots :
+- **Acquisition & Aménagement Foncier** (amont) : achat et aménagement des sites auprès des propriétaires.
+- **Pipeline Leads** (aval) : vente des parcelles et logements aux acquéreurs. Onglets renommés **Vente de terrains** et **Vente de logements**.
+
+Le lien est le champ « Opération » du lot (fiche lot).
+- **Pipeline d'acquisition** : chaque site affiche le nombre de lots, vendus, réservés, en litige, et un lien **Voir les parcelles →** qui ouvre la vue Parcelles filtrée sur ce site.
+- **Vue Parcelles** : nouveau filtre « opération d'acquisition » et pastille 🌍 du site d'origine sur chaque lot.
+- Les lots sans opération renseignée restent visibles ; le lien n'existe que pour ceux qui portent l'opération.
+
+## Simulateur de vente (v14.228)
+Accès : bouton **🧮 Simulateur** (Ma journée), **🧮** sur chaque carte de prospect (Ma journée) ou **🧮 Simuler** dans la fiche prospect.
+
+- Choix d'un lot disponible (prix repris, durée du projet proposée si le programme a une date de livraison) ou **prix libre**.
+- **Apport** en FCFA ou en % du prix (les deux champs se calculent l'un l'autre, 30 % par défaut).
+- **Mensualité** = (prix − apport) ÷ durée, arrondie à l'entier supérieur ; la dernière échéance absorbe l'écart d'arrondi : la somme des échéances plus l'apport égale exactement le prix.
+- **Scénarios de durée** (12 à 120 mois) en un clic ; échéancier complet, premier paiement le mois suivant.
+- Rappel des frais de souscription (Paramètres), non remboursables et hors prix.
+- **💬 WhatsApp** : message prêt à envoyer au numéro du prospect. **🖨 Imprimer** : feuille indicative sans valeur contractuelle.
+- **Enregistrer sur le prospect** : prix, apport, durée, mensualité, tracés dans le journal.
+- **Conversion en souscripteur** : prix, apport et durée de la simulation pré-remplissent la fiche souscripteur.
+- Sans intérêt ni frais de crédit : la simulation reproduit le calcul de la fiche souscripteur.
