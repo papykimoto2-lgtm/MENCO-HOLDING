@@ -31,3 +31,19 @@ Mêmes six stades, libellés adaptés (visites de site côté foncier, souscript
 - **Trois indicateurs** de la filière affichée : valeur du pipeline (budgets des prospects actifs), taux de conversion, relances à faire.
 - **Onglets** Foncier / Immobilier avec compteurs ; l'ancien bandeau « tunnel » est remplacé par les indicateurs et le pourcentage de passage affiché dans chaque colonne.
 - **Cartes** : avatar coloré, étape, action prévue, relance due ; boutons appel, WhatsApp, modifier, étape suivante (→). Glisser-déposer inchangé.
+
+## Onglet Direction (v14.224)
+Ma journée › **Direction** (direction, admin, responsables : visible quand la vue « Toute l'équipe » est permise). Bascule **Ce mois / Cette année**.
+
+| Indicateur | Définition |
+|---|---|
+| Vendu | Prix des lots au statut « vendu » dont la date de vente est dans la période |
+| Facturé | TTC des factures clients non en erreur, avoirs déduits, datées dans la période |
+| Encaissé | Versements sur prix de la période (frais de souscription exclus), hors annulés |
+| Reste à encaisser | Montant total des souscripteurs moins versements sur prix (cumul, tous dossiers) |
+| En retard | Total dû des souscripteurs hors échéancier |
+| Réservations en cours | Prix des lots réservés non vendus |
+
+Le panneau « De la vente à l'encaissement » compare vendu, facturé, encaissé. Le classement range les commerciaux par CA vendu sur la période (commercial du souscripteur).
+
+Limites : « vendu » suit le seuil d'immobilisation (paramètre) ; l'encaissé de la période peut porter sur des ventes antérieures ; les factures FNE n'ont pas de division (restent globales pour un rôle de division).
