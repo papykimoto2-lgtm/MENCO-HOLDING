@@ -123,3 +123,7 @@ Page **Paiements & Échéanciers → 🖨️ État des versements (PDF)**.
 ## Commissions dans Ma journée
 
 Quatrième carte : **Commissions du mois** du commercial sélectionné (toute l'équipe si aucun). Détail : total à payer, total déjà payé. Source : commissions de type « commercial », annulées exclues. Mois = date du versement générateur.
+
+## Comparateur de parcelles
+
+Pipeline → vue Parcelles : bouton **⚖ Comparer** sur 2 à 3 lots, puis **Comparer (n)**. Tableau côte à côte : programme, site d'origine, statut, surface, prix, prix/m², apport, mensualité, prospects intéressés. Apport (%) et durée (mois) modifiables. Meilleure valeur de chaque ligne en vert. Simulation indicative.
