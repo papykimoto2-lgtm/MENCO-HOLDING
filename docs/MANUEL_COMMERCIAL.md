@@ -47,3 +47,21 @@ Ma journée › **Direction** (direction, admin, responsables : visible quand la
 Le panneau « De la vente à l'encaissement » compare vendu, facturé, encaissé. Le classement range les commerciaux par CA vendu sur la période (commercial du souscripteur).
 
 Limites : « vendu » suit le seuil d'immobilisation (paramètre) ; l'encaissé de la période peut porter sur des ventes antérieures ; les factures FNE n'ont pas de division (restent globales pour un rôle de division).
+
+## Vue Parcelles (v14.225)
+Pipeline Leads › bascule **Prospects / Parcelles**. Suit l'onglet Foncier (terrains) ou Immobilier (autres lots), filtre par programme, périmètre de rôle respecté.
+
+| Colonne | Règle |
+|---|---|
+| Disponibles | Lot disponible, sans prospect en négociation |
+| En négociation | Lot disponible visé par un prospect à l'étape « Négociation » |
+| Réservation temporaire | Lot réservé, souscripteur sans versement sur prix |
+| Réservation confirmée | Lot réservé, au moins un versement sur prix |
+| Vendus | Statut vendu (seuil d'immobilisation) |
+| Litigieux | Lot déclaré litigieux |
+
+- Statut **commercial dérivé** : le statut comptable du lot (disponible/réservé/vendu) n'est pas modifié, la comptabilité est inchangée.
+- **⚖ Litige** : motif obligatoire, tracé dans l'historique du lot ; **Lever** pour rétablir. Un lot litigieux n'est plus proposé dans la fiche prospect et déclenche l'alerte « lot visé plus disponible » dans Ma journée.
+- Cartes : prix, surface, prospects intéressés (cliquables), souscripteur, date de réservation (rouge si délai dépassé).
+- 25 cartes par colonne ; la liste complète reste dans Lots & Réservations.
+- Pas de carte : les lots n'ont pas de géométrie propre, la vue carte passerait par la Cartographie & SIG.
