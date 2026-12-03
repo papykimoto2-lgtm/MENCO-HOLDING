@@ -393,6 +393,14 @@ Chaque division est une entité juridique (NCC, RCCM propres) : elle déclare, l
 - **Liquidation** : une pièce `TVA-AAAAMM-Dn` par division et par mois, rattachée à la division (clôture de l'exercice de la division respectée).
 - **Reprise** : les déclarations antérieures (sans division) ne sont pas réparties. Le crédit reporté d'une division démarre à 0 : saisir une régularisation d'ouverture si l'entité avait un crédit, après avis de l'expert-comptable.
 
+### Numérotation par division
+
+Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001`, `JL-2026-D2-00001`. Le code `Dn` est attribué une fois à la division. Entité unique : format inchangé.
+
+- Appliquée aux écritures manuelles (JL), dès que la division est choisie ou déduite.
+- Les pièces automatiques (commissions, encaissements, stock…) gardent la séquence commune : leur division est affectée après coup.
+- Les références déjà émises ne changent pas. Une séquence n'est jamais réutilisée, même après suppression.
+
 **Non fait** : contrôle « charges analytiques d'un programme ↔ bilan de promotion » (les deux ne mesurent pas la même chose : stock, calendrier, TVA ; à cadrer avec l'expert-comptable).
 
 | Version | Date | Auteur | Objet |
@@ -401,3 +409,4 @@ Chaque division est une entité juridique (NCC, RCCM propres) : elle déclare, l
 | 1.1 | Octobre 2026 | | Contrôles des écritures (dates, doublons, extournes de commissions, comptes de TVA par défaut) |
 | 1.2 | Décembre 2026 | | Onglet « Sans division » des contrôles, division déduite à l'enregistrement |
 | 1.3 | Décembre 2026 | | TVA déclarée, liquidée et reportée par division |
+| 1.4 | Décembre 2026 | | Numérotation des écritures par division |
