@@ -466,3 +466,6 @@ Le sélecteur **🏢 Toutes divisions** en tête de la comptabilité s'applique 
 | 1.7 | Décembre 2026 | | Avances reçues (419) et reclassement à la vente, TVA sur frais de souscription, alerte coût de revient |
 | 1.8 | Décembre 2026 | | Division du foncier (Menko SARL) : rattachement automatique et réaffectation |
 | 1.9 | Décembre 2026 | | Filtre par division étendu à tous les états, option « Pièces sans division » |
+
+### Changement d'année ou de division
+Le choix de l'année ou de la division, en haut de la page, recalcule l'onglet ouvert (Comptes tiers avec son sous-onglet, Relations intragroupe, Rapprochement, Versements, Brouillards, Clôture, Bilan d'ouverture, Amortissements). La déclaration de TVA s'ouvre sur la division choisie.
