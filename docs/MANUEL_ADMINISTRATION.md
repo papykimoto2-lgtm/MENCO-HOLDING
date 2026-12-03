@@ -128,7 +128,7 @@ Enregistrer avec **💾 Tout enregistrer**.
 
 ### ADM-10 — Manuels et diagrammes
 
-**Où** : Paramètres › Manuels & flux. Choisir un manuel pour afficher ses diagrammes ; ouvrir le PDF.
+**Où** : Paramètres › Manuels & flux. Choisir un manuel pour afficher ses diagrammes ; ouvrir le PDF. Le manuel **FOR-COM** (formation des commerciaux) a un bouton **📖 Lire** : il affiche le texte adapté à l'entreprise (seuil d'immobilisation, délai de réservation, mode de commission lus dans les Paramètres).
 
 ## 4. Contrôles
 
