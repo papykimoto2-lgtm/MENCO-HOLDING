@@ -427,3 +427,4 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 | 1.3 | Décembre 2026 | | TVA déclarée, liquidée et reportée par division |
 | 1.4 | Décembre 2026 | | Numérotation des écritures par division |
 | 1.5 | Décembre 2026 | | Assistant d'opération intragroupe, compte 451 surveillé par défaut |
+| 1.6 | Décembre 2026 | | FEC : numérotation des écritures déterministe (date, création, référence, id) |
