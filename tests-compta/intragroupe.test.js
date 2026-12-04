@@ -179,3 +179,64 @@ test('appariement : la date la plus proche l\'emporte, au-delà de 60 jours rien
     assert.deepEqual(r.seuls, ['LOIN']);
   } finally { await app.fermer(); }
 });
+
+/* Assistant d'opération : appel serveur atomique (supabase/intragroupe_miroir.sql) et repli local. */
+async function passerOperation(page, reponse) {
+  return page.evaluate(async function (reponse) {
+    DATA.divisions = [{ id: 'd1', nom: 'Div 1', num_ref: 1 }, { id: 'd2', nom: 'Div 2', num_ref: 2 }];
+    DATA.ecritures = []; window.__sync = []; window.__toasts = []; window.__appels = [];
+    SB.url = 'https://x.supabase.co'; SB.key = 'k';
+    window.fetch = async function (u, o) {
+      window.__appels.push({ u: String(u), corps: o && o.body ? JSON.parse(o.body) : null });
+      if (reponse === 'reseau') throw new TypeError('network');
+      return new Response(JSON.stringify(reponse.corps), { status: reponse.status, headers: { 'Content-Type': 'application/json' } });
+    };
+    igOuvrir();
+    const set = function (id, v) { document.getElementById(id).value = v; };
+    set('ig-type', 'treso'); igBascule(); set('ig-a', 'd1'); set('ig-b', 'd2'); set('ig-mt', '1000000'); set('ig-lib', 'Avance');
+    set('ig-la', '4512'); set('ig-lb', '4511'); set('ig-ta', '521'); set('ig-tb', '521');
+    await igEnregistrer();
+    return { ecr: DATA.ecritures.map(function (e) { return { id: e.id, ref: e.ref, div: e.division, intra_id: e.intra_id, contre: e.intra_contrepartie }; }),
+      rpc: window.__appels.filter(function (a) { return a.u.indexOf('/rpc/passer_operation_intragroupe') > 0; }), sync: window.__sync.filter(function (x) { return x.t === 'pi_ecritures'; }), toasts: window.__toasts.join(' | ') };
+  }, reponse);
+}
+
+test('assistant : serveur OK → pièces locales = pièces serveur (id, référence, intra_id), aucun renvoi', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await passerOperation(app.page, { status: 200, corps: { intra_id: 'ig_1', id_a: 'ecr_ig_a', ref_a: 'JL-2026-D1-00007', id_b: 'ecr_ig_b', ref_b: 'JL-2026-D2-00003', montant: 1000000 } });
+    assert.equal(r.rpc.length, 1, r.toasts);
+    assert.equal(r.rpc[0].corps.p_montant, 1000000); assert.equal(r.rpc[0].corps.p_liaison_a, '4512'); assert.equal(r.rpc[0].corps.p_treso_b, '521');
+    assert.deepEqual(r.ecr.map(function (e) { return [e.id, e.ref, e.div, e.intra_id, e.contre]; }),
+      [['ecr_ig_a', 'JL-2026-D1-00007', 'd1', 'ig_1', 'ecr_ig_b'], ['ecr_ig_b', 'JL-2026-D2-00003', 'd2', 'ig_1', 'ecr_ig_a']]);
+    assert.equal(r.sync.length, 0, 'déjà au serveur : pas de second envoi');
+  } finally { await app.fermer(); }
+});
+
+test('assistant : refus du serveur (exercice clos…) → aucune pièce locale, message affiché', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await passerOperation(app.page, { status: 400, corps: { code: 'P0001', message: 'Exercice 2026 clôturé : écriture verrouillée' } });
+    assert.equal(r.ecr.length, 0);
+    assert.match(r.toasts, /clôturé/);
+  } finally { await app.fermer(); }
+});
+
+test('assistant : fonction absente (404) → repli local, numérotation locale et synchro habituelle', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await passerOperation(app.page, { status: 404, corps: { message: 'not found' } });
+    assert.equal(r.ecr.length, 2);
+    assert.match(r.ecr[0].ref, /^JL-\d{4}-D1-00001$/); assert.match(r.ecr[1].ref, /^JL-\d{4}-D2-00001$/);
+    assert.equal(r.sync.length, 2);
+  } finally { await app.fermer(); }
+});
+
+test('assistant : réseau coupé pendant l\'appel → résultat incertain, rien de créé localement (pas de doublon possible)', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await passerOperation(app.page, 'reseau');
+    assert.equal(r.ecr.length, 0);
+    assert.match(r.toasts, /incertain/);
+  } finally { await app.fermer(); }
+});

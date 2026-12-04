@@ -410,11 +410,12 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 | Avance ou remboursement de trésorerie | D liaison / C trésorerie | D trésorerie / C liaison |
 | Refacturation de charges ou prestation | D liaison TTC / C produit HT / C TVA collectée | D charge HT / D TVA déductible / C liaison TTC |
 
+- **En ligne**, l'assistant appelle la fonction serveur `passer_operation_intragroupe` (`supabase/intragroupe_miroir.sql`) : les deux pièces sont créées ensemble ou pas du tout. Fonction non installée, session sans droit ou hors ligne : repli local, synchronisation habituelle. Réseau coupé pendant l'appel : résultat incertain, contrôler le registre avant de recommencer.
 - Mêmes date, montant et libellé ; `intra_id` commun ; numérotation propre à chaque division ; pièces en brouillard, visées par chaque entité.
 - Refus si les deux divisions sont identiques, si l'exercice d'une des deux est clos, ou si le montant est nul.
 - La TVA déductible de B suit le circuit normal : enregistrer la FNE de A dans « Justif. TVA ».
 - Bandeau d'alerte : pièces sur comptes de liaison saisies hors assistant (contrepartie non garantie). La matrice de réciprocité reste le contrôle de fond.
-- Le compte **451 Groupe et associés** (seul compte de liaison du plan interne) est surveillé par défaut. Créer un compte de détail (ex. 4511) au Paramétrage si besoin. Comptes à valider avec l'expert-comptable.
+- Le compte **451 Groupe et associés** (seul compte de liaison du plan interne) est surveillé par défaut. Comptes de détail fournis : **4511** (société mère / holding), **4512** (filiales et sociétés apparentées) ; **585** Virements de fonds (transit). Intérêts : **661** (charge), **761** (produit). Un plan comptable déjà figé par import « remplacer » ne reçoit pas ces comptes : les créer au Paramétrage. Comptes à valider avec l'expert-comptable.
 - Non traité : élimination des marges internes (stocks, cessions d'immobilisations), à saisir en élimination manuelle.
 
 ### Versements, frais de souscription et ventes (règles métier)
