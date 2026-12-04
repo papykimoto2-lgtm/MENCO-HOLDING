@@ -41,3 +41,25 @@ test('cartographie des flux : le bouton de l\'onglet remplit le panneau', async 
     assert.ok(r.indexOf('BS') !== -1 && r.indexOf('Comptes débités') !== -1);
   } finally { await app.fermer(); }
 });
+
+test('cartographie : filtre par module, vue réappro (libellé) et contrôle 585', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(function () {
+      DATA.ecritures = [
+        { id: 'a', ref: 'BS-1', date: '2026-03-01', division: 'd1', libelle: 'virement interne caisse : vers X', compte_debit: '585', compte_credit: '571', montant: 1000 },
+        { id: 'b', ref: 'BE-1', date: '2026-03-01', division: 'd1', libelle: 'virement interne caisse : reçu', compte_debit: '571', compte_credit: '585', montant: 700 },
+        { id: 'c', ref: 'BS-2', date: '2026-03-02', division: 'd1', libelle: 'achat', compte_debit: '605', compte_credit: '571', montant: 50 },
+        { id: 'd', ref: 'VRS-1', date: '2026-03-02', division: 'd1', libelle: 'versement', compte_debit: '571', compte_credit: '419', montant: 80 }
+      ];
+      return { caisse: _cartoCalcul('2026', '', 'caisse').map(function (x) { return x.flux + ':' + x.pieces; }),
+        ventes: _cartoCalcul('2026', '', 'ventes').map(function (x) { return x.flux; }),
+        reappro: _cartoCalcul('2026', '', 'reappro').map(function (x) { return x.flux + ':' + x.pieces; }),
+        k: _carto585('2026', '') };
+    });
+    assert.deepEqual(r.caisse, ['BE:1', 'BS:2']);
+    assert.deepEqual(r.ventes, ['VRS']);
+    assert.deepEqual(r.reappro, ['BE:1', 'BS:1']);
+    assert.equal(r.k.ecart, 300);
+  } finally { await app.fermer(); }
+});
