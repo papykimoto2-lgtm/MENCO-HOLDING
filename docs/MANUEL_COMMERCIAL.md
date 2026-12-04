@@ -131,3 +131,7 @@ Pipeline → vue Parcelles : bouton **⚖ Comparer** sur 2 à 3 lots, puis **Com
 ## Lien compte utilisateur → commercial
 
 Ma journée → Direction → tableau des objectifs : colonne **Compte utilisateur**. Lie un compte à un commercial (un compte = un commercial ; doublon refusé). Priorité : lien explicite, puis e-mail, puis nom. Stocké sur la fiche employé (`compte_id`). Aucun SQL.
+
+## État des versements : tableau, tri, impression
+
+Paiements → 🖨️ État des versements. Le tableau s'affiche dans la fenêtre dès le choix de la période / du souscripteur. **Tri** : date décroissante (défaut), date croissante, ou souscripteur A→Z puis date. Boutons : **🖨️ Imprimer** (impression directe) et **📄 Télécharger le PDF**. Le PDF suit le tri choisi ; sous-totaux par souscripteur uniquement avec le tri « Souscripteur ».
