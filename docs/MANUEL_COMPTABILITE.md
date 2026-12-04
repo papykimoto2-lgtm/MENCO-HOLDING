@@ -410,6 +410,7 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 | Avance ou remboursement de trésorerie | D liaison / C trésorerie | D trésorerie / C liaison |
 | Refacturation de charges ou prestation | D liaison TTC / C produit HT / C TVA collectée | D charge HT / D TVA déductible / C liaison TTC |
 
+- **En ligne**, l'assistant appelle la fonction serveur `passer_operation_intragroupe` (`supabase/intragroupe_miroir.sql`) : les deux pièces sont créées ensemble ou pas du tout. Fonction non installée, session sans droit ou hors ligne : repli local, synchronisation habituelle. Réseau coupé pendant l'appel : résultat incertain, contrôler le registre avant de recommencer.
 - Mêmes date, montant et libellé ; `intra_id` commun ; numérotation propre à chaque division ; pièces en brouillard, visées par chaque entité.
 - Refus si les deux divisions sont identiques, si l'exercice d'une des deux est clos, ou si le montant est nul.
 - La TVA déductible de B suit le circuit normal : enregistrer la FNE de A dans « Justif. TVA ».
