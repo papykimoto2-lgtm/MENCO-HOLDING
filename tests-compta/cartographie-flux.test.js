@@ -28,3 +28,16 @@ test('cartographie des flux : regroupe par préfixe de référence, comptes 3 ch
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
+
+test('cartographie des flux : le bouton de l\'onglet remplit le panneau', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(function () {
+      DATA.ecritures = [{ id: 'a', ref: 'BS-1', date: new Date().getFullYear() + '-03-01', division: 'd1', compte_debit: '605', compte_credit: '571', montant: 10 }];
+      var b = document.querySelector('button[onclick*="\'cartographie\'"]');
+      b.click();
+      return document.getElementById('tab-compta-cartographie').innerHTML;
+    });
+    assert.ok(r.indexOf('BS') !== -1 && r.indexOf('Comptes débités') !== -1);
+  } finally { await app.fermer(); }
+});
