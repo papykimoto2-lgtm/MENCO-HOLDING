@@ -414,7 +414,7 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 - Refus si les deux divisions sont identiques, si l'exercice d'une des deux est clos, ou si le montant est nul.
 - La TVA déductible de B suit le circuit normal : enregistrer la FNE de A dans « Justif. TVA ».
 - Bandeau d'alerte : pièces sur comptes de liaison saisies hors assistant (contrepartie non garantie). La matrice de réciprocité reste le contrôle de fond.
-- Le compte **451 Groupe et associés** (seul compte de liaison du plan interne) est surveillé par défaut. Créer un compte de détail (ex. 4511) au Paramétrage si besoin. Comptes à valider avec l'expert-comptable.
+- Le compte **451 Groupe et associés** (seul compte de liaison du plan interne) est surveillé par défaut. Comptes de détail fournis : **4511** (société mère / holding), **4512** (filiales et sociétés apparentées) ; **585** Virements de fonds (transit). Intérêts : **661** (charge), **761** (produit). Un plan comptable déjà figé par import « remplacer » ne reçoit pas ces comptes : les créer au Paramétrage. Comptes à valider avec l'expert-comptable.
 - Non traité : élimination des marges internes (stocks, cessions d'immobilisations), à saisir en élimination manuelle.
 
 ### Versements, frais de souscription et ventes (règles métier)
