@@ -46,6 +46,25 @@
 1. **Bibliothèque de plans** : classer les plans par projet.
 2. **Éditeur de plans** : tracer ou reprendre un plan ; les quantités alimentent la nomenclature du DQE.
 
+### CON-02 bis — Échange avec SketchUp
+
+**Où** : Conception › Éditeur › **🧊 SketchUp**.
+
+| Sens | Action | Résultat |
+|---|---|---|
+| **ERP → SketchUp** | **DXF 3D (calques)** | Un calque par type d'élément (bâtiments, voirie, lots, murs, VRD…). SketchUp Pro : Fichier › Importer › AutoCAD, unité **mètres** |
+| **ERP → SketchUp** | **STL** | Maillage unique. SketchUp Pro ou Web : Fichier › Importer › STL, unité **mètres** |
+| **SketchUp → ERP (3D)** | Fichier **.obj** ou **.stl** | Le modèle est posé dans la vue 3D, déplaçable (X, Y, Z, rotation, échelle) et enregistré avec le plan |
+| **SketchUp → ERP (2D)** | DXF/DWG exporté de SketchUp ou LayOut | Passer par **📥 Importer** (fond de plan calibré, conversion des calques) |
+
+**Règles**
+
+1. L'export reprend exactement ce que montre la vue 3D. Un plan vide n'exporte rien.
+2. Import 3D limité à **20 000 triangles** par plan. Au-delà, simplifier dans SketchUp puis réexporter.
+3. Dans SketchUp, exporter l'OBJ en choisissant l'unité du modèle. Contrôler l'emprise affichée par l'ERP ; corriger l'unité ou l'axe vertical si elle est incohérente.
+4. Le modèle importé est un habillage visuel : il n'alimente ni les surfaces ni le DQE.
+5. Format **glTF/GLB**, **SKP** et **DAE** non lus pour l'instant.
+
 ### CON-03 — Permis de construire
 
 **Où** : **+ Nouveau permis**.
@@ -95,3 +114,4 @@
 | Version | Date | Objet |
 |---|---|---|
 | 1.0 | Octobre 2026 | Création |
+| 1.1 | Décembre 2026 | CON-02 bis : échange SketchUp (export DXF 3D / STL, import OBJ / STL) |
