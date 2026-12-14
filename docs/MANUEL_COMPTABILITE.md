@@ -587,3 +587,7 @@ Un bien cédé en interne, cédé à un tiers, en litige ou déjà souscrit n'es
 - **Souscription** : lot cédé (interne ou tiers) ou en litige refusé ; absent de la liste des lots.
 - **Cession interne** : parcelles déjà cédées à un tiers et lots cédés/souscrits exclus.
 - N° de dossier : plus grand numéro existant + 1.
+
+## Cession à un partenaire financier
+
+Foncier › Cessions › Nouvelle cession › « Partenaire financier » : choisir la fiche (module Financiers partenaires). Identité (physique ou morale), contact et représentant pré-remplis ; lien `financier_id` conservé sur la cession. Rappel affiché : engagement, versé, cessions déjà conclues.
