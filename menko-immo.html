@@ -7420,6 +7420,7 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
                 <div style="display:flex;gap:8px;">
                   <button class="btn btn-secondary btn-sm" onclick="confirmReinitMotsDePasse()" title="Réinitialise les mots de passe de tous les utilisateurs">🔑 Réinitialiser les mots de passe</button>
                   <button class="btn btn-secondary btn-sm" onclick="auditerAccesUtilisateurs()" title="Compare le paramétrage des rôles entre ce poste et le cloud, et diagnostique les utilisateurs privés de modules">🔍 Auditer les accès</button>
+                  <button class="btn btn-secondary btn-sm" onclick="secCtlOuvrir()" title="Mots de passe faibles, trop d'admins, comptes dormants, logins en double">🔎 Contrôles sécurité</button>
                   <button class="btn btn-primary btn-sm" onclick="openUserModal()">+ Nouvel utilisateur</button>
                 </div>
               </div>
@@ -131252,6 +131253,59 @@ function btDiagnostic() {
       corr: 'Soumettre les lignes à valider, supprimer celles devenues inutiles.' }
   ];
 }
+/* ── Contrôles Sécurité des accès : détection, cause, correction proposée (rien d'automatique) ── */
+function secDiagnostic() {
+  var U = (DATA.users || []), actifs = U.filter(function (u) { return u.statut !== 'inactif'; });
+  var admins = actifs.filter(function (u) { return u.role === 'admin'; });
+  var faibles = actifs.filter(function (u) { return u.pwd_algo !== 'pbkdf2'; });
+  var dormants = actifs.filter(function (u) { return !u.derniere_connexion; });
+  var parLogin = {}; U.forEach(function (u) { var k = String(u.login || '').trim().toLowerCase(); if (k) (parLogin[k] = parLogin[k] || []).push(u); });
+  var doublons = Object.keys(parLogin).filter(function (k) { return parLogin[k].length > 1; }).map(function (k) { return parLogin[k]; });
+  var nbAdm = admins.length, seuil = Math.max(2, Math.ceil(actifs.length * 0.2));
+  var noms = function (a) { return a.map(function (u) { return u.nom || u.login; }).join(', '); };
+  return [
+    { code: 'S8', gr: 'haute', titre: 'Mots de passe hors PBKDF2', nb: faibles.length, ids: faibles.map(function (u) { return u.id; }), forcer: true,
+      detail: noms(faibles), cause: 'Comptes créés ou réinitialisés avant le passage à PBKDF2 : le hash stocké est faible et plus facile à casser.',
+      corr: 'Forcer le changement du mot de passe : le nouveau est posé en PBKDF2 (210 000 itérations) à la première connexion.' },
+    { code: 'S9', gr: 'moyenne', titre: 'Trop d\'administrateurs', nb: nbAdm > seuil ? nbAdm : 0, ids: [], forcer: false,
+      detail: nbAdm + ' admin(s) sur ' + actifs.length + ' actifs (seuil conseillé ' + seuil + ') : ' + noms(admins), cause: 'Rôle admin attribué par commodité : chaque admin accède aux paramètres, utilisateurs et clôtures.',
+      corr: 'Réserver admin à 2 ou 3 personnes. Basculer les autres vers un rôle métier (comptable, commercial…) via la fiche utilisateur.' },
+    { code: 'S10', gr: 'moyenne', titre: 'Comptes actifs jamais connectés', nb: dormants.length, ids: dormants.map(function (u) { return u.id; }), forcer: false,
+      detail: noms(dormants), cause: 'Comptes créés mais jamais utilisés (ou dont la date de connexion n\'est pas remontée) : surface d\'attaque inutile.',
+      corr: 'Vérifier avec chaque responsable : désactiver les comptes inutiles (bouton statut de la fiche), sinon forcer le changement du mot de passe.' },
+    { code: 'S10b', gr: 'haute', titre: 'Identifiants (login) en double', nb: doublons.length, ids: [], forcer: false,
+      detail: doublons.map(function (g) { return g[0].login + ' (' + g.length + ')'; }).join(' · '), cause: 'Même login saisi plusieurs fois, avec une casse différente : la connexion tombe sur l\'un ou l\'autre.',
+      corr: 'Renommer ou désactiver les doublons depuis la fiche utilisateur.' }
+  ];
+}
+function secCtlOuvrir() { openModal('modal-sec-ctl'); secCtlRender(); }
+function secCtlRender() {
+  var box = document.getElementById('secctl-corps'); if (!box) return;
+  var E = escHtml, gc = { haute: '#F59E0B', moyenne: '#3B82F6' };
+  var D = secDiagnostic().filter(function (x) { return x.nb; });
+  box.innerHTML = '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Anomalies constatées, cause probable et correction proposée. Rien n\'est modifié sans votre action et votre confirmation.</div>'
+    + (D.length ? D.map(function (x) {
+      return '<div class="card" style="padding:12px;margin-bottom:8px;border-left:4px solid ' + gc[x.gr] + ';"><strong>' + x.code + ' · ' + E(x.titre) + '</strong> <span style="color:' + gc[x.gr] + ';font-weight:700;">' + x.gr + ' · ' + x.nb + '</span>'
+        + (x.detail ? '<div style="font-size:12px;margin-top:4px;">' + E(x.detail) + '</div>' : '') + '<div style="font-size:12px;margin-top:6px;"><strong>Cause probable :</strong> ' + E(x.cause) + '</div><div style="font-size:12px;margin-top:4px;"><strong>Correction proposée :</strong> ' + E(x.corr) + '</div>'
+        + (x.forcer ? '<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="secForcerChangement(\'' + x.code + '\')">Forcer le changement de mot de passe (' + x.nb + ')</button></div>' : '') + '</div>';
+    }).join('') : '<div style="color:#10B981;padding:12px 0;">✅ Aucune anomalie.</div>');
+}
+async function secForcerChangement(code) {
+  if (!hasRole('admin')) { toast('⛔ Réservé aux administrateurs.', 'error'); return; }
+  var x = secDiagnostic().filter(function (d) { return d.code === code && d.forcer; })[0]; if (!x || !x.ids.length) return;
+  var cibles = DATA.users.filter(function (u) { return x.ids.indexOf(u.id) >= 0 && !(APP.currentUser && u.id === APP.currentUser.id); });
+  if (!cibles.length) { toast('Aucun compte concerné.', 'info'); return; }
+  if (!confirm('Forcer le changement de mot de passe à la prochaine connexion de ' + cibles.length + ' utilisateur(s) ?\n\n' + cibles.map(function (u) { return '• ' + (u.nom || u.login); }).join('\n'))) return;
+  var now = new Date().toISOString();
+  for (var i = 0; i < cibles.length; i++) {
+    var u = cibles[i]; u.must_change = true; u._modifie = now;
+    await dbPut('users', u);
+    if (typeof syncToSupabase === 'function') syncToSupabase('pi_users', u);
+    await ajouterHistorique('user', u.id, 'must_change', 'Changement de mot de passe forcé (' + code + ') par ' + ((APP.currentUser && APP.currentUser.nom) || '?'));
+  }
+  secCtlRender();
+  toast('✅ ' + cibles.length + ' compte(s) : changement forcé à la prochaine connexion', 'success');
+}
 function btCtlOuvrir(onglet) { _btCtl.onglet = onglet || 'diagnostic'; openModal('modal-bt-ctl'); btCtlRender(); }
 function btCtlOnglet(o) { _btCtl.onglet = o; btCtlRender(); }
 function btCtlCsv() {
@@ -164176,6 +164230,14 @@ goTo = function(page) {
     <div class="modal-header"><h3>🔎 Contrôles Ventes</h3><button class="btn btn-secondary btn-icon" onclick="closeModal('modal-ventes-ctl')">✕</button></div>
     <div class="modal-body"><div id="ventesctl-corps"></div></div>
     <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('modal-ventes-ctl')">Fermer</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-sec-ctl">
+  <div class="modal" style="max-width:900px;width:96vw;">
+    <div class="modal-header"><h3>🔎 Contrôles Sécurité des accès</h3><button class="btn btn-secondary btn-icon" onclick="closeModal('modal-sec-ctl')">✕</button></div>
+    <div class="modal-body"><div id="secctl-corps"></div></div>
+    <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('modal-sec-ctl')">Fermer</button></div>
   </div>
 </div>
 
