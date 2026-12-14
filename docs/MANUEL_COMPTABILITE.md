@@ -418,6 +418,42 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 - Le compte **451 Groupe et associés** (seul compte de liaison du plan interne) est surveillé par défaut. Comptes de détail fournis : **4511** (société mère / holding), **4512** (filiales et sociétés apparentées) ; **585** Virements de fonds (transit). Intérêts : **661** (charge), **761** (produit). Un plan comptable déjà figé par import « remplacer » ne reçoit pas ces comptes : les créer au Paramétrage. Comptes à valider avec l'expert-comptable.
 - Non traité : élimination des marges internes (stocks, cessions d'immobilisations), à saisir en élimination manuelle.
 
+### Cession interne d'une parcelle en stock (Menko SARL → Menko Building)
+
+Fonction serveur `passer_cession_interne_parcelle` (`supabase/intragroupe_cession_parcelle.sql`, appliquée en production le 14/12/2026 après essai sur branche). Bouton : **Comptabilité → Intragroupe → Registre des flux → ➕ Opération intragroupe**, nature « Cession interne d'une parcelle en stock ». Deux pièces miroir en brouillard, atomiques, même `intra_id` que le registre intragroupe.
+
+| Pièce | Écritures |
+|---|---|
+| Cédant (Menko SARL) | D liaison TTC / C **7013** produit HT / C TVA collectée ; D **6031** / C stock **3111** (coût de revient sorti) |
+| Acquéreur (Menko Building) | D **6013** achat HT / D TVA déductible / C liaison TTC ; D stock **3111** / C **6031** (entrée au prix de cession) |
+
+- Le terrain reste **en stock** chez l'acquéreur (promoteur-constructeur) : jamais en classe 22.
+- Prix de marché exigé (parties liées). Prix sous le coût de revient : alerte « justifier le prix ».
+- Refus : divisions identiques, coût de revient absent, compte de la mauvaise classe (stock 3x, variation 603x, produit 70x, achat 60x), TVA sans comptes, date future.
+- **Marge interne** (prix − coût) tracée sur les deux pièces (`intra_marge`) ; vue `v_intragroupe_marge_stock` : à **éliminer en consolidation** tant que le stock n'est pas vendu hors groupe.
+- Contrôle : `v_intragroupe_reciprocite` doit rester vide.
+- Non couvert : droits de mutation et frais de conservation foncière (D7 de la note expert-comptable), encours de construction chez Menko Building (34/734).
+- Comptes (liaison 451x vs 4112/4012, 7013/6013) : à valider avec l'expert-comptable.
+
+### Encours de construction (34 / 734)
+
+**Comptabilité → Régularisations de fin d'exercice → 🏗️ Encours de construction.** Les charges de construction restent en classe 6, rattachées au programme (`programme_id`). Au 31 décembre, l'assistant constate le **stock final** de chaque programme.
+
+| Élément | Règle |
+|---|---|
+| Stock final | Charges incorporables cumulées du programme − coût de construction des lots vendus, plancher 0 |
+| Coût d'un lot vendu | `lot._coutBati`, à défaut `lot.cout_revient`. Lots « terrain » ignorés (déstockage propre) |
+| Constatation (31/12) | D stock **34x** / C variation **734** ; programme « terminé » : D **36x** / C **736** |
+| Extourne (1er janvier N+1) | Écriture inverse, passée avec la constatation. Le résultat reçoit charges − variation du stock |
+| Charges exclues par défaut | 601 achat de terrain, 603, 64, 65, 67, 69 (`DATA.params.encours_exclus` pour changer) |
+| Terrain | Non incorporé : il reste en stock 3111 jusqu'à sa vente |
+
+- Comptes : Paramètres → Comptes par défaut (`encours_stock`, `encours_variation`, `produits_finis_stock`, `produits_finis_variation`). Les classes sont contrôlées : stock en 3x, variation en 73x. Un compte 712 est refusé.
+- Écritures en brouillard, idempotentes (relancer met à jour, jamais de doublon). Pièce visée ou exercice clos : jamais modifiée (contre-passer).
+- Alerte « lot(s) sans coût » : un lot vendu sans coût de revient ne réduit pas le stock, qui est alors surévalué.
+- **Incohérence du plan comptable par défaut** : il utilise 331 (produits en cours), 341 (produits finis), 351, 361 et 712 (variation). Dans le SYSCOHADA révisé, 34 = produits en cours, 36 = produits finis, 73 = variation des stocks de biens produits, 71 = subventions. Ces comptes existants ne sont pas modifiés. Les écritures d'entrée de stock des lots fonciers (`stock_lots_*`) les utilisent encore. À aligner avec l'expert-comptable (décision D12).
+- Non traité : charges sans `programme_id` (hors encours), frais financiers incorporés, terrain incorporé à l'encours, produit à l'avancement avec coût à l'avancement.
+
 ### Versements, frais de souscription et ventes (règles métier)
 
 | Situation | Écriture |
@@ -514,3 +550,99 @@ Les régularisations saisies avant cette version n'ont pas de division : elles a
 - Fin de période : Comptabilité › Régularisations › **Produit à l'avancement**. Pour chaque programme : avancement calculé (dernière situation de chaque marché, pondérée par le montant) modifiable, date, « Constater ». L'écriture OD (477 / produit) ne passe que l'écart ; un avancement revu à la baisse passe l'écriture inverse. Rejouer à la même date remplace l'écriture.
 - Supprimer la vente supprime aussi ses écritures d'avancement. Les ventes déjà comptabilisées à la vente ne changent pas.
 - Hors périmètre : sortie du coût de revient des logements (pas de compte de stock logement) ; à arbitrer avec le cabinet pour la méthode retenue.
+
+## Parcelle acquise par convention : contrepartie en nature
+
+Les propriétaires cèdent des lots au promoteur (l'opérateur reçoit des lots et n'en remet pas) en échange de la viabilisation de leur part. C'est un échange : le promoteur n'acquiert pas à prix zéro.
+
+**Coût d'acquisition des lots reçus** = valeur de la contrepartie (viabilisation due) + prix en numéraire + frais directs (mutation, bornage, notaire).
+
+| Saisie (Foncier › Parcelle › Financier) | Valeur |
+|---|---|
+| Viabilisation due aux propriétaires | Coût estimé des travaux promis ; à défaut, juste valeur des lots reçus |
+| Justificatif | Obligatoire : convention, expertise ou prix de marché |
+
+**Écriture d'acquisition** (stock ou immobilisation) : débit stock / achat (ou 22) pour le coût total ; crédit contrepartie acquisition pour la part en numéraire ; crédit **contrepartie en nature** (Paramètres › Comptes par défaut, compte 4xx : dette envers les propriétaires) pour la part en nature. Sans compte dédié : repli sur la contrepartie acquisition.
+
+**Exécution** (fiche parcelle › Financier › « ➕ Constater l'exécution ») : viabilisation réalisée = D 4xx contrepartie en nature / C 706 (compte « Produit de la viabilisation », Paramètres). Brouillons ; montant ≤ reste dû ; exercice clos ou pièce visée refusés ; annulation (✕) supprime le règlement et son écriture. TVA sur l'échange (livraison à soi-même) : à valider avec l'expert-comptable.
+
+**Surface reçue par l'opérateur** (fiche parcelle › Identification) : pour une parcelle de convention, part cédée par les propriétaires (≤ superficie totale). Vide : surface totale. Elle sert de base au prorata du coût de revient (cession à un tiers, cession interne à une division) et à la surface disponible à la cession.
+
+## Cession interne de plusieurs biens en une opération
+
+Comptabilité › Intragroupe › ➕ Opération intragroupe › « Cession interne d'une parcelle en stock ». La division émettrice fixe la liste : parcelles non morcelées en stock (filière foncière) et lots / îlots non vendus de ses programmes. Recherche, cases à cocher, « Tout cocher (affichés) » (150 biens maximum affichés).
+
+- Lot : cédé en entier. Parcelle : surface cédée modifiable (coût au prorata de la surface détenue par l'opérateur). Coût de revient modifiable par bien (obligatoire).
+- Totaux (surface, coût) calculés ; le prix de cession HT est global. Une seule paire de pièces miroir (cédant / acquéreur) ; les biens (identifiant, surface, coût) sont tracés sur les deux pièces.
+- Chaque bien est marqué cédé (`cession_interne`) ; la surface restante d'une parcelle reste proposée.
+- Le morcellement d'une parcelle non morcelée cédée est réalisé par l'entité acquéreuse.
+- Serveur : fonction v2 `passer_cession_interne_parcelle(…, p_biens)` (supabase/intragroupe_cession_parcelle.sql), **non appliquée** tant que la migration n'est pas passée ; en attendant, l'opération à plusieurs biens est enregistrée localement.
+
+## Disponibilité des biens : cession tiers, souscription, cession interne
+
+Un bien cédé en interne, cédé à un tiers, en litige ou déjà souscrit n'est plus proposé ni accepté ailleurs.
+
+- **Cession à un tiers** : sources = parcelles, lots, îlots (tous les lots disponibles de l'îlot). Surface, nombre de lots calculés pour lots/îlots. Refus si prix ≤ 0, encaissé > prix, date invalide, surface > disponible (cessions tiers et cessions intragroupe déduites).
+- **Marquage** : lots cédés à un tiers portent `cession_tiers`. Libérés à la résiliation ou suppression. `superficie_cedee` recalculée depuis les cessions actives.
+- **Souscription** : lot cédé (interne ou tiers) ou en litige refusé ; absent de la liste des lots.
+- **Cession interne** : parcelles déjà cédées à un tiers et lots cédés/souscrits exclus.
+- N° de dossier : plus grand numéro existant + 1.
+
+## Cession à un partenaire financier
+
+Foncier › Cessions › Nouvelle cession › « Partenaire financier » : choisir la fiche (module Financiers partenaires). Identité (physique ou morale), contact et représentant pré-remplis ; lien `financier_id` conservé sur la cession. Rappel affiché : engagement, versé, cessions déjà conclues.
+
+## Souscripteur : libération d'un lot, suppression, contrôles
+
+- **Retrait d'un lot ou suppression d'un souscripteur** : la vente comptabilisée (produit, reclassement des acomptes, avancement) est supprimée, le lot repasse « disponible » (client, date de vente et de réservation effacés, historique conservé).
+- **Garde de période** : refus si la vente ou un versement est dans une pièce visée ou un exercice clos. Contre-passer d'abord (Comptabilité › Journal), ou résilier pour garder l'historique.
+- **Lot « vendu »** : ne repasse pas « réservé » si sa vente est visée ou en exercice clos.
+- **Contrôles à l'enregistrement** : apport ≤ montant total, durée 1–600 mois, date de souscription non future ; disponibilité des lots (cédé, litige) et date de souscription manquante signalées.
+- **Tiers de la vente** : pour une souscription multi-lots, chaque lot est rattaché à son souscripteur.
+
+## Vente d'un lot : montant du contrat, réparti par lot
+
+La vente (D 4111 / C produit, + TVA le cas échéant) est constatée au **montant du contrat** du souscripteur (`montant_total`), et non plus au prix catalogue du lot.
+
+- **Plusieurs lots** : le contrat est réparti au prorata des prix catalogue ; le dernier lot reçoit le reste (la somme égale exactement le contrat).
+- **Sans montant de contrat** : prix catalogue.
+- **TVA** : même convention TTC / HT que le prix catalogue du lot (cases « prix TTC » du lot) ; la base est le montant du contrat.
+- **Traçabilité** : la pièce porte `prix_source` (contrat / catalogue) et `prix_catalogue`.
+- **Contrat modifié** : la vente se met à jour tant qu'elle n'est pas visée. Pièce visée ou exercice clos : elle n'est pas réécrite, l'écart est signalé (contre-passer pour corriger).
+- À valider par l'expert-comptable : traitement des remises et des modifications facturées dans `montant_total`.
+
+## Versements : contrôles de saisie et imputation par lot
+
+- Montant strictement positif ; date non future ; trop-perçu (au-delà du reste dû au contrat) soumis à confirmation. Frais de souscription exclus du calcul.
+- Souscripteur à plusieurs lots : champ « Lot concerné ». Sans choix, le versement est ventilé entre les lots au prorata des prix (dernier lot = reste). L'écriture porte une ligne client par lot et `repartition`. Le reclassement 419 → 4111 se fait lot par lot sur sa part.
+- Modification d'un versement : changement de client ou de lot → rattachement (programme, lot) et écriture suivent le nouveau souscripteur. L'ancien souscripteur voit son statut de lot (seuil) et son reclassement d'avances recalculés.
+
+## Commissions et apporteurs : contrôles
+
+- Droit « Paiements » (modification) exigé pour régler ou annuler une commission.
+- Règlement en espèces : choix de la caisse, session du jour ouverte, solde suffisant, bon de sortie ventilé lié à l'écriture de règlement (aucune seconde écriture). Plafond espèces contrôlé (par commission, ou sur le total d'un bordereau).
+- Exercice du versement clôturé : la charge est constatée à la date du jour (exercice ouvert) et la pièce l'indique ; si le jour est lui aussi clos, la commission reste non comptabilisée. Règlement et extourne refusés si l'exercice en cours est clos.
+- Écritures de commission (charge, règlement, extourne) : lignes avec tiers (apporteur ou commercial) sur le compte 467/468 → grand livre auxiliaire et lettrage. Les écritures antérieures restent sans tiers.
+- Fiche apporteur : taux de 0 % conservé, champ vide = taux global, hors 0–100 % refusé.
+- Portail apporteur : totaux calculés sur `montant_comm` (annulées exclues), commissions payées = versées, tous les lots du dossier affichés.
+
+## Caisse : contrôles complémentaires
+
+- Un bon de sortie créé par le paiement d'une commission « payée » n'est ni modifiable ni supprimable depuis la caisse : annuler le paiement depuis Commissions.
+- Clôture avec solde théorique négatif : explication obligatoire, session marquée `solde_negatif_cloture`, trace dans l'historique.
+- Serveur (`supabase/caisse_integrite.sql`) : mouvement avec montant > 0, type entrée/sortie, caisse renseignée ; session clôturée non rouvrable, comptage et auteur de clôture figés.
+
+## Utilisateurs : contrôles
+
+- Mots de passe toujours posés en PBKDF2 (création, changement, réinitialisation) ; plus de retour au SHA-256.
+- Identifiant unique sans tenir compte de la casse ; compte désactivé refusé quelle que soit la casse saisie.
+- Dernier administrateur actif : ni supprimé, ni désactivé, ni rétrogradé (application et serveur).
+- `derniere_connexion` renseignée à chaque connexion.
+- Serveur (`supabase/users_integrite.sql`) : un non-administrateur ne peut ni créer, ni supprimer, ni modifier rôle/statut/identifiant ; mot de passe et PIN modifiables par leur seul titulaire. Limite : tant que la politique `pi_users_open_rollback` existe, la clé publique reste exposée en lecture.
+
+## Souscripteurs : contrôles
+
+- Codes d'accès portail : jamais stockés en clair. Seul `genererCodeAcces` en crée un (haché). Les codes en clair restés à côté d'un hash sont purgés au démarrage.
+- Suppression d'un souscripteur refusée s'il a des versements ou une commission payée : supprimer d'abord chaque versement (Paiements) ou résilier.
+- Création : numéro de pièce d'identité obligatoire (KYC) ; une même pièce ne peut figurer sur deux fiches.
+- Serveur (`supabase/clients_integrite.sql`) : nom obligatoire, montant total et apport ≥ 0, apport ≤ montant total.

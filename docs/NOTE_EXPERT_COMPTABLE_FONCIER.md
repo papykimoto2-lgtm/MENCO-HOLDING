@@ -65,6 +65,11 @@ Aucune écriture de vente de lot (produit, classe 7) n'existe : le chiffre d'aff
 ### D11 — Contrôle « charges analytiques d'un programme ↔ bilan de promotion »
 Les deux ne mesurent pas la même chose (stock, calendrier, TVA). Souhaitez-vous un rapprochement et selon quelle règle d'écart acceptable ?
 
+### D12 — Encours de construction et plan comptable des stocks (constat du 14/12/2026)
+L'ERP constate au 31/12 le stock final des travaux en cours par programme (D 34x / C 734, ou 36x / 736 si le programme est terminé), extourné au 1er janvier. Stock = charges de construction cumulées − coût de construction des lots vendus ; terrain non incorporé (reste en 3111).
+- **Questions** : incorporer le terrain à l'encours ? frais financiers (67) incorporés ? quelles charges exclure (64, 65, 69) ? sortie des lots au coût bâti ou au coût de revient complet ?
+- **Plan par défaut non conforme** : l'ERP utilise 331 (produits en cours), 341 (produits finis), 361 et 712 (variation), alors que le SYSCOHADA révisé place les produits en cours en 34, les produits finis en 36 et la variation des stocks de biens produits en 73 (71 = subventions). Aligner le plan et les écritures d'entrée de stock des lots fonciers ?
+
 ## Ce que l'ERP fera selon vos réponses
 
 | Décision | Livraison côté ERP |
