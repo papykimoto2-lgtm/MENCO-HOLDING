@@ -24,3 +24,16 @@ test('l\'aide apparaît dans le parcours foncier', async () => {
   if (r.err) { const alt = await app.page.evaluate(() => { var ids = Array.prototype.map.call(document.querySelectorAll('[id*=parcours]'), (e) => e.id); return ids; }); assert.fail(r.err + ' ' + JSON.stringify(alt)); }
   assert.equal(r.h, true); assert.ok(r.details >= 1);
 });
+
+test('légende des couleurs juste au-dessus du tableau, une pastille par état réel', async () => {
+  const app = await ouvrirApp();
+  const r = await app.page.evaluate(() => {
+    window.toast = function () {}; var root = document.getElementById('fon-parcours-root') || (function () { var d = document.createElement('div'); d.id = 'fon-parcours-root'; document.body.appendChild(d); return d; })();
+    DATA.parcelles = [{ id: 'p1', ref: 'P1', statut: 'prospection' }]; fonParcoursRender();
+    var leg = root.querySelector('[aria-label="Légende des couleurs"]'), h4 = Array.prototype.filter.call(root.querySelectorAll('h4'), (x) => x.textContent === 'Toutes les terres')[0];
+    return { ok: !!leg, apresTitre: !!(h4 && h4.nextElementSibling === leg), pastilles: leg ? leg.querySelectorAll('span[aria-hidden]').length : 0,
+      couleurs: leg ? Array.prototype.map.call(leg.querySelectorAll('span[aria-hidden]'), (x) => x.style.background) : [], attendues: Object.keys(FON_ETATS).map((k) => FON_ETATS[k][1]), texte: leg ? leg.textContent : '' };
+  });
+  assert.equal(r.ok, true); assert.equal(r.apresTitre, true); assert.equal(r.pastilles, 5);
+  assert.equal(r.couleurs.length, r.attendues.length); ['Fait', 'En cours', 'Bloqué', 'À faire', 'Sans objet'].forEach((l) => assert.ok(r.texte.includes(l), l));
+});
