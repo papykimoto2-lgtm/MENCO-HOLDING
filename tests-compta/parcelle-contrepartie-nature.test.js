@@ -83,3 +83,26 @@ test('formulaire : coût total inclut la contrepartie ; justificatif obligatoire
     assert.equal(r.total, '40500000'); assert.equal(r.sans, 0); assert.equal(r.n, 1); assert.equal(r.lots, 40000000); assert.equal(r.justif, 'Convention art. 4'); assert.equal(r.cout, 40500000);
   } finally { await app.fermer(); }
 });
+
+test('surface reçue par l\'opérateur : base du prorata (liste de cession interne, sortie de stock), validée au formulaire', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(async function () {
+      DATA.params.division_fonciere = 'dS'; DATA.ecritures = [];
+      DATA.params.comptes_defaut.cession_produit_stock = '7011';
+      const p = { id: 'ps1', ref: 'P-REC', superficie: 10000, superficie_recue: 4000, traitement_compta: 'stock', prix_acq: 8000000 };
+      DATA.parcelles = [p];
+      const b = _igBiensStock('').filter(function (x) { return x.id === 'ps1'; })[0];
+      const c = { id: 'c1', source_key: 'parcelle:ps1', superficie: 1000, date: '2026-06-30', dossier: 'D1', acquereur: 'X' };
+      const m = await comptabiliserSortieCessionParcelle(c);
+      DATA.parcelles = []; APP.editingId = null; openModal('modal-parcelle');
+      const set = function (id, v) { document.getElementById(id).value = v; };
+      set('parc-ref', 'P-F'); set('parc-regime', 'rural'); set('parc-sf-totale', '5000'); set('parc-sf-recue', '6000'); await saveParcelle(); const refus = DATA.parcelles.length;
+      set('parc-sf-recue', '2000'); await saveParcelle();
+      return { surf: b.surf, cout: b.cout, sortie: m, refus: refus, recue: (DATA.parcelles[0] || {}).superficie_recue, base: fonSuperficieStock({ superficie: 5000 }), plafonne: fonSuperficieStock({ superficie: 3000, superficie_recue: 9000 }) };
+    });
+    assert.equal(r.surf, 4000); assert.equal(r.cout, 8000000); assert.equal(r.sortie, 2000000);
+    assert.equal(r.refus, 0); assert.equal(r.recue, 2000); assert.equal(r.base, 5000); assert.equal(r.plafonne, 3000);
+  } finally { await app.fermer(); }
+});

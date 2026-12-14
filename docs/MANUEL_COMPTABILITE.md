@@ -565,3 +565,5 @@ Les propriétaires cèdent des lots au promoteur (l'opérateur reçoit des lots 
 **Écriture d'acquisition** (stock ou immobilisation) : débit stock / achat (ou 22) pour le coût total ; crédit contrepartie acquisition pour la part en numéraire ; crédit **contrepartie en nature** (Paramètres › Comptes par défaut, compte 4xx : dette envers les propriétaires) pour la part en nature. Sans compte dédié : repli sur la contrepartie acquisition.
 
 **Exécution** (fiche parcelle › Financier › « ➕ Constater l'exécution ») : viabilisation réalisée = D 4xx contrepartie en nature / C 706 (compte « Produit de la viabilisation », Paramètres). Brouillons ; montant ≤ reste dû ; exercice clos ou pièce visée refusés ; annulation (✕) supprime le règlement et son écriture. TVA sur l'échange (livraison à soi-même) : à valider avec l'expert-comptable.
+
+**Surface reçue par l'opérateur** (fiche parcelle › Identification) : pour une parcelle de convention, part cédée par les propriétaires (≤ superficie totale). Vide : surface totale. Elle sert de base au prorata du coût de revient (cession à un tiers, cession interne à une division) et à la surface disponible à la cession.
