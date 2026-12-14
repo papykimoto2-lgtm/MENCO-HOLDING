@@ -32475,6 +32475,12 @@ function ventesGardeSouscription(s) {
     var memeNom = clients.filter(function (c) { return _cdNomComplet(c) === nom; });
     if (memeNom.length) av.push('Un souscripteur de même nom existe déjà (dossier ' + (memeNom[0].dossier || '—') + ') : normal si c\'est le même client qui prend un autre appartement (une souscription par logement) ; sinon vérifiez qu\'il ne s\'agit pas d\'un doublon.');
   }
+  (s.lotIds || []).forEach(function (id) {
+    var l = (DATA.lots || []).find(function (x) { return x.id === id; });
+    var m = l ? fonLotIndispo(l, null, s.clientId || null) : '';
+    if (m) av.push('Lot ' + (l.numero || id) + ' : ' + m + '.');
+  });
+  if (!s.dateSouscription) av.push('Date de souscription non renseignée.');
   if (!(s.lotIds || []).length) av.push('Aucun lot n\'est rattaché à cette souscription.');
   else if ((s.lotIds || []).some(function (id) { var l = (DATA.lots || []).find(function (x) { return x.id === id; }); return l && !(parseFloat(l.prix) > 0); })) av.push('Un des lots choisis n\'a pas de prix.');
   if (!(parseFloat(s.montant) > 0)) av.push('Le montant total est nul : aucun échéancier ne pourra être calculé.');
@@ -35665,6 +35671,36 @@ function _lotIdsDeClient(c) {
   if (Array.isArray(c.lot_ids) && c.lot_ids.length) return c.lot_ids;
   return c.lot_id ? [c.lot_id] : [];
 }
+/* ═══ Libération d'un lot souscrit : défait la vente et remet le lot à disponible ═══
+   Une vente comptabilisée (produit, reclassement des acomptes, avancement) ne doit pas survivre au rattachement du lot. */
+function fonEcrituresVenteLot(lotId) {
+  return (DATA.ecritures || []).filter(function (e) {
+    var i = String((e && e.id) || '');
+    return i === 'ecr_vente_terrain_' + lotId || i === 'ecr_vente_logement_' + lotId || i === 'ecr_reclass_acomptes_' + lotId || i.indexOf('ecr_avanc_' + lotId + '_') === 0;
+  });
+}
+/* Motif de blocage (pièce visée, exercice clos) si défaire la vente de ces lots / versements touche une écriture verrouillée. */
+function fonVerrouLiberation(lotIds, versementIds) {
+  var l = [];
+  (lotIds || []).forEach(function (id) { l = l.concat(fonEcrituresVenteLot(id)); });
+  (versementIds || []).forEach(function (id) { var e = (DATA.ecritures || []).find(function (x) { return x.id === 'ecr_vrs_' + id; }); if (e) l.push(e); });
+  return ecrsVerrouillees(l);
+}
+async function fonLibererLot(lotId, motif) {
+  var lot = (DATA.lots || []).find(function (l) { return l.id === lotId; }); if (!lot) return null;
+  await supprimerVenteTerrain(lotId); await supprimerVenteLogement(lotId);
+  lot.historique_statuts = (lot.historique_statuts || []).concat([{ date: new Date().toISOString(), ancien: lot.statut || null, nouveau: 'disponible',
+    client_id: lot.client_id || null, motif: motif || 'libération', user: (APP.currentUser && (APP.currentUser.nom || APP.currentUser.login)) || 'system' }]);
+  lot.statut = 'disponible'; lot.client_id = null; delete lot.date_vente; delete lot.date_reservation;
+  await dbPut('lots', lot); if (typeof syncToSupabase === 'function') syncToSupabase('pi_lots', lot);
+  return lot;
+}
+/* Souscripteur d'un lot, y compris les lots secondaires d'une souscription multi-lots. */
+function fonClientDuLot(lot) {
+  if (!lot) return null;
+  var cs = DATA.clients || [];
+  return cs.find(function (c) { return c.id === lot.client_id; }) || cs.find(function (c) { return _lotIdsDeClient(c).indexOf(lot.id) >= 0; }) || null;
+}
 async function majStatutLotClient(clientId) {
   var c = DATA.clients.find(function(x){ return x.id === clientId; });
   if (!c) return;
@@ -35679,6 +35715,11 @@ async function majStatutLotClient(clientId) {
   for (var i = 0; i < lotIds.length; i++) {
     var lot = DATA.lots.find(function(l){ return l.id === lotIds[i]; });
     if (!lot) continue;
+    /* Vente déjà constatée dans une pièce visée ou un exercice clos : le lot ne repasse pas « réservé » (cela supprimerait la vente). */
+    if (nouveau === 'reserve' && lot.statut === 'vendu') {
+      var _vv = ecrsVerrouillees(fonEcrituresVenteLot(lot.id));
+      if (_vv) { toast('Lot ' + (lot.numero || '') + ' resté « vendu » : ' + _vv + '. Contre-passez la vente (Comptabilité › Journal) pour le réserver à nouveau.', 'error', 9000); continue; }
+    }
     if (lot.statut !== nouveau || lot.client_id !== clientId) {
       /* CORRECTIF : date_reservation n'était jamais écrite alors qu'elle est lue
          ailleurs (ancienneté des réservations, alerte de délai de validité). On la
@@ -35887,9 +35928,24 @@ async function saveClient() {
     }
   }
 
+  /* Cohérence du contrat : apport, durée, date de souscription. */
+  var _vMt = parseFloat(document.getElementById('c-montant-total').value) || 0, _vAp = parseFloat(document.getElementById('c-apport').value) || 0;
+  var _vDu = parseInt(document.getElementById('c-duree').value) || 0, _vDs = document.getElementById('c-date-souscription').value;
+  if (_vAp < 0 || (_vMt > 0 && _vAp > _vMt)) { toast('Apport invalide : il ne peut être ni négatif ni supérieur au montant total.', 'error'); return; }
+  if (_vDu < 1 || _vDu > 600) { toast('Durée invalide : entre 1 et 600 mois.', 'error'); return; }
+  if (_vDs && (isNaN(Date.parse(_vDs)) || _vDs > today())) { toast('Date de souscription invalide (ni future, ni illisible).', 'error'); return; }
+  /* Lots retirés de la souscription : leur vente comptabilisée ne doit pas être dans une pièce visée ou un exercice clos. */
+  if (APP.editingId) {
+    var _exLib = DATA.clients.find(function(x){ return x.id === APP.editingId; });
+    if (_exLib) {
+      var _aLib = _lotIdsDeClient(_exLib).filter(function(lid){ return _tousLotIdsChoisis.indexOf(lid) === -1; });
+      var _vLib = _aLib.length ? fonVerrouLiberation(_aLib) : '';
+      if (_vLib) { toast('Retrait de lot impossible : ' + _vLib + '. Contre-passez la vente (Comptabilité › Journal) d\'abord.', 'error', 9000); return; }
+    }
+  }
   /* Garde-fous à la création : doublon (téléphone / nom), lot manquant ou sans prix, montant nul. */
   if (!APP.editingId && typeof ventesGardeSouscription === 'function') {
-    var _avVente = ventesGardeSouscription({ nom: nom, prenoms: document.getElementById('c-prenoms').value.trim(), tel: tel, lotIds: _tousLotIdsChoisis, montant: document.getElementById('c-montant-total').value });
+    var _avVente = ventesGardeSouscription({ nom: nom, prenoms: document.getElementById('c-prenoms').value.trim(), tel: tel, lotIds: _tousLotIdsChoisis, montant: document.getElementById('c-montant-total').value, dateSouscription: document.getElementById('c-date-souscription').value });
     if (_avVente.length && !confirm('⚠️ Vérifiez avant d\'enregistrer :\n\n• ' + _avVente.join('\n• ') + '\n\nEnregistrer quand même ?')) return;
   }
   /* Modification : le montant du contrat ne retombe pas à 0 sans confirmation explicite (reste à payer, attestation de solde et suivi en dépendent). */
@@ -36030,8 +36086,7 @@ async function saveClient() {
     /* ── Interconnexion lots : libérer ceux retirés, réserver les nouveaux ── */
     var _lotsALiberer = _ancienLotIds.filter(function(lid){ return _tousLotIdsChoisis.indexOf(lid) === -1; });
     for (var _lr = 0; _lr < _lotsALiberer.length; _lr++) {
-      var oldLot = DATA.lots.find(function(l){ return l.id === _lotsALiberer[_lr]; });
-      if (oldLot) { oldLot.statut = 'disponible'; oldLot.client_id = null; await dbPut('lots', oldLot); if (typeof syncToSupabase === 'function') syncToSupabase('pi_lots', oldLot); }
+      await fonLibererLot(_lotsALiberer[_lr], 'retrait de la souscription');
     }
     for (var _ln = 0; _ln < _tousLotIdsChoisis.length; _ln++) {
       var lot = DATA.lots.find(function(l) { return l.id === _tousLotIdsChoisis[_ln]; });
@@ -36663,6 +36718,10 @@ async function deleteClient(id) {
      client APRÈS coup effacerait ce même historique, écritures de
      résiliation devenant orphelines (aucun client à référencer). */
   if (cli && cli.resiliation) { alert('Impossible : ce souscripteur a une résiliation enregistrée le '+dateShort(cli.resiliation.date)+'.\nLa suppression effacerait cet historique (décompte, écritures de remboursement/retenue). La fiche doit être conservée telle quelle.'); return; }
+  if (cli) {
+    var _vDel = fonVerrouLiberation(_lotIdsDeClient(cli), DATA.versements.filter(function(v){ return v.client_id === id; }).map(function(v){ return v.id; }));
+    if (_vDel) { alert('Suppression impossible : ' + _vDel + '.\nContre-passez les écritures du souscripteur (Comptabilité › Journal) ; ou résiliez-le pour conserver l\'historique.'); return; }
+  }
   if (!confirm('Supprimer ce souscripteur et tous ses versements ?')) return;
   await logAudit('clients', id, 'delete', cli || null, null);
 
@@ -36674,8 +36733,7 @@ async function deleteClient(id) {
   if (cli) {
     var lotIds = (typeof _lotIdsDeClient === 'function') ? _lotIdsDeClient(cli) : (cli.lot_id ? [cli.lot_id] : []);
     for (var iL=0; iL<lotIds.length; iL++) {
-      var lot = DATA.lots.find(function(l){ return l.id === lotIds[iL]; });
-      if (lot) { lot.statut = 'disponible'; lot.client_id = null; await dbPut('lots', lot); if (typeof syncToSupabase === 'function') syncToSupabase('pi_lots', lot); }
+      await fonLibererLot(lotIds[iL], 'suppression du souscripteur');
     }
   }
 
@@ -39557,7 +39615,7 @@ async function comptabiliserVenteTerrain(lot) {
     else         { ht = prix; tva = Math.round(prix * taux); ttc = ht + tva; }
   }
 
-  var cli = (DATA.clients || []).find(function(c){ return c.lot_id === lot.id; });
+  var cli = fonClientDuLot(lot);
   var nomCli = cli ? ((cli.nom || '') + ' ' + (cli.prenoms || '')).trim() : '';
   var prog = (DATA.programmes || []).find(function(p){ return p.id === lot.programme_id; });
   var lib = 'Vente parcelle ' + (lot.numero || '') + (prog ? ' — ' + prog.nom : '') + (nomCli ? ' (' + nomCli + ')' : '');
@@ -39724,7 +39782,7 @@ async function comptabiliserVenteLogement(lot) {
     cPca = resteL > 0 ? cptDefautSouple('regul_pca', '477') : '';
   }
 
-  var cli = (DATA.clients || []).find(function(c){ return c.lot_id === lot.id; });
+  var cli = fonClientDuLot(lot);
   var nomCli = cli ? ((cli.nom || '') + ' ' + (cli.prenoms || '')).trim() : '';
   var prog = (DATA.programmes || []).find(function(p){ return p.id === lot.programme_id; });
   var lib = 'Vente logement — Lot ' + (lot.numero || '') + (prog ? ' — ' + prog.nom : '') + (nomCli ? ' (' + nomCli + ')' : '');
