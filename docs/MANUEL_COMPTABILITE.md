@@ -625,3 +625,9 @@ La vente (D 4111 / C produit, + TVA le cas échéant) est constatée au **montan
 - Écritures de commission (charge, règlement, extourne) : lignes avec tiers (apporteur ou commercial) sur le compte 467/468 → grand livre auxiliaire et lettrage. Les écritures antérieures restent sans tiers.
 - Fiche apporteur : taux de 0 % conservé, champ vide = taux global, hors 0–100 % refusé.
 - Portail apporteur : totaux calculés sur `montant_comm` (annulées exclues), commissions payées = versées, tous les lots du dossier affichés.
+
+## Caisse : contrôles complémentaires
+
+- Un bon de sortie créé par le paiement d'une commission « payée » n'est ni modifiable ni supprimable depuis la caisse : annuler le paiement depuis Commissions.
+- Clôture avec solde théorique négatif : explication obligatoire, session marquée `solde_negatif_cloture`, trace dans l'historique.
+- Serveur (`supabase/caisse_integrite.sql`) : mouvement avec montant > 0, type entrée/sortie, caisse renseignée ; session clôturée non rouvrable, comptage et auteur de clôture figés.
