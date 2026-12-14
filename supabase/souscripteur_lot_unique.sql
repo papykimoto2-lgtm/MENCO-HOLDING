@@ -1,5 +1,5 @@
 -- Souscripteurs : un lot ne peut être rattaché qu'à UN souscripteur actif (anti double attribution, côté serveur).
--- NON APPLIQUÉ en production. Testé le 2026-12-14 sur branche Supabase : 14 cas OK (refus sur lot_id et lot_ids, ajout par mise à jour, résiliation, réactivation, doublon historique, fiches sans lot).
+-- APPLIQUÉ en production le 2026-12-14 (migration souscripteur_lot_unique), après test sur branche Supabase : 14 cas OK (refus sur lot_id et lot_ids, ajout par mise à jour, résiliation, réactivation, doublon historique, fiches sans lot).
 -- Non testé : deux transactions réellement simultanées (verrou consultatif pg_advisory_xact_lock par lot).
 -- Pourquoi : le contrôle « lot déjà rattaché » n'existe que dans le navigateur. Deux postes ou une synchronisation tardive
 --            peuvent enregistrer deux fiches sur le même lot.
