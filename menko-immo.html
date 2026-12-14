@@ -51866,16 +51866,24 @@ function igBascule() {
 }
 /* Biens en stock du cédant : parcelles (traitement « stock », coût > 0) si le cédant est la filière foncière, et lots / îlots non vendus des programmes du cédant.
    Valeur : id de parcelle, ou « lot:<id> » pour un lot. Recalculé à chaque changement de division émettrice. */
+/* Surface déjà cédée en interne (pièces A du registre : source de vérité, une pièce supprimée libère la surface). */
+function igSurfaceCedee(id) {
+  return (DATA.ecritures || []).reduce(function(s, e){
+    return s + (e.source === 'intragroupe' && e.intra_nature === 'cession_stock' && e.intra_role === 'A' && e.parcelle_id === id ? (parseFloat(e.surface) || 0) : 0);
+  }, 0);
+}
 function _igBiensStock(divId) {
   var N = function(v){ return parseFloat(v) || 0; }, out = [], df = divisionFonciere();
   if (!divId || !df || divId === df) (DATA.parcelles || []).forEach(function(p){
     if (p.fusionnee_dans || p.decoupee_dans || fonTraitementCompta(p) !== 'stock') return;
     var c = fonCoutAcquisition(p).total; if (c <= 0) return;
-    out.push({ id: p.id, lib: 'Parcelle ' + (p.ref || p.id) + (p.commune ? ' — ' + p.commune : ''), surf: N(p.superficie), cout: c });
+    var sup = N(p.superficie), reste = sup > 0 ? Math.round((sup - igSurfaceCedee(p.id)) * 100) / 100 : 0;
+    if (sup > 0 && reste <= 0) return;   /* entièrement cédée en interne */
+    out.push({ id: p.id, lib: 'Parcelle ' + (p.ref || p.id) + (p.commune ? ' — ' + p.commune : ''), surf: sup > 0 ? reste : 0, cout: sup > 0 ? Math.round(c * reste / sup) : c });
   });
   var prog = {}; (DATA.programmes || []).forEach(function(x){ if (!divId || (x.division_id || '') === divId) prog[x.id] = x; });
   (DATA.lots || []).forEach(function(l){
-    if (!prog[l.programme_id] || l.statut === 'vendu' || l.statut === 'cede') return;
+    if (!prog[l.programme_id] || l.statut === 'vendu' || igSurfaceCedee('lot:' + l.id) > 0) return;
     var c = _encoursCoutBatiLot(l);
     out.push({ id: 'lot:' + l.id, lib: prog[l.programme_id].nom + (l.ilot ? ' — îlot ' + l.ilot : '') + ' — lot ' + l.numero, surf: N(l.surface), cout: c });
   });
@@ -51895,7 +51903,8 @@ function _igParcelle(id) {
     var b = _igBiensStock('').filter(function(x){ return x.id === id; })[0];
     return b ? { id: id, ref: b.lib, superficie: b.surf, _cout: b.cout } : null;
   }
-  return (DATA.parcelles || []).filter(function(p){ return p.id === id; })[0] || null;
+  var b2 = _igBiensStock('').filter(function(x){ return x.id === id; })[0], p = (DATA.parcelles || []).filter(function(x){ return x.id === id; })[0];
+  return b2 && p ? Object.assign({}, p, { superficie: b2.surf, _cout: b2.cout }) : null;
 }
 /* Coût de revient au prorata de la surface cédée (même règle que la sortie de cession : comptabiliserSortieCessionParcelle). */
 function igCoutParcelle(p, surf) {
@@ -51980,6 +51989,15 @@ async function _igRpc(f) {
   if (!v || !v.id_a || !v.id_b) return { erreur: 'Réponse du serveur invalide : contrôlez le registre des flux.' };
   return v;
 }
+/* Marque la parcelle / le lot cédé : surface cumulée cédée, cessionnaire, pièce. Affichage seul : le registre (pièces A) reste la source de vérité. */
+async function igMarquerCedee(f, eA, nomB) {
+  var lot = String(f.parc).indexOf('lot:') === 0, id = lot ? f.parc.slice(4) : f.parc;
+  var rec = ((lot ? DATA.lots : DATA.parcelles) || []).filter(function(x){ return x.id === id; })[0]; if (!rec) return;
+  var cumul = igSurfaceCedee(f.parc);
+  rec.cession_interne = { date: f.date, vers: nomB, vers_division_id: f.b, surface_cedee: cumul, piece: eA.ref, intra_id: eA.intra_id };
+  await dbPut(lot ? 'lots' : 'parcelles', rec);
+  if (typeof syncToSupabase === 'function') syncToSupabase(lot ? 'pi_lots' : 'pi_parcelles', rec);
+}
 async function igEnregistrer() {
   if (!exigerDroit('Comptabilite', 'v', 'une opération intragroupe')) return;
   var g = function(i){ return ((document.getElementById(i) || {}).value || '').trim(); };
@@ -52018,6 +52036,7 @@ async function igEnregistrer() {
   await dbPut('ecritures', eA); await dbPut('ecritures', eB);
   /* Créées côté serveur par la fonction atomique : rien à renvoyer. Repli local : synchro habituelle (file hors ligne comprise). */
   if (!srv && typeof syncToSupabase === 'function') { syncToSupabase('pi_ecritures', eA); syncToSupabase('pi_ecritures', eB); }
+  if (f.type === 'cession_stock') await igMarquerCedee(f, eA, nB);
   closeModal('modal-intrag');
   toast('🔗 Opération passée : ' + eA.ref + ' (' + nA + ') · ' + eB.ref + ' (' + nB + ').', 'success');
   if (typeof filterEcritures === 'function') try { filterEcritures(); } catch (e) {}

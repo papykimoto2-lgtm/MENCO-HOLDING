@@ -128,3 +128,29 @@ test('liste des biens en stock : parcelles + lots/îlots du cédant, rafraîchie
     assert.equal(r.optsB, 2); assert.equal(r.surf, '300'); assert.equal(r.cout, '6000000');
   } finally { await app.fermer(); }
 });
+
+test('après cession : parcelle marquée cédée, surface restante en liste, sortie de liste si totalement cédée', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(async function () {
+      SB.url = ''; DATA.params.division_fonciere = 'dS';
+      const set = function (id, v) { document.getElementById(id).value = v; };
+      const passer = async function (surf, mt) {
+        igOuvrir(); set('ig-type', 'cession_stock'); igBascule(); set('ig-a', 'dS'); igParcellesMaj();
+        set('ig-parc', 'p1'); igParcelleChoisie(); set('ig-surf', surf); igCoutAuto();
+        set('ig-b', 'dB'); set('ig-mt', mt); set('ig-la', '4511'); set('ig-lb', '4512'); await igEnregistrer();
+      };
+      await passer('400', '9000000');
+      const apres1 = _igBiensStock('dS').filter(function (b) { return b.id === 'p1'; })[0];
+      const flag1 = DATA.parcelles.filter(function (p) { return p.id === 'p1'; })[0].cession_interne;
+      await passer('600', '13000000');
+      return { apres1: apres1, flag1: flag1, ids: _igBiensStock('dS').map(function (b) { return b.id; }),
+        flag2: DATA.parcelles.filter(function (p) { return p.id === 'p1'; })[0].cession_interne, cedee: igSurfaceCedee('p1'),
+        n: DATA.ecritures.filter(function (e) { return e.source === 'intragroupe'; }).length };
+    });
+    assert.equal(r.apres1.surf, 600); assert.equal(r.apres1.cout, 12600000);
+    assert.equal(r.flag1.surface_cedee, 400); assert.equal(r.flag1.vers, 'Menko Building');
+    assert.deepEqual(r.ids, []); assert.equal(r.flag2.surface_cedee, 1000); assert.equal(r.cedee, 1000); assert.equal(r.n, 4);
+  } finally { await app.fermer(); }
+});
