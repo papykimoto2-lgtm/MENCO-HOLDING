@@ -91,6 +91,57 @@ function fail(k: string) {
   if (!e || now - e.t > WINDOW_MS) ATTEMPTS.set(k, { n: 1, t: now }); else e.n++;
 }
 
+// ── Limiteur persistant et journal (P4 / P8) ───────────────────────────────
+// Les échecs sont écrits dans pi_logs_connexion (src « srv-portail ») et
+// comptés en base : partagés entre instances, ils survivent au recyclage.
+// Trois clés par tentative : IP, identifiant saisi, fiche visée. La clé fiche
+// bloque une attaque qui change d'IP ; la clé IP bloque l'énumération.
+// Aucune donnée en clair : clés hachées, identifiant masqué, code jamais écrit.
+const DB_WINDOW_MS = 15 * 60 * 1000;
+const DB_MAX = { ip: 20, id: 8, fiche: 5 } as const;
+const REST_H = { apikey: SB_SERVICE_ROLE, Authorization: `Bearer ${SB_SERVICE_ROLE}`, "content-type": "application/json" };
+async function sha256Hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function cle(type: string, v: string) { return type + ":" + (await sha256Hex(v)).slice(0, 24); }
+// Renvoie les clés dont le seuil est atteint. Base indisponible : [] (la
+// limite mémoire reste active) — ne jamais bloquer tous les accès sur une
+// panne du compteur.
+async function clesBloquees(cles: Array<{ k: string; max: number }>): Promise<string[]> {
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/portail_echecs`, {
+      method: "POST", headers: REST_H,
+      body: JSON.stringify({ p_cles: cles.map((c) => c.k), p_depuis: new Date(Date.now() - DB_WINDOW_MS).toISOString() }),
+    });
+    if (!r.ok) return [];
+    const rows = await r.json();
+    if (!Array.isArray(rows)) return [];
+    return rows.filter((x: any) => Number(x.n) >= (cles.find((c) => c.k === x.cle)?.max ?? 1e9)).map((x: any) => x.cle);
+  } catch { return []; }
+}
+function masque(ident: string): string {
+  const v = normBase(ident);
+  if (v.includes("@")) { const [a, d] = v.split("@"); return a.slice(0, 2) + "***@" + d; }
+  return v.length > 4 ? v.slice(0, 2) + "***" + v.slice(-2) : "***";
+}
+async function journal(req: Request, e: { ok: boolean; kind: string; ident: string; cles: string[]; fiche_id?: string; motif?: string }) {
+  try {
+    await fetch(`${SB_URL}/rest/v1/pi_logs_connexion`, {
+      method: "POST", headers: REST_H,
+      body: JSON.stringify({
+        id: crypto.randomUUID(),
+        data: {
+          src: "srv-portail", ok: e.ok, success: e.ok, kind: e.kind, fiche_id: e.fiche_id ?? null,
+          login: masque(e.ident), motif: e.motif ?? null, cles: e.cles, date: new Date().toISOString(),
+          userAgent: (req.headers.get("user-agent") || "").slice(0, 120),
+        },
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  } catch { /* le journal ne doit jamais empêcher la connexion */ }
+}
+
 // ── Signature du jeton — implémentation locale, sans dépendance externe ────
 // Identique à staff-login/index.ts (fonction confirmée fonctionnelle en
 // production sur ce projet) : un import distant (ex. deno.land/x/djwt) ajoute
@@ -304,6 +355,25 @@ async function fetchAllRows(table: string): Promise<Array<{ id: string; data: an
   return out;
 }
 
+// ── Pré-filtre des fiches (P5) ─────────────────────────────────────────────
+// Plutôt que lire toute la table à chaque tentative, la base ne renvoie que
+// les fiches contenant l'identifiant saisi. Le rapprochement exact (variantes,
+// imbrication) reste fait ci-dessous. Fonction SQL absente ou en erreur :
+// repli sur la lecture complète — jamais de refus de service.
+async function candidats(table: string, ident: string): Promise<Array<{ id: string; data: any }>> {
+  const base = normBase(ident);
+  const chiffres = base.replace(/\D/g, "");
+  const tel = /^\d+$/.test(base) && base.length >= 6;
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/portail_candidats`, {
+      method: "POST", headers: REST_H,
+      body: JSON.stringify({ p_table: table, p_texte: tel ? "" : base, p_chiffres: tel ? chiffres.slice(-8) : (base.length < 6 && /^\d+$/.test(base) ? base : "") }),
+    });
+    if (r.ok) { const rows = await r.json(); if (Array.isArray(rows)) return rows; }
+  } catch { /* repli */ }
+  return await fetchAllRows(table);
+}
+
 // ── Vérification du code ───────────────────────────────────────────────────
 // État de pi_clients au 17/09/2026 : les 371 fiches actives portent toutes un
 // hash, ZERO code en clair. Les codes qui y traînaient ont été hachés sur
@@ -335,14 +405,17 @@ type Resolution = {
   expiration: string | null;
 };
 
-async function resolvePortalLogin(kind: string, ident: string, code: string): Promise<Resolution | null> {
+type Issue = { res: Resolution | null; fiche?: string; verrou?: boolean };
+
+async function resolvePortalLogin(kind: string, ident: string, code: string, ficheVerrouillee: (id: string) => Promise<boolean>): Promise<Issue> {
   const cfg = KINDS[kind];
-  if (!cfg) return null;
+  if (!cfg) return { res: null };
 
   const cibles = new Set(identVariants(ident));
-  if (!cibles.size || !code) return null;
+  if (!cibles.size || !code) return { res: null };
+  let ficheVisee: string | undefined;
 
-  const rows = await fetchAllRows(cfg.table);
+  const rows = await candidats(cfg.table, ident);
 
   for (const row of rows) {
     const base = row.data || {};
@@ -364,6 +437,9 @@ async function resolvePortalLogin(kind: string, ident: string, code: string): Pr
         return val && identVariants(val).some((v) => cibles.has(v));
       });
       if (!matches) continue;
+      ficheVisee = String(cfg.nested ? (rec.id ?? parentId) : parentId);
+      // Fiche déjà verrouillée par des échecs répétés : on ne teste même plus le code.
+      if (await ficheVerrouillee(ficheVisee)) return { res: null, fiche: ficheVisee, verrou: true };
       if (!(await codeValide(rec, code))) continue;
       // Contrôle placé APRÈS la vérification du code : une seule requête, et
       // seulement quand des identifiants valides viennent d'être présentés.
@@ -371,7 +447,7 @@ async function resolvePortalLogin(kind: string, ident: string, code: string): Pr
       // pour un profil imbriqué.
       if (await porteUneTombstone(cfg.table, String(base.id ?? parentId))) continue;
 
-      return {
+      return { fiche: ficheVisee, res: {
         kind,
         id: String(cfg.nested ? (rec.id ?? parentId) : parentId),
         parent_id: String(parentId),
@@ -379,10 +455,10 @@ async function resolvePortalLogin(kind: string, ident: string, code: string): Pr
         nom: rec.nom ?? rec.raison_sociale ?? rec.nom_organisation ?? rec.proprietaire_nom ?? rec.acquereur ?? "",
         nested: !!cfg.nested,
         expiration: rec.code_expiration ?? rec.date_expiration ?? null,
-      };
+      } };
     }
   }
-  return null;
+  return { res: null, fiche: ficheVisee };
 }
 
 Deno.serve(async (req) => {
@@ -401,19 +477,33 @@ Deno.serve(async (req) => {
   // pour un écran pourtant correctement configuré.
   if (!KINDS[kind]) return json({ error: "unknown_kind" }, 400);
 
-  const ip = req.headers.get("x-forwarded-for") || "0.0.0.0";
+  const ip = (req.headers.get("x-forwarded-for") || "0.0.0.0").split(",")[0].trim();
   // normBase et non une variante : la clé doit rester stable pour un même
   // identifiant saisi, sans dépendre de l'ordre des variantes produites.
   const rlKey = kind + "|" + ip + "|" + normBase(ident);
   if (blocked(rlKey)) return json({ error: "rate_limited" }, 429);
+  const kIp = await cle("ip", ip), kId = await cle("id", kind + "|" + normBase(ident));
+  if ((await clesBloquees([{ k: kIp, max: DB_MAX.ip }, { k: kId, max: DB_MAX.id }])).length) {
+    await journal(req, { ok: false, kind, ident, cles: [], motif: "limite" });
+    return json({ error: "rate_limited" }, 429);
+  }
 
-  let res: Resolution | null;
+  let issue: Issue;
   try {
-    res = await resolvePortalLogin(kind, ident, code);
+    issue = await resolvePortalLogin(kind, ident, code, async (fid) =>
+      (await clesBloquees([{ k: await cle("fiche", kind + "|" + fid), max: DB_MAX.fiche }])).length > 0);
   } catch {
     return json({ error: "server" }, 500);
   }
-  if (!res) { fail(rlKey); return json({ error: "invalid_credentials" }, 401); }
+  const res = issue.res;
+  const cles = [kIp, kId, ...(issue.fiche ? [await cle("fiche", kind + "|" + issue.fiche)] : [])];
+  if (issue.verrou) { await journal(req, { ok: false, kind, ident, cles: [], fiche_id: issue.fiche, motif: "fiche_verrouillee" }); return json({ error: "rate_limited" }, 429); }
+  if (!res) {
+    fail(rlKey);
+    await journal(req, { ok: false, kind, ident, cles, fiche_id: issue.fiche, motif: issue.fiche ? "code_invalide" : "inconnu" });
+    return json({ error: "invalid_credentials" }, 401);
+  }
+  await journal(req, { ok: true, kind, ident, cles: [], fiche_id: res.id });
 
   if (res.expiration && new Date(res.expiration) < new Date()) return json({ error: "expired" }, 403);
 
