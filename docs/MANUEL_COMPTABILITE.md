@@ -616,3 +616,12 @@ La vente (D 4111 / C produit, + TVA le cas échéant) est constatée au **montan
 - Montant strictement positif ; date non future ; trop-perçu (au-delà du reste dû au contrat) soumis à confirmation. Frais de souscription exclus du calcul.
 - Souscripteur à plusieurs lots : champ « Lot concerné ». Sans choix, le versement est ventilé entre les lots au prorata des prix (dernier lot = reste). L'écriture porte une ligne client par lot et `repartition`. Le reclassement 419 → 4111 se fait lot par lot sur sa part.
 - Modification d'un versement : changement de client ou de lot → rattachement (programme, lot) et écriture suivent le nouveau souscripteur. L'ancien souscripteur voit son statut de lot (seuil) et son reclassement d'avances recalculés.
+
+## Commissions et apporteurs : contrôles
+
+- Droit « Paiements » (modification) exigé pour régler ou annuler une commission.
+- Règlement en espèces : choix de la caisse, session du jour ouverte, solde suffisant, bon de sortie ventilé lié à l'écriture de règlement (aucune seconde écriture). Plafond espèces contrôlé (par commission, ou sur le total d'un bordereau).
+- Exercice du versement clôturé : la charge est constatée à la date du jour (exercice ouvert) et la pièce l'indique ; si le jour est lui aussi clos, la commission reste non comptabilisée. Règlement et extourne refusés si l'exercice en cours est clos.
+- Écritures de commission (charge, règlement, extourne) : lignes avec tiers (apporteur ou commercial) sur le compte 467/468 → grand livre auxiliaire et lettrage. Les écritures antérieures restent sans tiers.
+- Fiche apporteur : taux de 0 % conservé, champ vide = taux global, hors 0–100 % refusé.
+- Portail apporteur : totaux calculés sur `montant_comm` (annulées exclues), commissions payées = versées, tous les lots du dossier affichés.

@@ -32296,9 +32296,14 @@ async function commBordPayer(i) {
   var ref = prompt('Référence de paiement pour ' + g.nom + ' — ' + fmtF(tot) + ' F (ex. virement) :', ''); if (ref === null) return;
   var choix = prompt('Mode de paiement :\n1. Virement bancaire\n2. Espèces\n3. Chèque\n4. Mobile Money\n\nEntrez 1, 2, 3 ou 4 :', '1');
   var mode = ['virement', 'especes', 'cheque', 'mobile_money'][parseInt(choix) - 1] || 'virement';
+  var _caisseB = '';
+  if (mode === 'especes') {
+    var _plB = tresoControleEspeces('especes', tot, 'sortie'); if (_plB && !confirm(_plB)) return;
+    _caisseB = _commChoisirCaisse(); if (!_caisseB) { toast('Choisissez la caisse qui paie les espèces.', 'error'); return; }
+  }
   if (!confirm('Régler ' + items.length + ' commission(s) à ' + g.nom + ' pour ' + fmtF(tot) + ' F ?')) return;
   var ok = 0;
-  for (var k = 0; k < items.length; k++) { if (await payerCommission(items[k].id, { ref: ref, mode: mode, silencieux: true })) ok++; }
+  for (var k = 0; k < items.length; k++) { if (await payerCommission(items[k].id, { ref: ref, mode: mode, caisse: _caisseB, silencieux: true })) ok++; }
   if (typeof filterEcritures === 'function') filterEcritures();
   if (typeof renderCommissions === 'function') renderCommissions();
   if (typeof buildKPIsApporteurs === 'function') buildKPIsApporteurs();
@@ -38777,6 +38782,14 @@ function getCompteCommission(typeB, sens) {
 }
 
 /** Génère les 2 écritures SYSCOHADA pour une commission (charge + provision) */
+/* Tiers de la dette de commission (compte 467/468) : l'apporteur ou l'employé commercial — grand livre auxiliaire et lettrage charge/règlement. */
+function _commTiers(comm) { return (comm.type_beneficiaire === 'apporteur' ? comm.apporteur_id : comm.beneficiaire_id) || ''; }
+function _commLignes(comm, sensProv, compteAutre, compteProv, montant) {
+  var tiers = _commTiers(comm), sensAutre = sensProv === 'C' ? 'D' : 'C';
+  var lp = { compte: compteProv, sens: sensProv, montant: montant }; if (tiers) lp.tiers_id = tiers;
+  var la = { compte: compteAutre, sens: sensAutre, montant: montant };
+  return sensProv === 'C' ? [la, lp] : [lp, la];
+}
 async function comptabiliserCommission(comm, silencieux) {
   if (!comm) return;
   /* Une commission annulée ne se comptabilise jamais : elle n'est plus due (et son écriture, si elle a
@@ -38801,24 +38814,32 @@ async function comptabiliserCommission(comm, silencieux) {
   var compteCharge   = getCompteCommission(comm.type_beneficiaire, 'charge');
   var compteProvision= getCompteCommission(comm.type_beneficiaire, 'provision');
 
-  var an     = (comm.date_versement||today()).slice(0,4);
+  /* Exercice du versement clôturé : la charge est constatée à la date du jour (exercice ouvert) et la pièce le dit ; si le jour est lui aussi clos, rien n'est passé. */
+  var dateCharge = comm.date_versement || today(), noteClos = '';
+  if (exerciceEstClos(dateCharge)) {
+    if (exerciceEstClos(today())) { toast('⛔ Commission non comptabilisée : l\'exercice ' + dateCharge.slice(0,4) + ' est clôturé et aucun exercice ouvert n\'est disponible à la date du jour.', 'error', 9000); return; }
+    noteClos = ' — exercice ' + dateCharge.slice(0,4) + ' clôturé : charge constatée le ' + today();
+    dateCharge = today();
+  }
+  var an     = dateCharge.slice(0,4);
   var ref    = 'COMM-' + an + '-' + prochainNumeroRef('ecritures','COMM',an,4);
 
   var ecriture = {
     id:            uid(),
     ref:           ref,
-    date:          comm.date_versement || today(),
+    date:          dateCharge,
     piece:         'COMM-' + (comm.versement_id||'').slice(-6).toUpperCase(),
     type:          'charge',
     libelle:       libelle,
     compte:        compteCharge,
     compte_debit:  compteCharge,
     compte_credit: compteProvision,
+    lignes:        _commLignes(comm, 'C', compteCharge, compteProvision, comm.montant_comm),
     montant:       comm.montant_comm,
     mode:          'commission',
     programme_id:  client.programme_id || '',
     division:      _resolveDivisionEcriture('programme', client.programme_id),
-    notes:         'Taux ' + comm.taux + '% sur ' + fmtF(comm.montant_base) + ' FCFA — Auto-généré',
+    notes:         'Taux ' + comm.taux + '% sur ' + fmtF(comm.montant_base) + ' FCFA — Auto-généré' + noteClos,
     source:        'commission',
     commission_id: comm.id,
     created_at:    today()
@@ -38865,6 +38886,7 @@ async function comptabiliserPaiementCommission(comm, modePaiement) {
     compte:        compteProvision,
     compte_debit:  compteProvision,
     compte_credit: comptePaiement,
+    lignes:        _commLignes(comm, 'D', comptePaiement, compteProvision, comm.montant_comm),
     montant:       comm.montant_comm,
     mode:          modePaiement || 'virement',
     programme_id:  '',
@@ -39044,12 +39066,57 @@ async function loadCommissions() {
   } catch(e) { DATA.commissions = []; }
 }
 
+/* Caisse qui paie une commission en espèces : l'unique caisse active, sinon choix par numéro (dernière caisse utilisée par défaut). */
+function _commChoisirCaisse() {
+  var cs = (DATA.caisses || []).filter(function(c){ return c.actif !== false; });
+  if (!cs.length) return '';
+  if (cs.length === 1) return cs[0].id;
+  var defaut = ''; try { defaut = localStorage.getItem('vrs_caisse_defaut') || ''; } catch(e){}
+  var iDef = Math.max(0, cs.findIndex(function(c){ return c.id === defaut; }));
+  var n = parseInt(prompt('Caisse qui paie les espèces :\n' + cs.map(function(c, i){ return (i + 1) + '. ' + (c.nom || c.id); }).join('\n') + '\n\nNuméro :', String(iDef + 1)), 10);
+  return (n >= 1 && n <= cs.length) ? cs[n - 1].id : '';
+}
+/* Bon de sortie ventilé, rattaché à l'écriture de règlement (aucune seconde écriture). */
+async function _commCreerBonSortie(comm, caisseId, session, ecr) {
+  var caisse = (DATA.caisses || []).find(function(c){ return c.id === caisseId; });
+  if (!caisse || !session) return { mvt: null, raison: 'caisse ou session introuvable' };
+  var d = today(), auteur = (APP.currentUser && APP.currentUser.nom) || '—';
+  var numero = await caisseProchainNumero(caisseId, 'sortie', d, caisse.compte);
+  var mvt = {
+    id: uid(), session_id: session.id, caisse_id: caisseId,
+    date: d + 'T' + new Date().toISOString().slice(11, 19), numero: numero,
+    type: 'sortie', montant: parseFloat(comm.montant_comm) || 0,
+    motif: 'Commission ' + (comm.type_beneficiaire === 'commercial' ? 'commercial' : 'apporteur') + ' — ' + (comm.beneficiaire || '') + ' / ' + (comm.client_nom || ''),
+    beneficiaire: comm.beneficiaire || '', piece_ref: (ecr && ecr.ref) || comm.ref_paiement || '',
+    statut: 'ventile', compte_ventile: getCompteCommission(comm.type_beneficiaire, 'paiement_debit'),
+    ecriture_id: ecr ? ecr.id : null, ventile_par: auteur, ventile_le: new Date().toISOString(), ventile_auto: false,
+    requiert_validation: false, valide: true, rejete: false,
+    valide_par: 'Commission ' + (comm.ecriture_ref || ''), valide_le: new Date().toISOString(),
+    commission_id: comm.id, created_by: auteur, created_at: new Date().toISOString()
+  };
+  var g = caisseGardeNouveauMouvement(mvt);
+  if (g) return { mvt: null, raison: g };
+  DATA.caisse_mouvements.push(mvt);
+  mvt._baseModifie = mvt._modifie || null;
+  await dbPut('caisse_mouvements', mvt);
+  await caisseSyncEtAlerter('pi_caisse_mouvements', mvt);
+  comm.caisse_id = caisseId; comm.mvt_caisse_id = mvt.id;
+  await dbPut('commissions', comm);
+  if (typeof syncToSupabase === 'function') syncToSupabase('pi_commissions', comm);
+  try { localStorage.setItem('vrs_caisse_defaut', caisseId); } catch(e){}
+  if (typeof _vrsRafraichirCaisse === 'function') _vrsRafraichirCaisse();
+  return { mvt: mvt };
+}
+
 /** Marquer une commission comme payée */
 async function payerCommission(id, opts) {
   var comm = (DATA.commissions||[]).find(function(c){ return c.id===id; });
   if (!comm) return;
   /* Seule une commission « à payer » se règle : une annulée repasserait sinon « payée » et serait décaissée. */
   if (comm.statut !== 'a_payer') { toast(comm.statut === 'annulee' ? 'Commission annulée : paiement impossible.' : 'Cette commission n\'est pas à payer (statut : ' + (comm.statut || '—') + ').', 'error'); return; }
+  if (!exigerDroit('Paiements', 'm', 'le règlement d\'une commission')) return;
+  if (!(parseFloat(comm.montant_comm) > 0)) { toast('Commission sans montant : règlement impossible.', 'error'); return; }
+  if (exerciceEstClos(today())) { toast('⛔ Règlement impossible : l\'exercice en cours est clôturé.', 'error', 8000); return; }
   var ref = (opts && opts.ref !== undefined) ? opts.ref : prompt('Référence de paiement (ex: virement SGCI) :', '');
   if (ref === null) return;
 
@@ -39058,6 +39125,19 @@ async function payerCommission(id, opts) {
   var modeLabels = 'Mode de paiement :\n1. Virement bancaire\n2. Espèces\n3. Chèque\n4. Mobile Money';
   var choix = (opts && opts.mode) ? null : prompt(modeLabels + '\n\nEntrez 1, 2, 3 ou 4 :', '1');
   var mode = (opts && opts.mode) || modes[parseInt(choix)-1] || 'virement';
+  /* Espèces : le règlement sort de la caisse (bon de sortie lié), sur une session ouverte au solde suffisant. */
+  var caisseSortie = '', sessionSortie = null;
+  if (mode === 'especes') {
+    var _plaf = tresoControleEspeces('especes', comm.montant_comm, 'sortie');
+    if (_plaf && !(opts && opts.mode) && !confirm(_plaf)) return;
+    caisseSortie = (opts && opts.caisse) || _commChoisirCaisse();
+    if (!caisseSortie) { toast('Choisissez la caisse qui paie les espèces.', 'error'); return; }
+    var _dg = _vrsDiagSession(caisseSortie, today());
+    if (!_dg.ok || _dg.cloturee) { toast('Bon de sortie impossible : ' + (_dg.ok ? 'la session de caisse du jour est clôturée' : _dg.raison) + '.', 'error', 7000); return; }
+    sessionSortie = _dg.session;
+    var _sol = caisseSoldeSession(sessionSortie);
+    if (comm.montant_comm > _sol) { toast('⛔ Solde de caisse insuffisant : ' + fmtF(_sol) + ' FCFA pour un règlement de ' + fmtF(comm.montant_comm) + ' FCFA.', 'error', 8000); return; }
+  }
 
   /* [FIX] Le statut "payee" était persisté AVANT la comptabilisation, sans
      filet : si comptabiliserCommission/comptabiliserPaiementCommission
@@ -39082,8 +39162,13 @@ async function payerCommission(id, opts) {
     if (!comm.ecriture_id) {
       await comptabiliserCommission(comm, true);
     }
+    if (!comm.ecriture_id) throw new Error('charge non comptabilisée');
     // Comptabiliser le règlement
-    await comptabiliserPaiementCommission(comm, mode);
+    var ecrPaie = await comptabiliserPaiementCommission(comm, mode);
+    if (caisseSortie) {
+      var _rb = await _commCreerBonSortie(comm, caisseSortie, sessionSortie, ecrPaie);
+      if (!_rb.mvt) throw new Error(_rb.raison || 'bon de caisse refusé');
+    }
   } catch(e) {
     comm.statut = statutAvant;
     comm.date_paiement = datePaieAvant;
@@ -39112,6 +39197,8 @@ async function annulerCommission(id) {
     return;
   }
   if (comm.statut === 'annulee') { toast('Commission déjà annulée.', 'info'); return; }
+  if (!exigerDroit('Paiements', 'm', 'l\'annulation d\'une commission')) return;
+  if (comm.ecriture_id && !comm.ecriture_extourne_id && exerciceEstClos(today())) { toast('⛔ Annulation impossible : l\'exercice en cours est clôturé (l\'extourne ne peut pas être passée).', 'error', 8000); return; }
   if (!confirm('Annuler cette commission ?')) return;
 
   // Contre-passer l'écriture de charge si elle a été comptabilisée
@@ -39131,6 +39218,7 @@ async function annulerCommission(id) {
       compte:        compteProvision,
       compte_debit:  compteProvision,   // 467/468 : on solde la provision
       compte_credit: compteCharge,      // 622/629 : on annule la charge
+      lignes:        _commLignes(comm, 'D', compteCharge, compteProvision, comm.montant_comm),
       montant:       comm.montant_comm,
       mode:          'commission',
       programme_id:  '',
@@ -47649,6 +47737,8 @@ function ecrTiersListe() {
   (DATA.clients || []).forEach(function(c){ if (c && c.id) out.push({ id: c.id, label: (((c.nom || '') + ' ' + (c.prenoms || '')).trim() || c.id) + (c.dossier ? ' [' + c.dossier + ']' : '') }); });
   (DATA.cessions_foncieres || []).forEach(function(c){ if (c && c.id) out.push({ id: c.id, label: (c.acquereur || c.id) + ' [' + (c.dossier || 'cession') + ']' }); });
   (DATA.fournisseurs || []).forEach(function(f){ if (f && f.id) out.push({ id: f.id, label: (f.raison_sociale || f.nom || f.id) + ' [fournisseur]' }); });
+  (DATA.apporteurs || []).forEach(function(a){ if (a && a.id) out.push({ id: a.id, label: (((a.prenoms || '') + ' ' + (a.nom || '')).trim() || a.id) + ' [apporteur]' }); });
+  (DATA.employes || []).forEach(function(e){ if (e && e.id) out.push({ id: e.id, label: (((e.prenoms || '') + ' ' + (e.nom || '')).trim() || e.id) + ' [employé]' }); });
   (DATA.tiers_comptables || []).forEach(function(t){ if (t && t.id) out.push({ id: t.id, label: (t.nom || t.libelle || t.code || t.id) + (t.code ? ' [' + t.code + ']' : '') }); });
   return out;
 }
@@ -80640,8 +80730,8 @@ function openApporteurModal(id) {
   sv('ap-piece-type',         ap?ap.piece_type:'CNI');
   sv('ap-piece-num',          ap?ap.piece_num:'');
   sv('ap-statut',             ap?ap.statut:'actif');
-  sv('ap-taux-souscription',  ap?ap.taux_souscription:10);
-  sv('ap-taux-regulier',      ap?ap.taux_regulier:5);
+  sv('ap-taux-souscription',  ap?(ap.taux_souscription==null?'':ap.taux_souscription):10);
+  sv('ap-taux-regulier',      ap?(ap.taux_regulier==null?'':ap.taux_regulier):5);
   sv('ap-notes',              ap?ap.notes:'');
   sv('ap-banque',             ap?ap.banque:'');
   sv('ap-agence',             ap?ap.agence:'');
@@ -80696,13 +80786,22 @@ async function saveApporteur() {
   var dateC  = gv('ap-date-contrat');
   var dateExp = gv('ap-date-expiration') || (dateC ? (function(){ var d=new Date(dateC); d.setMonth(d.getMonth()+dureeC); return d.toISOString().slice(0,10); })() : '');
 
+  /* Taux : 0 est un taux valide (apporteur non rémunéré sur cette vente) ; vide = taux global des Paramètres. */
+  var _tx = function (elId, lib) {
+    var raw = gv(elId); if (raw === '') return { v: '' };
+    var n = parseFloat(raw);
+    if (!isFinite(n) || n < 0 || n > 100) { toast('⛔ Taux ' + lib + ' invalide (' + raw + ') : entre 0 et 100 %.', 'error'); return null; }
+    return { v: n };
+  };
+  var _txS = _tx('ap-taux-souscription', 'de souscription'), _txR = _tx('ap-taux-regulier', 'régulier');
+  if (!_txS || !_txR) return;
   var ap = {
     id: id, nom: nom, prenoms: gv('ap-prenoms'), societe: gv('ap-societe'),
     profession: gv('ap-profession'), tel: tel, email: gv('ap-email'),
     adresse: gv('ap-adresse'), piece_type: gv('ap-piece-type'), piece_num: gv('ap-piece-num'),
     statut: gv('ap-statut'),
-    taux_souscription: parseFloat(gv('ap-taux-souscription'))||10,
-    taux_regulier:     parseFloat(gv('ap-taux-regulier'))||5,
+    taux_souscription: _txS.v,
+    taux_regulier:     _txR.v,
     notes: gv('ap-notes'),
     banque: gv('ap-banque'), agence: gv('ap-agence'), iban: gv('ap-iban'),
     compte: gv('ap-compte'), mode_paiement: gv('ap-mode-paiement'),
@@ -93581,9 +93680,12 @@ function chargerPortailApporteur() {
   if (nomEl) nomEl.textContent = (a.prenoms ? a.prenoms + ' ' : '') + a.nom + (a.societe ? ' · ' + a.societe : '');
 
   var mesClients = DATA.clients.filter(function(c) { return c.apporteur_id === a.id; });
-  var mesCommissions = (DATA.commissions || []).filter(function(cm) { return cm.apporteur_id === a.id; });
-  var totalDu = mesCommissions.reduce(function(s,c){ return s + (c.montant_du||0); },0);
-  var totalVerse = mesCommissions.reduce(function(s,c){ return s + (c.montant_verse||0); },0);
+  /* Une commission porte montant_comm, statut (a_payer / payee / annulee) et date_versement : l'ancien affichage lisait des champs inexistants (tout à 0). */
+  var mesCommissions = (DATA.commissions || []).filter(function(cm) { return cm.apporteur_id === a.id && cm.statut !== 'annulee'; });
+  var _cmDu = function(cm){ return parseFloat(cm.montant_comm) || 0; };
+  var _cmVerse = function(cm){ return cm.statut === 'payee' ? _cmDu(cm) : 0; };
+  var totalDu = mesCommissions.reduce(function(s,c){ return s + _cmDu(c); },0);
+  var totalVerse = mesCommissions.reduce(function(s,c){ return s + _cmVerse(c); },0);
 
   var kpiEl = document.getElementById('portail-ap-kpis');
   if (kpiEl) {
@@ -93597,12 +93699,13 @@ function chargerPortailApporteur() {
   var tbD = document.getElementById('portail-ap-tbody-dossiers');
   if (tbD) {
     tbD.innerHTML = mesClients.length ? mesClients.map(function(c) {
-      var lot = DATA.lots ? DATA.lots.find(function(l){ return l.id === c.lot_id; }) : null;
+      var lotsC = _lotIdsDeClient(c).map(function(id){ return (DATA.lots || []).find(function(l){ return l.id === id; }); }).filter(Boolean);
+      var lot = lotsC[0] || null;
       var prog = lot && DATA.programmes ? DATA.programmes.find(function(p){ return p.id === lot.programme_id; }) : null;
       var verse = (DATA.versements || []).filter(function(v){ return v.client_id === c.id && v.statut !== 'annule' && _versementSurPrix(v); })
-        .reduce(function(s,v){ return s + (v.montant||0); },0);
+        .reduce(function(s,v){ return s + (parseFloat(v.montant)||0); },0);
       return '<tr><td>' + escHtml(c.dossier || '—') + '</td><td>' + escHtml((c.prenoms ? c.prenoms + ' ' : '') + (c.nom || '')) + '</td>'
-        + '<td>' + escHtml(lot ? lot.numero || '' : '—') + '</td><td>' + escHtml(prog ? prog.nom : '—') + '</td>'
+        + '<td>' + escHtml(lotsC.length ? lotsC.map(function(l){ return l.numero || ''; }).join(', ') : '—') + '</td><td>' + escHtml(prog ? prog.nom : '—') + '</td>'
         + '<td>' + fcfa(c.montant_total || 0) + '</td><td>' + fcfa(verse) + '</td>'
         + '<td><span class="badge">' + escHtml(c.statut || '—') + '</span></td></tr>';
     }).join('') : '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">Aucun dossier apporté pour le moment.</td></tr>';
@@ -93612,11 +93715,12 @@ function chargerPortailApporteur() {
   if (tbC) {
     tbC.innerHTML = mesCommissions.length ? mesCommissions.map(function(cm) {
       var cl = DATA.clients.find(function(c){ return c.id === cm.client_id; });
-      var solde = (cm.montant_du||0) - (cm.montant_verse||0);
-      return '<tr><td>' + dateShort(cm.date) + '</td><td>' + escHtml(cl ? (cl.dossier || cl.nom) : '—') + '</td>'
-        + '<td>' + escHtml(cm.type || '—') + '</td><td>' + fcfa(cm.montant_du||0) + '</td>'
-        + '<td>' + fcfa(cm.montant_verse||0) + '</td><td>' + fcfa(solde) + '</td>'
-        + '<td><span class="badge">' + escHtml(cm.statut || '—') + '</span></td></tr>';
+      var solde = _cmDu(cm) - _cmVerse(cm);
+      var typeL = { souscription: 'Souscription', regulier: 'Régulier', valeur_bien: 'Valeur du bien' }[cm.type_versement] || '—';
+      return '<tr><td>' + dateShort(cm.date_versement) + '</td><td>' + escHtml(cl ? (cl.dossier || cl.nom) : '—') + '</td>'
+        + '<td>' + escHtml(typeL) + '</td><td>' + fcfa(_cmDu(cm)) + '</td>'
+        + '<td>' + fcfa(_cmVerse(cm)) + '</td><td>' + fcfa(solde) + '</td>'
+        + '<td><span class="badge">' + escHtml(cm.statut === 'payee' ? 'Payée' : 'À payer') + '</span></td></tr>';
     }).join('') : '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">Aucune commission enregistrée.</td></tr>';
   }
 
