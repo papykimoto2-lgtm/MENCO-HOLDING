@@ -567,3 +567,13 @@ Les propriétaires cèdent des lots au promoteur (l'opérateur reçoit des lots 
 **Exécution** (fiche parcelle › Financier › « ➕ Constater l'exécution ») : viabilisation réalisée = D 4xx contrepartie en nature / C 706 (compte « Produit de la viabilisation », Paramètres). Brouillons ; montant ≤ reste dû ; exercice clos ou pièce visée refusés ; annulation (✕) supprime le règlement et son écriture. TVA sur l'échange (livraison à soi-même) : à valider avec l'expert-comptable.
 
 **Surface reçue par l'opérateur** (fiche parcelle › Identification) : pour une parcelle de convention, part cédée par les propriétaires (≤ superficie totale). Vide : surface totale. Elle sert de base au prorata du coût de revient (cession à un tiers, cession interne à une division) et à la surface disponible à la cession.
+
+## Cession interne de plusieurs biens en une opération
+
+Comptabilité › Intragroupe › ➕ Opération intragroupe › « Cession interne d'une parcelle en stock ». La division émettrice fixe la liste : parcelles non morcelées en stock (filière foncière) et lots / îlots non vendus de ses programmes. Recherche, cases à cocher, « Tout cocher (affichés) » (150 biens maximum affichés).
+
+- Lot : cédé en entier. Parcelle : surface cédée modifiable (coût au prorata de la surface détenue par l'opérateur). Coût de revient modifiable par bien (obligatoire).
+- Totaux (surface, coût) calculés ; le prix de cession HT est global. Une seule paire de pièces miroir (cédant / acquéreur) ; les biens (identifiant, surface, coût) sont tracés sur les deux pièces.
+- Chaque bien est marqué cédé (`cession_interne`) ; la surface restante d'une parcelle reste proposée.
+- Le morcellement d'une parcelle non morcelée cédée est réalisé par l'entité acquéreuse.
+- Serveur : fonction v2 `passer_cession_interne_parcelle(…, p_biens)` (supabase/intragroupe_cession_parcelle.sql), **non appliquée** tant que la migration n'est pas passée ; en attendant, l'opération à plusieurs biens est enregistrée localement.
