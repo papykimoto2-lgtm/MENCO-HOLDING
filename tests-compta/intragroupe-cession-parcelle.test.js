@@ -59,7 +59,7 @@ test('igConstruire : refus (parcelle, coût, classes de comptes, TVA sans compte
       const e = function (o) { return igConstruire(F(o)).erreur || null; };
       return { parc: e({ parc: '' }), cout: e({ cout: '0' }), stock: e({ sa: '2111' }), vari: e({ vb: '6011' }), prod: e({ cpa: '601' }), achat: e({ cab: '611' }), tva: e({ taux: '18' }), prix: e({ montant: '0' }) };
     });
-    assert.match(r.parc, /parcelle/i); assert.match(r.cout, /Coût de revient/); assert.match(r.stock, /classe 3/); assert.match(r.vari, /603x/);
+    assert.match(r.parc, /bien/i); assert.match(r.cout, /Coût de revient/); assert.match(r.stock, /classe 3/); assert.match(r.vari, /603x/);
     assert.match(r.prod, /70x/); assert.match(r.achat, /60x/); assert.match(r.tva, /TVA/); assert.match(r.prix, /Montant invalide/);
   } finally { await app.fermer(); }
 });
@@ -85,10 +85,10 @@ test('assistant : formulaire, choix de la parcelle (surface et coût préremplis
       igOuvrir();
       const set = function (id, v) { document.getElementById(id).value = v; };
       set('ig-type', 'cession_stock'); igBascule();
-      set('ig-parc', 'p1'); igParcelleChoisie();
+      igBienToggle('p1');
       const pre = { surf: document.getElementById('ig-surf').value, cout: document.getElementById('ig-cout').value, lib: document.getElementById('ig-lib').value,
         visible: document.getElementById('ig-g-parc').style.display !== 'none', masque: document.getElementById('ig-g-ta').style.display === 'none' };
-      set('ig-surf', '500'); igCoutAuto(); const cout500 = document.getElementById('ig-cout').value; set('ig-mt', '30000000'); set('ig-a', 'dS'); set('ig-b', 'dB'); set('ig-la', '4511'); set('ig-lb', '4512');
+      igBienSurf(0, '500'); const cout500 = document.getElementById('ig-cout').value; set('ig-mt', '30000000'); set('ig-a', 'dS'); set('ig-b', 'dB'); set('ig-la', '4511'); set('ig-lb', '4512');
       await igEnregistrer();
       const p = DATA.ecritures.filter(function (e) { return e.source === 'intragroupe'; });
       return { toasts: window.__toasts, cout500: cout500, pre: pre, n: p.length, nat: p.map(function (e) { return e.intra_nature; }), div: p.map(function (e) { return e.division; }), marge: p.map(function (e) { return e.intra_marge; }),
@@ -118,14 +118,14 @@ test('liste des biens en stock : parcelles + lots/îlots du cédant, rafraîchie
       var ids = function (d) { return _igBiensStock(d).map(function (b) { return b.id; }); };
       igOuvrir();
       document.getElementById('ig-a').value = 'dB'; igParcellesMaj();
-      var optsB = Array.from(document.getElementById('ig-parc').options).length;
-      document.getElementById('ig-parc').value = 'lot:l1'; igParcelleChoisie();
+      var optsB = document.querySelectorAll('#ig-biens-liste input[type=checkbox]').length;
+      igBienToggle('lot:l1');
       var cout = document.getElementById('ig-cout').value, surf = document.getElementById('ig-surf').value;
       return { S: ids('dS'), B: ids('dB'), optsB: optsB, cout: cout, surf: surf };
     });
     assert.deepEqual(r.S, ['p1', 'lot:l3']);
     assert.deepEqual(r.B, ['lot:l1']);
-    assert.equal(r.optsB, 2); assert.equal(r.surf, '300'); assert.equal(r.cout, '6000000');
+    assert.equal(r.optsB, 1); assert.equal(r.surf, '300'); assert.equal(r.cout, '6000000');
   } finally { await app.fermer(); }
 });
 
@@ -138,7 +138,7 @@ test('après cession : parcelle marquée cédée, surface restante en liste, sor
       const set = function (id, v) { document.getElementById(id).value = v; };
       const passer = async function (surf, mt) {
         igOuvrir(); set('ig-type', 'cession_stock'); igBascule(); set('ig-a', 'dS'); igParcellesMaj();
-        set('ig-parc', 'p1'); igParcelleChoisie(); set('ig-surf', surf); igCoutAuto();
+        igBienToggle('p1'); igBienSurf(0, surf);
         set('ig-b', 'dB'); set('ig-mt', mt); set('ig-la', '4511'); set('ig-lb', '4512'); await igEnregistrer();
       };
       await passer('400', '9000000');
@@ -152,5 +152,37 @@ test('après cession : parcelle marquée cédée, surface restante en liste, sor
     assert.equal(r.apres1.surf, 600); assert.equal(r.apres1.cout, 12600000);
     assert.equal(r.flag1.surface_cedee, 400); assert.equal(r.flag1.vers, 'Menko Building');
     assert.deepEqual(r.ids, []); assert.equal(r.flag2.surface_cedee, 1000); assert.equal(r.cedee, 1000); assert.equal(r.n, 4);
+  } finally { await app.fermer(); }
+});
+
+test('plusieurs biens (lots, îlots, parcelle non morcelée) en une opération : totaux, deux pièces, tous marqués cédés', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(async function () {
+      SB.url = ''; DATA.params.division_fonciere = 'dS';
+      DATA.programmes = [{ id: 'g2', nom: 'Lotissement Y', division_id: 'dS' }];
+      DATA.lots = [{ id: 'l1', programme_id: 'g2', ilot: 'B', numero: '1', surface: 400, cout_revient: 8000000, statut: 'disponible' },
+                   { id: 'l2', programme_id: 'g2', ilot: 'B', numero: '2', surface: 300, cout_revient: 6000000, statut: 'disponible' }];
+      const set = function (id, v) { document.getElementById(id).value = v; };
+      igOuvrir(); set('ig-type', 'cession_stock'); igBascule(); set('ig-a', 'dS'); igParcellesMaj();
+      igBienToggle('lot:l1'); igBienToggle('lot:l2'); igBienToggle('p1'); igBienSurf(2, '500');
+      const tot = { surf: document.getElementById('ig-surf').value, cout: document.getElementById('ig-cout').value, lib: document.getElementById('ig-lib').value, n: IG_SEL.length };
+      igBienToggle('lot:l2');   /* retrait */
+      const apresRetrait = IG_SEL.length;
+      igBienToggle('lot:l2');
+      const manque = igConstruire(F({ parc: 'lot:l1', biens: [{ id: 'lot:l1', lib: 'x', surf: 400, cout: 0 }, { id: 'p1', lib: 'y', surf: 500, cout: 10500000 }], cout: '10500000' })).erreur;
+      const incoh = igConstruire(F({ parc: 'lot:l1', biens: [{ id: 'lot:l1', lib: 'x', surf: 400, cout: 8000000 }], cout: '9000000' })).erreur;
+      set('ig-b', 'dB'); set('ig-mt', '40000000'); set('ig-la', '4511'); set('ig-lb', '4512'); await igEnregistrer();
+      const p = DATA.ecritures.filter(function (e) { return e.source === 'intragroupe'; });
+      return { tot: tot, apresRetrait: apresRetrait, manque: manque, incoh: incoh, n: p.length, biens: p[0] && p[0].biens, marge: p.map(function (e) { return e.intra_marge; }), surf: p.map(function (e) { return e.surface; }),
+        cedes: ['lot:l1', 'lot:l2', 'p1'].map(igSurfaceCedee), liste: _igBiensStock('dS').map(function (b) { return b.id; }),
+        flagLot: DATA.lots[0].cession_interne && DATA.lots[0].cession_interne.surface_cedee, flagP: DATA.parcelles.filter(function (x) { return x.id === 'p1'; })[0].cession_interne.surface_cedee };
+    });
+    assert.deepEqual(r.tot, { surf: '1200', cout: '24500000', lib: 'Cession interne de 3 biens', n: 3 });
+    assert.equal(r.apresRetrait, 2); assert.match(r.manque, /Coût de revient requis/); assert.match(r.incoh, /somme des coûts/);
+    assert.equal(r.n, 2); assert.deepEqual(r.marge, [15500000, 15500000]); assert.deepEqual(r.surf, [1200, 1200]);
+    assert.deepEqual(r.biens.map(function (b) { return [b.id, b.surface, b.cout]; }), [['lot:l1', 400, 8000000], ['p1', 500, 10500000], ['lot:l2', 300, 6000000]]);
+    assert.deepEqual(r.cedes, [400, 300, 500]); assert.deepEqual(r.liste, ['p1']); assert.equal(r.flagLot, 400); assert.equal(r.flagP, 500);
   } finally { await app.fermer(); }
 });

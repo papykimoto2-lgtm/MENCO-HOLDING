@@ -79,3 +79,26 @@ test('atomicité : un refus ne laisse aucune pièce orpheline', { skip }, async 
   await refus(appel({ cout: -5 }), /Coût de revient requis/);
   assert.equal((await db.query('select count(*)::int n from public.pi_ecritures')).rows[0].n, avant);
 });
+
+const appelMulti = (biens, o = {}) => {
+  const a = Object.assign({ ht: 40000000, cout: 25000000, surf: 700 }, o);
+  return db.query(`select public.passer_cession_interne_parcelle('2026-12-02'::date,'dS','dB',$1,'Plusieurs biens',$2,$3,0,$4,null,'4512','4511','7013','6013','3111','6031','3111','6031',null,null,$5::jsonb) r`,
+    [biens[0].id, a.ht, a.cout, a.surf, JSON.stringify(biens)]);
+};
+
+test('plusieurs biens : une seule paire de pièces, biens et coûts tracés, somme des coûts contrôlée', { skip }, async () => {
+  const biens = [{ id: 'lot:l1', surface: 300, cout: 10000000 }, { id: 'parc_009', surface: 400, cout: 15000000 }];
+  const r = (await appelMulti(biens)).rows[0].r;
+  assert.equal(r.marge_interne, 15000000);
+  const p = (await db.query(`select data from public.pi_ecritures where data->>'intra_id' = $1 order by data->>'intra_role'`, [r.intra_id])).rows.map((x) => x.data);
+  assert.equal(p.length, 2);
+  for (const x of p) { const [d, c] = equilibre(x.lignes); assert.equal(d, c); assert.deepEqual(x.biens, biens); assert.equal(x.parcelle_id, 'lot:l1'); }
+  assert.equal(p[0].lignes.find((l) => l.compte === '3111').montant, 25000000);
+});
+
+test('plusieurs biens : refus (somme des coûts, bien sans surface ou coût, liste vide)', { skip }, async () => {
+  await refus(appelMulti([{ id: 'a', surface: 100, cout: 10000000 }, { id: 'b', surface: 100, cout: 10000000 }]), /somme des coûts/);
+  await refus(appelMulti([{ id: 'a', surface: 0, cout: 25000000 }]), /surface et coût positifs/);
+  await refus(appelMulti([{ id: 'a', surface: 100, cout: 0 }, { id: 'b', surface: 100, cout: 25000000 }]), /surface et coût positifs/);
+  await refus(db.query(`select public.passer_cession_interne_parcelle('2026-12-02'::date,'dS','dB','x','d',1000,1000,0,10,null,'4512','4511','7013','6013','3111','6031','3111','6031',null,null,'[]'::jsonb)`), /Liste de biens invalide/);
+});
