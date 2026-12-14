@@ -30740,7 +30740,14 @@ async function pbkdf2Client(password, salt, iterations) {
 }
 
 /** Politique de mot de passe fort : 8 car., 1 maj, 1 chiffre, 1 spécial */
-/** Réinitialise les mots de passe de TOUS les utilisateurs (SHA-256 + sel). */
+/** Pose un mot de passe en PBKDF2 (sel neuf). Ne jamais réécrire un hash SHA-256 : régression de sécurité. */
+async function _poserMotDePasse(user, pwd) {
+  user.salt = generateSalt();
+  user.pwd_algo = 'pbkdf2'; user.pwd_iter = 210000;
+  user.password_hash = await pbkdf2Client(pwd, user.salt, 210000);
+  delete user.password;
+}
+/** Réinitialise les mots de passe de TOUS les utilisateurs (PBKDF2 + sel). */
 async function reinitialiserTousMotsDePasse(nouveauMdp) {
   nouveauMdp = nouveauMdp || '';
   if (!DATA.users || !DATA.users.length) {
@@ -30750,10 +30757,7 @@ async function reinitialiserTousMotsDePasse(nouveauMdp) {
   var n = 0;
   for (var i = 0; i < DATA.users.length; i++) {
     var u = DATA.users[i];
-    u.salt = generateSalt();
-    u.password_hash = await hashPassword(nouveauMdp, u.salt);
-    u.pwd_algo = null;
-    delete u.password;
+    await _poserMotDePasse(u, nouveauMdp);
     u.must_change = true;
     u._modifie = new Date().toISOString();
     await dbPut('users', u);
@@ -30819,10 +30823,7 @@ async function _validerChangementMotDePasseForce() {
   var btn = document.getElementById('mdpf-btn');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Enregistrement…'; }
   try {
-    user.salt = generateSalt();
-    user.password_hash = await hashPassword(pwd, user.salt);
-    user.pwd_algo = null;
-    delete user.password;
+    await _poserMotDePasse(user, pwd);
     user.must_change = false;
     user._modifie = new Date().toISOString();
     await dbPut('users', user);
@@ -30873,6 +30874,11 @@ async function startSession(user) {
   var sig  = await _signSession(body);
   localStorage.setItem('pici_auth_token', body + '.' + sig);
   APP.currentUser = user;
+  /* Dernière connexion : permet de repérer les comptes dormants. */
+  try {
+    user.derniere_connexion = new Date().toISOString(); user._modifie = user.derniere_connexion;
+    dbPut('users', user).then(function () { if (typeof syncToSupabase === 'function') syncToSupabase('pi_users', user); }).catch(function () {});
+  } catch (e) {}
 }
 
 /** Vérifie la session persistante — signature + hash requis. Retourne l'utilisateur ou null. */
@@ -60522,7 +60528,7 @@ async function createUserFromModal() {
      test d'unicité ci-dessous n'aurait pas empêché un doublon "Patrice" /
      "patrice" — deux comptes distincts pour le même identifiant apparent. */
   login = login.trim().toLowerCase();
-  if (DATA.users.find(function(u){ return u.login === login; })) {
+  if (DATA.users.find(function(u){ return (u.login || '').toLowerCase() === login; })) {
     toast('⚠️ Cet identifiant est déjà utilisé.', 'error'); return;
   }
   if (!pwd) { toast('⚠️ Mot de passe obligatoire.', 'error'); return; }
@@ -60532,11 +60538,10 @@ async function createUserFromModal() {
   // Accepter tous les rôles (système + custom)
   var allRoles = getAllRoles();
   if (!allRoles[role]) role = 'commercial';
-  var salt = generateSalt();
-  var hash = await hashPassword(pwd, salt);
   var email = (document.getElementById('new-user-email')||{}).value||'';
   var tel   = (document.getElementById('new-user-tel')||{}).value||'';
-  var user = { id: uid(), nom: nom.trim(), login: login.trim(), password_hash: hash, salt: salt, role: role, email: email.trim(), tel: tel.trim() };
+  var user = { id: uid(), nom: nom.trim(), login: login.trim(), role: role, email: email.trim(), tel: tel.trim() };
+  await _poserMotDePasse(user, pwd);
   DATA.users.push(user);
   await dbPut('users', user);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_users', user);
@@ -60552,6 +60557,11 @@ async function createUserFromModal() {
 }
 
 /** Supprime un utilisateur (admin uniquement, impossible de se supprimer soi-même) */
+/* Vrai si ce compte est le seul administrateur actif restant. */
+function _estDernierAdminActif(u) {
+  if (!u || u.role !== 'admin' || u.statut === 'inactif') return false;
+  return !DATA.users.some(function (x) { return x.id !== u.id && x.role === 'admin' && x.statut !== 'inactif'; });
+}
 async function deleteUser(userId) {
   if (!hasRole('admin')) { toast('⛔ Réservé aux administrateurs.', 'error'); return; }
   if (APP.currentUser && APP.currentUser.id === userId) {
@@ -60559,6 +60569,7 @@ async function deleteUser(userId) {
   }
   var u = DATA.users.find(function(x){ return x.id === userId; });
   if (!u) return;
+  if (_estDernierAdminActif(u)) { toast('🔒 Dernier administrateur actif : suppression refusée.', 'error'); return; }
   if (!confirm('Supprimer l\'utilisateur « ' + u.nom + ' » ?\nCette action est irréversible.')) return;
   DATA.users = DATA.users.filter(function(x){ return x.id !== userId; });
   await deleteRecord('users', userId);
@@ -60590,10 +60601,7 @@ async function changeUserPassword(userId) {
   if (!newPwd) return;
   var pErr = validatePasswordPolicy(newPwd);
   if (pErr) { toast('⚠️ ' + pErr, 'error'); return; }
-  target.salt          = generateSalt();
-  target.password_hash = await hashPassword(newPwd, target.salt);
-  target.pwd_algo       = null;   /* [Fix] sans ça, un compte ex-pbkdf2 garderait cette étiquette alors que le hash ci-dessus est du SHA-256 simple — prochain login cassé de la même façon */
-  delete target.password;
+  await _poserMotDePasse(target, newPwd);
   target._modifie = new Date().toISOString();
   await dbPut('users', target);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_users', target);
@@ -116171,7 +116179,7 @@ function togglePwdVisibility(inputId, eyeId) {
       toast('⚠️ Format email invalide.', 'error'); return;
     }
     /* Login unique (hors soi-même) */
-    var loginConflict = DATA.users.find(function(u){ return u.login===login && u.id!==editId; });
+    var loginConflict = DATA.users.find(function(u){ return (u.login||'').toLowerCase()===login.toLowerCase() && u.id!==editId; });
     if (loginConflict) { toast('⚠️ Identifiant déjà utilisé par '+loginConflict.nom+'.', 'error'); return; }
 
     /* Vérifier rôle valide */
@@ -116208,10 +116216,7 @@ function togglePwdVisibility(inputId, eyeId) {
       user.statut = statut;
       user.division_id = divisionId;
       if (pwd) {
-        user.salt          = generateSalt();
-        user.password_hash = await hashPassword(pwd, user.salt);
-        user.pwd_algo       = null;
-        delete user.password;
+        await _poserMotDePasse(user, pwd);
       }
       /* [DURCI] Le PIN caisse est désormais utilisable par N'IMPORTE QUEL rôle
          (l'ouverture de caisse l'exige pour tout le monde, pas seulement les
@@ -116229,10 +116234,9 @@ function togglePwdVisibility(inputId, eyeId) {
       toast('✅ Utilisateur « '+nom+' » mis à jour.', 'success');
     } else {
       /* Création */
-      var salt = generateSalt();
-      var hash = await hashPassword(pwd, salt);
       var newUser = { id:uid(), nom:nom, login:login, email:email, role:role, statut:statut,
-        division_id: divisionId, password_hash:hash, salt:salt };
+        division_id: divisionId };
+      await _poserMotDePasse(newUser, pwd);
       if (pin) await _caissePinHasher(newUser, pin);
       DATA.users.push(newUser);
       await dbPut('users', newUser);
@@ -116309,7 +116313,9 @@ async function toggleUserStatut(userId) {
   var u = DATA.users.find(function(x){ return x.id===userId; });
   if (!u) return;
   if (APP.currentUser && APP.currentUser.id === userId) { toast('⚠️ Impossible de modifier votre propre statut.', 'error'); return; }
+  if (u.statut !== 'inactif' && _estDernierAdminActif(u)) { toast('🔒 Dernier administrateur actif : désactivation refusée.', 'error'); return; }
   u.statut = u.statut === 'inactif' ? 'actif' : 'inactif';
+  u._modifie = new Date().toISOString();
   await dbPut('users', u);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_users', u);
   await ajouterHistorique('user', u.id, 'statut_'+(u.statut), (u.statut==='actif'?'Activé':'Désactivé')+' par '+APP.currentUser.nom);
@@ -116323,7 +116329,7 @@ async function toggleUserStatut(userId) {
   doLogin = async function() {
     /* Laisser doLogin faire sa vérification normale d'abord */
     var u = (document.getElementById('login-user')||{}).value.trim();
-    var user = DATA.users.find(function(x){ return x.login===u; });
+    var user = DATA.users.find(function(x){ return (x.login||'').toLowerCase()===u.toLowerCase(); });
     if (user && user.statut === 'inactif') {
       var errEl = document.getElementById('login-error');
       if (errEl) { errEl.textContent = '⛔ Compte désactivé. Contactez votre administrateur.'; errEl.style.display='block'; }
