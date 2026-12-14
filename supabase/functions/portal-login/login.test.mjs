@@ -94,4 +94,24 @@ ok('P4 : autre fiche non verrouillée : 401', r.status === 401);
 RPC = false; FULL_READS = 0;
 r = await call({ kind: 'intervenant', ident: '0102030405', code: 'K7P2M9QX' }, '7.7.7.7');
 ok('P5 : RPC absente → repli lecture complète, connexion OK', r.status === 200 && FULL_READS > 0);
+
+// ── P7 : PBKDF2 ──
+import { pbkdf2Sync } from 'node:crypto';
+const pb = (code, salt, iter) => pbkdf2Sync(code, salt, iter, 32, 'sha256').toString('hex');
+const ivp = (code, iter = 150000, extra = {}) => ({ code_acces_hash: pb(code, SALT, iter), code_acces_salt: SALT, code_acces_algo: 'pbkdf2', code_acces_iter: iter, ...extra });
+TABLES = { pi_intervenants_fonciers: [{ id: 'p1', data: { ...interv().data, id: 'p1', email: 'pb@x.ci', ...ivp('48271936') } }] };
+LOGS = []; RPC = true;
+r = await call({ kind: 'intervenant', ident: 'pb@x.ci', code: '48271936' }, '5.5.5.5');
+ok('P7 : code PBKDF2 correct : 200', r.status === 200);
+r = await call({ kind: 'intervenant', ident: 'pb@x.ci', code: '48271937' }, '5.5.5.6');
+ok('P7 : code PBKDF2 faux : 401', r.status === 401);
+TABLES = { pi_intervenants_fonciers: [{ id: 'p2', data: { ...interv().data, id: 'p2', email: 'pc@x.ci', ...ivp('48271936', 1) } }] };
+r = await call({ kind: 'intervenant', ident: 'pc@x.ci', code: '48271936' }, '5.5.5.7');
+ok('P7 : itérations absurdes (1) relevées au plancher : empreinte non reconnue, 401', r.status === 401);
+TABLES = { pi_intervenants_fonciers: [{ id: 'p3', data: { ...interv().data, id: 'p3', email: 'pd@x.ci', code_acces_hash: sha('48271936', SALT), code_acces_salt: SALT, code_acces_algo: 'pbkdf2' } }] };
+r = await call({ kind: 'intervenant', ident: 'pd@x.ci', code: '48271936' }, '5.5.5.8');
+ok('P7 : étiquette pbkdf2 mais hash SHA-256 : refusé (pas de repli silencieux)', r.status === 401);
+TABLES = { pi_intervenants_fonciers: [interv({ id: 'p4', email: 'pe@x.ci' })] };
+r = await call({ kind: 'intervenant', ident: 'pe@x.ci', code: 'K7P2M9QX' }, '5.5.5.9');
+ok('P7 : ancien code SHA-256 toujours accepté', r.status === 200);
 console.log(res.join('\n'));

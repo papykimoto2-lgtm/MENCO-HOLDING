@@ -30,7 +30,7 @@ test('génération : code de 8 caractères lisibles, stocké haché (SHA-256 + s
   assert.equal(r.g.ok, true);
   assert.match(r.g.code, /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/, 'sans I, L, O, 0, 1');
   assert.equal(r.g.identifiant, 'geo@plus.ci');
-  assert.equal(r.i.code_acces_hash, crypto.createHash('sha256').update(r.g.code + r.i.code_acces_salt).digest('hex'), 'même empreinte que portal-login');
+  assert.equal(r.i.code_acces_algo, 'pbkdf2'); assert.equal(r.i.code_acces_hash, crypto.pbkdf2Sync(r.g.code, r.i.code_acces_salt, r.i.code_acces_iter, 32, 'sha256').toString('hex'), 'même empreinte que portal-login (PBKDF2)');
   assert.equal(r.i.code_acces_salt.length, 64);
   assert.equal(r.tout.includes(r.g.code), false, 'le code en clair n\'est nulle part dans les données');
   assert.equal(r.i.code_acces, undefined); assert.equal(r.i.mot_de_passe, undefined);

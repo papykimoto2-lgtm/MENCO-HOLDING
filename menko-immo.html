@@ -30681,6 +30681,45 @@ function codeAcces6() {
   do { crypto.getRandomValues(a); } while (a[0] >= max);
   return String(100000 + (a[0] % 900000));
 }
+/* ── Codes d'accès portail : PBKDF2 + échéance (P6/P7) ──────────────────────
+   Un code de 6 à 8 chiffres a peu d'entropie : le hash doit coûter cher à
+   rejouer. PBKDF2-SHA256 (150 000 itérations, sel 32 octets) est posé sur tout
+   nouveau code ou code régénéré ; algo et itérations sont stockés avec le hash,
+   pour que portal-login vérifie chaque fiche selon sa propre règle. Les codes
+   existants (SHA-256 simple) restent valides jusqu'à leur régénération.
+   Chaque code reçoit aussi une échéance (PORTAIL_CODE_JOURS) : un code oublié
+   dans un e-mail ne reste pas valable indéfiniment. */
+var PORTAIL_CODE_JOURS = 180;
+var PORTAIL_PBKDF2_ITER = 150000;
+async function pbkdf2Hex(code, salt, iter) {
+  var enc = new TextEncoder();
+  var key = await crypto.subtle.importKey('raw', enc.encode(String(code)), 'PBKDF2', false, ['deriveBits']);
+  var bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(String(salt)), iterations: iter }, key, 256);
+  return Array.from(new Uint8Array(bits)).map(function(b){ return b.toString(16).padStart(2,'0'); }).join('');
+}
+async function verifierCodeAcces(code, rec) {
+  if (!rec || !code || !rec.code_acces_hash || !rec.code_acces_salt) return false;
+  if (rec.code_acces_algo === 'pbkdf2') return (await pbkdf2Hex(code, rec.code_acces_salt, rec.code_acces_iter || PORTAIL_PBKDF2_ITER)) === rec.code_acces_hash;
+  return (await hashPassword(code, rec.code_acces_salt)) === rec.code_acces_hash;
+}
+function portailEcheance(jours) {
+  return new Date(Date.now() + (jours || PORTAIL_CODE_JOURS) * 86400000).toISOString().slice(0, 10) + 'T23:59:59Z';
+}
+async function codeAccesPoser(rec, code) {
+  var salt = generateSalt();
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    rec.code_acces_hash = await pbkdf2Hex(code, salt, PORTAIL_PBKDF2_ITER);
+    rec.code_acces_algo = 'pbkdf2'; rec.code_acces_iter = PORTAIL_PBKDF2_ITER;
+  } else {                       /* contexte non sécurisé : repli SHA-256, jamais de blocage */
+    rec.code_acces_hash = await hashPassword(code, salt);
+    delete rec.code_acces_algo; delete rec.code_acces_iter;
+  }
+  rec.code_acces_salt = salt;
+  rec.code_acces_date = new Date().toISOString();
+  rec.code_expiration = portailEcheance();
+  delete rec.code_acces; delete rec.mot_de_passe;
+  return rec;
+}
 function generateSalt() {
   var arr = new Uint8Array(32);
   crypto.getRandomValues(arr);
@@ -37473,11 +37512,8 @@ async function csuiviCreerAcces(cible, c) {
     var r = await fcGenererAccesIntervenant(c.id);
     return r.ok ? { code: r.code, exp: r.expiration } : { erreur: r.erreur };
   }
-  var code = codeAcces6(), salt = generateSalt();
-  c.code_acces_hash = await hashPassword(code, salt);
-  c.code_acces_salt = salt;
-  c.code_acces_date = new Date().toISOString();
-  delete c.code_acces; delete c.mot_de_passe;
+  var code = codeAcces6();
+  await codeAccesPoser(c, code);
   c._baseModifie = c._modifie || c._baseModifie || null;   /* référence = dernière version connue : évite un faux conflit de synchro */
   await dbPut('clients', c);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_clients', c);
@@ -69258,9 +69294,7 @@ async function fcGenererAccesIntervenant(id) {
   var code = fcCodeAcces(), salt = generateSalt(), a = fcActeur(), maintenant = new Date();
   var fin = new Date(maintenant.getTime() + FC_ACCES_INTERVENANT_JOURS * 86400000).toISOString().slice(0, 10) + 'T23:59:59Z';
   var regenere = !!i.code_acces_hash;
-  i.code_acces_hash = await hashPassword(code, salt); i.code_acces_salt = salt;
-  i.code_acces_date = maintenant.toISOString(); i.code_expiration = fin;
-  delete i.code_acces; delete i.mot_de_passe;
+  await codeAccesPoser(i, code); i.code_expiration = fin;
   if (!i.acces_historique) i.acces_historique = [];
   i.acces_historique.push({ date: maintenant.toISOString(), action: regenere ? 'regenere' : 'genere', par: a.nom, expiration: fin });
   i._modifie = maintenant.toISOString();
@@ -88707,10 +88741,7 @@ async function locGenererCodeMandant(proprietaireId){
   var p=_locProp(proprietaireId); if(!p) return;
   if (!p.tel && !p.email) { toast('Ajoutez un email ou téléphone au propriétaire avant de générer un code.','error'); return; }
   var code=codeAcces6();
-  var salt=generateSalt();
-  p.code_acces_hash=await hashPassword(code,salt);
-  p.code_acces_salt=salt;
-  p.code_acces_date=new Date().toISOString();
+  await codeAccesPoser(p, code);
   await _locSave('proprietaires_bailleurs',p,'pi_proprietaires_bailleurs');
   toast('Code d\'accès généré pour '+p.nom+' — transmettez-le via l\'invitation.','success');
   locRenderProprietaires();
@@ -93839,10 +93870,7 @@ async function genererCodeAcces(clientId) {
   if (!client) return;
   // Code 6 chiffres aléatoire (montré une seule fois), stocké HASHÉ (SHA-256 + sel)
   var code = codeAcces6();
-  var salt = generateSalt();
-  client.code_acces_hash = await hashPassword(code, salt);
-  client.code_acces_salt = salt;
-  client.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(client, code);
   delete client.code_acces;      // ne jamais conserver le code en clair
   delete client.mot_de_passe;
   dbPut('clients', client);
@@ -93866,11 +93894,7 @@ async function genererCodeApporteur(apporteurId) {
   if (!a) return;
   if (!a.email && !a.tel) { toast('Ajoutez un email ou téléphone à l\'apporteur d\'abord.', 'error'); return; }
   var code = codeAcces6();
-  var salt = generateSalt();
-  a.code_acces_hash = await hashPassword(code, salt);
-  a.code_acces_salt = salt;
-  a.code_acces_date = new Date().toISOString();
-  delete a.code_acces; delete a.mot_de_passe;
+  await codeAccesPoser(a, code);
   await dbPut('apporteurs', a);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_apporteurs', a);
   toast('Code apporteur généré — transmettez-le via l\'invitation.', 'success');
@@ -93982,7 +94006,7 @@ async function authentifierApporteur() {
     var codeOk = false;
     if (cand) {
       if (cand.code_acces_hash && cand.code_acces_salt) {
-        codeOk = (await hashPassword(code, cand.code_acces_salt)) === cand.code_acces_hash;
+        codeOk = (await verifierCodeAcces(code, cand));
       } else if (cand.code_acces) {
         codeOk = String(cand.code_acces) === code;
       }
@@ -94944,10 +94968,7 @@ async function genererCodeCoproprietaire(lotId){
   if (!l) return;
   if (!l.proprietaire_email && !l.proprietaire_tel) { toast('Ajoutez un email ou téléphone au lot d\'abord.','error'); return; }
   var code = codeAcces6();
-  var salt = generateSalt();
-  l.code_acces_hash = await hashPassword(code, salt);
-  l.code_acces_salt = salt;
-  l.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(l, code);
   await dbPut('lots_copro', l);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_lots_copro', l);
   toast('Code d\'accès généré pour le lot '+l.numero+'.','success');
@@ -96892,7 +96913,7 @@ async function authentifierSouscripteur() {
     var codeOk = false;
     if (cand) {
       if (cand.code_acces_hash && cand.code_acces_salt) {
-        codeOk = (await hashPassword(code, cand.code_acces_salt)) === cand.code_acces_hash;
+        codeOk = (await verifierCodeAcces(code, cand));
       } else if (cand.code_acces) {
         codeOk = String(cand.code_acces) === code;
       } else if (cand.mot_de_passe) {
@@ -97440,9 +97461,7 @@ async function setMotDePasseSouscripteur(clientId, pwd) {
   if (!pwd || pwd.length < 6) { toast('Code trop court (min. 6 caractères).', 'error'); return; }
   var salt = generateSalt();
   var hash = await hashPassword(pwd, salt);
-  c.code_acces_hash = hash;
-  c.code_acces_salt = salt;
-  c.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(c, code);
   delete c.mot_de_passe;
   delete c.code_acces;
   await dbPut('clients', c);
@@ -109815,10 +109834,7 @@ async function amGenererCodeAcces(id) {
   if (!a) return;
   if (!a.tel && !a.email) { toast('Renseignez un téléphone ou un email avant de générer un code.', 'error'); return; }
   var code = codeAcces6();
-  var salt = generateSalt();
-  a.code_acces_hash = await hashPassword(code, salt);
-  a.code_acces_salt = salt;
-  a.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(a, code);
   await dbPut('amenageurs', a);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_amenageurs', a);
   loadAmenagement();
@@ -116866,14 +116882,8 @@ async function _sousVerifyToken(token) {
     crypto.getRandomValues(arr);
     var code = String(10000000 + (arr[0] % 90000000));
 
-    /* Hasher le code avant stockage */
-    var salt = generateSalt();
-    var hash = await hashPassword(code, salt);
-    client.code_acces_hash = hash;
-    client.code_acces_salt = salt;
-    client.code_acces_date = new Date().toISOString();
-    delete client.code_acces;
-    delete client.mot_de_passe;
+    /* Hash PBKDF2 + échéance posés par l'aide commune */
+    await codeAccesPoser(client, code);
 
     /* Persister IDB + sync cloud immédiate (CORRECTIF AUDIT : manquait) */
     await dbPut('clients', client);
@@ -116977,7 +116987,7 @@ window._sousVerifyCode = async function(client, code) {
   if (!code || !client) return false;
   /* 1. Format sécurisé (nouveau) : hash SHA-256 + sel */
   if (client.code_acces_hash && client.code_acces_salt) {
-    return (await hashPassword(code, client.code_acces_salt)) === client.code_acces_hash;
+    return (await verifierCodeAcces(code, client));
   }
   /* 2. Ancien format code clair — accepté, migré on-the-fly après login */
   if (client.code_acces) return client.code_acces === code;
@@ -120583,8 +120593,8 @@ async function fonPersonnePortailGenerer(id) {
   if (!contact) { toast('⚠️ Ajoutez un email ou un téléphone à la fiche avant de générer un code.', 'error'); return; }
   var code = codeAcces6(), ops = {};
   for (var i = 0; i < entrees.length; i++) {
-    var o = entrees[i], salt = generateSalt();
-    o.obj.code_acces_hash = await hashPassword(code, salt); o.obj.code_acces_salt = salt; o.obj.code_acces_date = new Date().toISOString(); if (!o.obj.contact) o.obj.contact = contact;
+    var o = entrees[i];
+    await codeAccesPoser(o.obj, code); if (!o.obj.contact) o.obj.contact = contact;
     ops[o.parent.id] = o.parent;
   }
   for (var k in ops) { await dbPut('af_operations', ops[k]); if (typeof syncToSupabase === 'function') syncToSupabase('pi_af_operations', ops[k]); }
@@ -129538,10 +129548,7 @@ async function afGenererCodeProprietaire(index){
   if (!dejaEnregistree) { toast('⚠️ Enregistrez d\'abord l\'opération (bouton Enregistrer) avant de générer un code portail.','error'); return; }
   if (!p.id) p.id = uid();
   var code = codeAcces6();
-  var salt = generateSalt();
-  p.code_acces_hash = await hashPassword(code, salt);
-  p.code_acces_salt = salt;
-  p.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(p, code);
   /* Persiste immédiatement (indépendamment du bouton Enregistrer principal) pour
      que le code soit actif tout de suite, comme pour les autres portails. */
   var idx = DATA.af_operations.findIndex(function(x){ return x.id===_afOp.id; });
@@ -129620,10 +129627,7 @@ async function afGenererCodeProprietaireDepuisListe(opId, propId){
   if (!p) return;
   if (!p.contact) { toast('⚠️ Ajoutez un email ou un téléphone pour ce propriétaire avant de générer un code.','error'); return; }
   var code = codeAcces6();
-  var salt = generateSalt();
-  p.code_acces_hash = await hashPassword(code, salt);
-  p.code_acces_salt = salt;
-  p.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(p, code);
   await dbPut('af_operations', op);
   if (typeof syncToSupabase==='function') syncToSupabase('pi_af_operations', op);
   /* Si la même opération est ouverte dans la modale d'édition, on la resynchronise
@@ -131260,7 +131264,19 @@ function btDiagnostic() {
   ];
 }
 /* ── Contrôles Sécurité des accès : détection, cause, correction proposée (rien d'automatique) ── */
+/* Codes d'accès portail : une entrée par fiche portant un code (propriétaires terriens : élément imbriqué de l'opération). */
+var SEC_PORTAIL_STORES = [['clients', 'pi_clients', 'Souscripteurs'], ['apporteurs', 'pi_apporteurs', 'Apporteurs'], ['cessions_foncieres', 'pi_cessions_foncieres', 'Acquéreurs fonciers'],
+  ['proprietaires_bailleurs', 'pi_proprietaires_bailleurs', 'Mandants'], ['lots_copro', 'pi_lots_copro', 'Copropriétaires'], ['partenaires_lot', 'pi_partenaires_lot', 'Partenaires de lotissement'],
+  ['amenageurs', 'pi_amenageurs', 'Aménageurs'], ['af_financiers', 'pi_af_financiers', 'Financiers'], ['intervenants_fonciers', 'pi_intervenants_fonciers', 'Intervenants fonciers']];
+function secPortailCodes() {
+  var out = [];
+  SEC_PORTAIL_STORES.forEach(function (d) { (DATA[d[0]] || []).forEach(function (r) { if (r && r._deleted !== 'true' && r.code_acces_hash) out.push({ store: d[0], table: d[1], label: d[2], rec: r, parent: r }); }); });
+  (DATA.af_operations || []).forEach(function (op) { (op.proprietaires || []).forEach(function (p) { if (p && p._deleted !== 'true' && p.code_acces_hash) out.push({ store: 'af_operations', table: 'pi_af_operations', label: 'Propriétaires terriens', rec: p, parent: op }); }); });
+  return out;
+}
+function secParType(L) { var m = {}; L.forEach(function (x) { m[x.label] = (m[x.label] || 0) + 1; }); return Object.keys(m).map(function (k) { return k + ' ' + m[k]; }).join(' · '); }
 function secDiagnostic() {
+  var PC = secPortailCodes(), sansEch = PC.filter(function (x) { return !x.rec.code_expiration; }), simples = PC.filter(function (x) { return x.rec.code_acces_algo !== 'pbkdf2'; });
   var U = (DATA.users || []), actifs = U.filter(function (u) { return u.statut !== 'inactif'; });
   var admins = actifs.filter(function (u) { return u.role === 'admin'; });
   var faibles = actifs.filter(function (u) { return u.pwd_algo !== 'pbkdf2'; });
@@ -131281,8 +131297,32 @@ function secDiagnostic() {
       corr: 'Vérifier avec chaque responsable : désactiver les comptes inutiles (bouton statut de la fiche), sinon forcer le changement du mot de passe.' },
     { code: 'S10b', gr: 'haute', titre: 'Identifiants (login) en double', nb: doublons.length, ids: [], forcer: false,
       detail: doublons.map(function (g) { return g[0].login + ' (' + g.length + ')'; }).join(' · '), cause: 'Même login saisi plusieurs fois, avec une casse différente : la connexion tombe sur l\'un ou l\'autre.',
-      corr: 'Renommer ou désactiver les doublons depuis la fiche utilisateur.' }
+      corr: 'Renommer ou désactiver les doublons depuis la fiche utilisateur.' },
+    { code: 'S11', gr: 'haute', titre: 'Codes portail sans échéance', nb: sansEch.length, ids: [], forcer: false, echeance: true,
+      detail: secParType(sansEch), cause: 'Codes posés avant l\'introduction de l\'échéance : ils restent valables indéfiniment, même oubliés dans un e-mail ou un message.',
+      corr: 'Poser une échéance de ' + PORTAIL_CODE_JOURS + ' jours. À l\'échéance le portail affiche « code expiré » : régénérez le code depuis la fiche pour rouvrir l\'accès.' },
+    { code: 'S12', gr: 'moyenne', titre: 'Codes portail à hash simple (SHA-256)', nb: simples.length, ids: [], forcer: false,
+      detail: secParType(simples), cause: 'Codes posés avant le passage à PBKDF2 : si la base fuit, un code de 6 à 8 chiffres se retrouve en quelques secondes.',
+      corr: 'Régénérer le code depuis la fiche (bouton « Générer le code » du portail) et le retransmettre. Le nouveau code est posé en PBKDF2 avec échéance. Aucun changement automatique : le code actuel est inconnu du logiciel.' }
   ];
+}
+async function secPoserEcheances() {
+  if (!hasRole('admin')) { toast('⛔ Réservé aux administrateurs.', 'error'); return; }
+  var L = secPortailCodes().filter(function (x) { return !x.rec.code_expiration; });
+  if (!L.length) { toast('Aucun code sans échéance.', 'info'); return; }
+  var fin = portailEcheance();
+  if (!confirm('Poser l\'échéance du ' + fin.slice(0, 10) + ' (' + PORTAIL_CODE_JOURS + ' jours) sur ' + L.length + ' code(s) portail ?\n\n' + secParType(L) + '\n\nÀ cette date, ces accès afficheront « code expiré » jusqu\'à régénération du code depuis la fiche.')) return;
+  var now = new Date().toISOString(), faits = {};
+  L.forEach(function (x) { x.rec.code_expiration = fin; x.parent._modifie = now; faits[x.table + '|' + x.parent.id] = x; });
+  var ks = Object.keys(faits);
+  for (var i = 0; i < ks.length; i++) {
+    var x = faits[ks[i]];
+    await dbPut(x.store, x.parent);
+    if (typeof syncToSupabase === 'function') syncToSupabase(x.table, x.parent);
+  }
+  try { logAction('SECURITE_ECHEANCE_CODES_PORTAIL', L.length + ' code(s) : échéance ' + fin.slice(0, 10)); } catch (e) {}
+  secCtlRender();
+  toast('✅ Échéance posée sur ' + L.length + ' code(s) portail', 'success');
 }
 function secCtlOuvrir() { openModal('modal-sec-ctl'); secCtlRender(); }
 function secCtlRender() {
@@ -131293,7 +131333,7 @@ function secCtlRender() {
     + (D.length ? D.map(function (x) {
       return '<div class="card" style="padding:12px;margin-bottom:8px;border-left:4px solid ' + gc[x.gr] + ';"><strong>' + x.code + ' · ' + E(x.titre) + '</strong> <span style="color:' + gc[x.gr] + ';font-weight:700;">' + x.gr + ' · ' + x.nb + '</span>'
         + (x.detail ? '<div style="font-size:12px;margin-top:4px;">' + E(x.detail) + '</div>' : '') + '<div style="font-size:12px;margin-top:6px;"><strong>Cause probable :</strong> ' + E(x.cause) + '</div><div style="font-size:12px;margin-top:4px;"><strong>Correction proposée :</strong> ' + E(x.corr) + '</div>'
-        + (x.forcer ? '<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="secForcerChangement(\'' + x.code + '\')">Forcer le changement de mot de passe (' + x.nb + ')</button></div>' : '') + '</div>';
+        + (x.forcer ? '<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="secForcerChangement(\'' + x.code + '\')">Forcer le changement de mot de passe (' + x.nb + ')</button></div>' : (x.echeance ? '<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="secPoserEcheances()">Poser une échéance de ' + PORTAIL_CODE_JOURS + ' jours (' + x.nb + ')</button></div>' : '')) + '</div>';
     }).join('') : '<div style="color:#10B981;padding:12px 0;">✅ Aucune anomalie.</div>');
 }
 async function secForcerChangement(code) {
@@ -137780,10 +137820,7 @@ async function genererCodeAcquereurFoncier(cessionId) {
   if (!a.email && !a.tel) { toast('Ajoutez un email ou téléphone à l\'acquéreur d\'abord.', 'error'); return; }
   if (!c.dossier) c.dossier = cesGenererRefDossier();
   var code = codeAcces6();
-  var salt = generateSalt();
-  c.code_acces_hash = await hashPassword(code, salt);
-  c.code_acces_salt = salt;
-  c.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(c, code);
   await dbPut('cessions_foncieres', c);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_cessions_foncieres', c);
   toast('Code d\'accès généré pour ' + (c.acquereur || cesAcquereurLabel(a)) + ' — transmettez-le via l\'invitation.', 'success');
@@ -161703,10 +161740,7 @@ async function plGenererCodeAcces(partenaireId) {
   if (!p) return;
   if (!p.tel && !p.email) { toast('Ajoutez un email ou téléphone avant de générer un code.', 'error'); return; }
   var code = codeAcces6();
-  var salt = generateSalt();
-  p.code_acces_hash = await hashPassword(code, salt);
-  p.code_acces_salt = salt;
-  p.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(p, code);
   await dbPut('partenaires_lot', p);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_partenaires_lot', p);
   toast('Code d\'accès généré pour ' + p.nom + ' — transmettez-le via l\'invitation.', 'success');
@@ -162599,7 +162633,7 @@ async function authentifierPartenaireLot() {
   });
   var codeOk = false;
   if (cand && cand.code_acces_hash && cand.code_acces_salt) {
-    codeOk = (await hashPassword(code, cand.code_acces_salt)) === cand.code_acces_hash;
+    codeOk = (await verifierCodeAcces(code, cand));
   }
   var p = codeOk ? cand : null;
   if (!p) {
@@ -162851,7 +162885,7 @@ async function authentifierMandant() {
   });
   var codeOk = false;
   if (cand && cand.code_acces_hash && cand.code_acces_salt) {
-    codeOk = (await hashPassword(code, cand.code_acces_salt)) === cand.code_acces_hash;
+    codeOk = (await verifierCodeAcces(code, cand));
   }
   var p = codeOk ? cand : null;
   if (!p) {
@@ -163132,7 +163166,7 @@ async function authentifierProprietaireFoncier() {
   for (var i=0;i<matches.length;i++){
     var m = matches[i];
     if (m.prop.code_acces_hash && m.prop.code_acces_salt
-        && (await hashPassword(code, m.prop.code_acces_salt)) === m.prop.code_acces_hash) {
+        && (await verifierCodeAcces(code, m.prop))) {
       validated.push(m);
     }
   }
@@ -163374,7 +163408,7 @@ async function authentifierAcquereurFoncier() {
   for (var i=0;i<candidats.length;i++){
     var c = candidats[i];
     if (c.code_acces_hash && c.code_acces_salt
-        && (await hashPassword(code, c.code_acces_salt)) === c.code_acces_hash) {
+        && (await verifierCodeAcces(code, c))) {
       validees.push(c);
     }
   }
@@ -163709,7 +163743,7 @@ async function authentifierFinancier() {
   for (var i=0;i<candidats.length;i++){
     var x = candidats[i];
     if (x.code_acces_hash && x.code_acces_salt
-        && (await hashPassword(code, x.code_acces_salt)) === x.code_acces_hash) { f = x; break; }
+        && (await verifierCodeAcces(code, x))) { f = x; break; }
   }
   if (!f) {
     errEl.textContent = 'Identifiants incorrects. Vérifiez votre nom/téléphone/email et votre code d\'accès.';
@@ -163880,10 +163914,7 @@ async function genererCodeAccesFinancier(financierId) {
   if (!f) return;
   if (!f.email && !f.tel) { toast('Ajoutez un email ou téléphone au financier d\'abord.', 'error'); return; }
   var code = codeAcces6();
-  var salt = generateSalt();
-  f.code_acces_hash = await hashPassword(code, salt);
-  f.code_acces_salt = salt;
-  f.code_acces_date = new Date().toISOString();
+  await codeAccesPoser(f, code);
   await dbPut('af_financiers', f);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_af_financiers', f);
   toast('Code d\'accès généré pour ' + f.nom + ' — transmettez-le via l\'invitation.', 'success');
