@@ -35872,6 +35872,11 @@ async function saveClient() {
   var _tousLotIdsChoisis = _lotIdChoisi ? [_lotIdChoisi].concat(_lotIdsSupplémentaires) : _lotIdsSupplémentaires.slice();
   for (var _li = 0; _li < _tousLotIdsChoisis.length; _li++) {
     var _lotVerif = DATA.lots.find(function(l) { return l.id === _tousLotIdsChoisis[_li]; });
+    var _indispo = _lotVerif ? fonLotIndispo(_lotVerif, null, APP.editingId) : '';
+    if (_lotVerif && _indispo && !_lotVerif.client_id) {
+      toast('⚠️ Lot ' + (_lotVerif.numero || '') + ' non disponible : ' + _indispo + '. Souscription impossible.', 'error', 9000);
+      return;
+    }
     if (_lotVerif && _lotVerif.client_id && _lotVerif.client_id !== APP.editingId) {
       var _proprietaire = DATA.clients.find(function(c) { return c.id === _lotVerif.client_id; });
       var _nomProprietaire = _proprietaire ? ((_proprietaire.prenoms || '') + ' ' + (_proprietaire.nom || '')).trim() : 'un autre souscripteur';
@@ -51887,18 +51892,52 @@ function igSurfaceCedee(id) {
     return s + (e.parcelle_id === id ? (parseFloat(e.surface) || 0) : 0);
   }, 0);
 }
+/* ═══ Garde unique de disponibilité d'un bien (lot / parcelle) ═══
+   Un bien cédé en interne, cédé à un tiers, en litige ou déjà rattaché à un souscripteur ne peut plus être
+   cédé ni souscrit : évite la double attribution entre cession intragroupe, cession tiers et vente. */
+function fonCessionActive(c) { return !!c && !c.resiliation && c.statut !== 'annule'; }
+function fonLotIndispo(l, exceptCesId, exceptClientId) {
+  if (!l) return 'lot introuvable';
+  if (l.litige) return 'en litige';
+  if (l.cession_interne) return 'cédé en interne (intragroupe)';
+  if (l.cession_tiers && l.cession_tiers !== exceptCesId) return 'cédé à un tiers';
+  if (l.client_id && l.client_id !== exceptClientId) return 'déjà rattaché à un souscripteur';
+  return '';
+}
+function fonParcelleResteCessible(p, exceptCesId) {
+  var sup = fonSuperficieStock(p); if (!(sup > 0)) return Infinity;
+  var tiers = (DATA.cessions_foncieres || []).reduce(function (s, c) {
+    return s + (c.source_key === 'parcelle:' + p.id && c.id !== exceptCesId && fonCessionActive(c) ? (parseFloat(c.superficie) || 0) : 0);
+  }, 0);
+  return Math.round((sup - tiers - igSurfaceCedee(p.id)) * 100) / 100;
+}
+/* Recalcule, depuis les cessions actives, la superficie cédée d'une parcelle et le marquage « cédé à un tiers » des lots. */
+async function cesResynchroniserBiens(parcelleIds, lotIds) {
+  var actives = (DATA.cessions_foncieres || []).filter(fonCessionActive);
+  for (var i = 0; i < (parcelleIds || []).length; i++) {
+    var p = (DATA.parcelles || []).find(function (x) { return x.id === parcelleIds[i]; }); if (!p) continue;
+    var tot = actives.reduce(function (s, c) { return s + (c.source_key === 'parcelle:' + p.id ? (parseFloat(c.superficie) || 0) : 0); }, 0);
+    if ((p.superficie_cedee || 0) !== tot) { p.superficie_cedee = tot; await dbPut('parcelles', p); if (typeof syncToSupabase === 'function') syncToSupabase('pi_parcelles', p); }
+  }
+  for (var j = 0; j < (lotIds || []).length; j++) {
+    var l = (DATA.lots || []).find(function (x) { return x.id === lotIds[j]; }); if (!l) continue;
+    var c2 = actives.find(function (c) { return (c.lot_ids || []).indexOf(l.id) >= 0; });
+    var nv = c2 ? c2.id : '';
+    if ((l.cession_tiers || '') !== nv) { if (nv) l.cession_tiers = nv; else delete l.cession_tiers; await dbPut('lots', l); if (typeof syncToSupabase === 'function') syncToSupabase('pi_lots', l); }
+  }
+}
 function _igBiensStock(divId) {
   var N = function(v){ return parseFloat(v) || 0; }, out = [], df = divisionFonciere();
   if (!divId || !df || divId === df) (DATA.parcelles || []).forEach(function(p){
     if (p.fusionnee_dans || p.decoupee_dans || fonTraitementCompta(p) !== 'stock') return;
     var c = fonCoutAcquisition(p).total; if (c <= 0) return;
-    var sup = fonSuperficieStock(p), reste = sup > 0 ? Math.round((sup - igSurfaceCedee(p.id)) * 100) / 100 : 0;
+    var sup = fonSuperficieStock(p), reste = sup > 0 ? fonParcelleResteCessible(p) : 0;
     if (sup > 0 && reste <= 0) return;   /* entièrement cédée en interne */
     out.push({ id: p.id, lib: 'Parcelle ' + (p.ref || p.id) + (p.commune ? ' — ' + p.commune : ''), surf: sup > 0 ? reste : 0, cout: sup > 0 ? Math.round(c * reste / sup) : c });
   });
   var prog = {}; (DATA.programmes || []).forEach(function(x){ if (!divId || (x.division_id || '') === divId) prog[x.id] = x; });
   (DATA.lots || []).forEach(function(l){
-    if (!prog[l.programme_id] || l.statut === 'vendu' || igSurfaceCedee('lot:' + l.id) > 0) return;
+    if (!prog[l.programme_id] || l.statut === 'vendu' || l.cession_tiers || l.client_id || igSurfaceCedee('lot:' + l.id) > 0) return;
     var c = _encoursCoutBatiLot(l);
     out.push({ id: 'lot:' + l.id, lib: prog[l.programme_id].nom + (l.ilot ? ' — îlot ' + l.ilot : '') + ' — lot ' + l.numero, surf: N(l.surface), cout: c });
   });
@@ -60618,7 +60657,7 @@ function updateLotsByProgramme(gardeSelection) {
   var dispo = lotsProg.filter(function(l) {
     if (l.statut === 'vendu') return false;
     if (l.statut === 'reserve') return estLibrePourEdition(l);
-    return true; /* disponible ou statut vide */
+    return !l.cession_interne && !l.cession_tiers; /* disponible ou statut vide, hors lots cédés (interne / tiers) */
   });
   var vendus = lotsProg.filter(function(l) { return l.statut === 'vendu'; });
   var reservesAutrui = lotsProg.filter(function(l) { return l.statut === 'reserve' && !estLibrePourEdition(l); });
@@ -75946,6 +75985,8 @@ async function cesResilierConfirmer(){
   if (c.source_type==='parcelle') {
     var p=(DATA.parcelles||[]).find(function(x){return x.id===c.source_id;});
     if (p) { p.superficie_cedee=Math.max(0,(p.superficie_cedee||0)-(c.superficie||0)); await dbPut('parcelles',p); if(typeof syncToSupabase==='function') syncToSupabase('pi_parcelles',p); }
+  } else if (c.source_type==='lot' || c.source_type==='ilot') {
+    /* lots libérés une fois la résiliation enregistrée (voir plus bas) */
   } else if (c.source_type==='operation') {
     var op=(DATA.af_operations||[]).find(function(x){return x.id===c.source_id;});
     if (op) { op.lots_cedes=Math.max(0,(op.lots_cedes||0)-(c.nb_lots||0)); await dbPut('af_operations',op); if(typeof syncToSupabase==='function') syncToSupabase('pi_af_operations',op); }
@@ -75974,6 +76015,7 @@ async function cesResilierConfirmer(){
   await logAudit('cessions_foncieres', cessionId, 'resiliation', null, c.resiliation);
   await clientLierDossierJuridique(c, 'Résiliation de cession — motif : '+(motif==='faute_promoteur'?'faute du promoteur':'désistement de l\'acquéreur')+' ('+Math.round(taux*100)+'%). '+justification, rembourse, true);
   await dbPut('cessions_foncieres', c); if (typeof syncToSupabase==='function') syncToSupabase('pi_cessions_foncieres', c);
+  await cesResynchroniserBiens(c.source_type==='parcelle' ? [c.source_id] : [], c.lot_ids || []);
 
   closeModal('modal-cesresil');
   if (typeof cesRender==='function') cesRender();
@@ -135697,6 +135739,20 @@ function cesSourceList() {
             + (sansTitre?' (sans titre — valeur pré-titrage)':'') + mentionCo,
       type:'parcelle', id:p.id, copropriete: co || null });
   });
+  /* Lots et îlots disponibles des programmes (cessions groupées à un partenaire). Une cession en cours d'édition garde ses lots. */
+  var _prog = {}; (DATA.programmes || []).forEach(function (x) { _prog[x.id] = x; });
+  var _ilots = {};
+  (DATA.lots || []).forEach(function (l) {
+    var enCours = _cesId && ((DATA.cessions_foncieres || []).find(function (c) { return c.id === _cesId; }) || {}).lot_ids;
+    var keepLot = enCours && enCours.indexOf(l.id) >= 0;
+    if (!keepLot && (fonLotIndispo(l, _cesId) || (l.statut && l.statut !== 'disponible'))) return;
+    var pg = _prog[l.programme_id], pn = pg ? (pg.nom || pg.id) : '—';
+    out.push({ key:'lot:'+l.id, label:'🏠 Lot — ' + pn + ' · ' + (l.ilot ? 'îlot ' + l.ilot + ' · ' : '') + 'n° ' + (l.numero || l.id) + (l.surface ? ' · ' + l.surface + ' m²' : ''), type:'lot', id:l.id });
+    var ik = String(l.ilot || '').trim(); if (ik) { var k = l.programme_id + '|' + ik; (_ilots[k] = _ilots[k] || { prog:pn, ilot:ik, ids:[] }).ids.push(l.id); }
+  });
+  Object.keys(_ilots).forEach(function (k) {
+    out.push({ key:'ilot:'+k, label:'🧱 Îlot — ' + _ilots[k].prog + ' · îlot ' + _ilots[k].ilot + ' (' + _ilots[k].ids.length + ' lot(s) disponibles)', type:'ilot', id:k });
+  });
   return out;
 }
 function cesFillSources(selected) {
@@ -135719,6 +135775,8 @@ function cesSourceRef(key) {
     var op = (DATA.af_operations||[]).find(function(o){ return 'operation:'+o.id===key; });
     return op ? ('Opération (legacy) — ' + op.nom) : '—';
   }
+  if (key && key.indexOf('lot:') === 0) { var lo = (DATA.lots||[]).find(function(l){ return l.id===key.slice(4); }); return lo ? ('Lot ' + (lo.ilot ? 'îlot ' + lo.ilot + ' ' : '') + 'n° ' + (lo.numero||lo.id)) : '—'; }
+  if (key && key.indexOf('ilot:') === 0) return 'Îlot ' + key.split('|')[1];
   return '—';
 }
 
@@ -135784,6 +135842,19 @@ function cesOnSource(){
 /* Contrôle bloquant avant enregistrement d'une cession sur parcelle conjointe :
    céder au-delà de la part promoteur revient à vendre les lots du partenaire.
    L'avertissement visuel ne suffit pas — on refuse. */
+/* Lots visés par une source « lot » ou « îlot » (îlot = tous ses lots disponibles, ou ceux déjà portés par la cession en cours). */
+function cesLotsDeSource(src, c) {
+  if (!src) return [];
+  if (src.indexOf('lot:') === 0) return [src.slice(4)];
+  if (src.indexOf('ilot:') !== 0) return [];
+  var kp = src.slice(5).split('|'), prog = kp[0], il = kp.slice(1).join('|');
+  var propres = (c && c.source_key === src && c.lot_ids) ? c.lot_ids : null;
+  return (DATA.lots || []).filter(function (l) {
+    if (l.programme_id !== prog || String(l.ilot || '').trim() !== il) return false;
+    if (propres) return propres.indexOf(l.id) >= 0;
+    return !fonLotIndispo(l, c && c.id) && (!l.statut || l.statut === 'disponible');
+  }).map(function (l) { return l.id; });
+}
 function cesVerifierIndivision() {
   var sel = document.getElementById('ces-source');
   if (!sel || !sel.value || sel.value.indexOf('parcelle:') !== 0) return { ok:true };
@@ -136147,6 +136218,7 @@ async function cesDelete() {
   }
   if (typeof deleteRecord==='function') await deleteRecord('cessions_foncieres', _cesId);
   else { DATA.cessions_foncieres=DATA.cessions_foncieres.filter(function(x){return x.id!==_cesId;}); await dbDelete('cessions_foncieres',_cesId); }
+  if (c) await cesResynchroniserBiens(c.source_type==='parcelle' ? [c.source_id] : [], c.lot_ids || []);
   closeModal('modal-cession');
   cesRender();
   if (typeof filterEcritures==='function') filterEcritures();
@@ -136740,6 +136812,27 @@ async function cesSave() {
       try { logAction('FONCIER_CESSION_CHARGE_DEROGATION', src + ' — ' + _lc + ' — ' + _mo.trim()); } catch (_e) {}
     }
   }
+  /* Montants et date : prix > 0, encaissé entre 0 et le prix, date valide. */
+  var _vPrix = parseFloat(_cesGet('ces-prix'))||0, _vEnc = parseFloat(_cesGet('ces-encaisse'))||0;
+  if (!(_vPrix > 0)) { toast('Prix de cession obligatoire (supérieur à 0).', 'error'); return; }
+  if (_vEnc < 0 || _vEnc > _vPrix) { toast('Montant encaissé invalide : entre 0 et le prix de cession.', 'error'); return; }
+  var _vDate = _cesGet('ces-date')||today();
+  if (isNaN(Date.parse(_vDate))) { toast('Date de cession invalide.', 'error'); return; }
+  /* Disponibilité du bien : parcelle (surface restante) ou lots/îlot (ni cédés, ni souscrits, ni en litige). */
+  var _vLotIds = cesLotsDeSource(src, c), _vSup = parseFloat(_cesGet('ces-superficie'))||0;
+  if (src.indexOf('parcelle:') === 0) {
+    var _vp = (DATA.parcelles||[]).find(function(x){ return x.id === src.slice(9); });
+    var _reste = _vp ? fonParcelleResteCessible(_vp, c && c.source_key === src ? c.id : null) : Infinity;
+    if (_vSup > 0 && _vSup > _reste + 0.005) { toast('Surface cédée ' + _vSup + ' m² supérieure à la surface disponible (' + _reste + ' m²) : cessions antérieures et cessions intragroupe déduites.', 'error', 9000); return; }
+    if (_reste !== Infinity && _reste <= 0 && !(c && c.source_key === src)) { toast('Parcelle entièrement cédée : aucune surface disponible.', 'error'); return; }
+  } else if (src.indexOf('lot:') === 0 || src.indexOf('ilot:') === 0) {
+    if (!_vLotIds.length) { toast('Aucun lot disponible pour cette source.', 'error'); return; }
+    for (var _vi2 = 0; _vi2 < _vLotIds.length; _vi2++) {
+      var _vl = (DATA.lots||[]).find(function(x){ return x.id === _vLotIds[_vi2]; });
+      var _vm = fonLotIndispo(_vl, c && c.id); if (_vl && _vl.statut && _vl.statut !== 'disponible' && !(c && (c.lot_ids||[]).indexOf(_vl.id) >= 0)) _vm = _vm || 'statut « ' + _vl.statut + ' »';
+      if (_vm) { toast('Lot ' + (_vl ? _vl.numero || _vl.id : '') + ' non cessible : ' + _vm + '.', 'error', 9000); return; }
+    }
+  }
   /* Les écritures de la cession suivent ses montants et sa date. Si elles sont visées ou dans un exercice clos,
      la modification financière est refusée AVANT tout changement (sinon fiche et comptabilité divergent). */
   var _changeFin = false;
@@ -136752,9 +136845,15 @@ async function cesSave() {
   }
   if (!c) { c={ id:'ces_'+uid(), created_at:today() }; isNew=true; }
   if (!c.dossier) c.dossier = cesGenererRefDossier();
-  c.source_key=src; var parts=src.split(':'); c.source_type=parts[0]; c.source_id=parts[1];
+  var _ancLots = (c.lot_ids||[]).slice(), _ancSrc = c.source_key;
+  c.source_key=src; var parts=src.split(':'); c.source_type=parts[0]; c.source_id=parts.slice(1).join(':');
+  c.lot_ids = _vLotIds;
   c.nature=_cesGet('ces-nature'); c.date=_cesGet('ces-date')||today(); c.designation=_cesGet('ces-designation').trim();
   c.superficie=parseFloat(_cesGet('ces-superficie'))||0; c.nb_lots=parseInt(_cesGet('ces-nblots'))||0;
+  if (_vLotIds.length) {   /* lots/îlot : surface et nombre calculés, non saisis */
+    c.nb_lots = _vLotIds.length;
+    c.superficie = Math.round(_vLotIds.reduce(function(s,id){ var l=(DATA.lots||[]).find(function(x){return x.id===id;}); return s + (parseFloat(l&&l.surface)||0); }, 0) * 100) / 100;
+  }
   c.acheteur=acheteur; c.acquereur=label; c.contact=acheteur.tel;
   c.prix_cession=parseFloat(_cesGet('ces-prix'))||0; c.montant_encaisse=parseFloat(_cesGet('ces-encaisse'))||0;
   c.mode=_cesGet('ces-mode'); c.echeance=_cesGet('ces-echeance'); c.statut=_cesGet('ces-statut');
@@ -136774,10 +136873,11 @@ async function cesSave() {
   if (!c.ecriture_vente_id || _changeFin) { await cesGenererEcriture(c); await dbPut('cessions_foncieres', c); if (typeof syncToSupabase==='function') syncToSupabase('pi_cessions_foncieres', c); }
   await cesGenererCommissions(c);
 
-  if (c.source_type==='parcelle') {
-    var p=DATA.parcelles.find(function(x){return x.id===c.source_id;});
-    if (p) { p.superficie_cedee=(p.superficie_cedee||0)+(isNew?c.superficie:0); await dbPut('parcelles',p); if(typeof syncToSupabase==='function') syncToSupabase('pi_parcelles',p); }
-  } else if (c.source_type==='operation') {
+  if (c.source_type==='parcelle' || (_ancSrc && _ancSrc !== src && _ancSrc.indexOf('parcelle:') === 0)) {
+    await cesResynchroniserBiens([c.source_type==='parcelle' ? c.source_id : null, _ancSrc && _ancSrc.indexOf('parcelle:') === 0 ? _ancSrc.slice(9) : null].filter(Boolean), []);
+  }
+  if (_vLotIds.length || _ancLots.length) await cesResynchroniserBiens([], _vLotIds.concat(_ancLots));
+  if (c.source_type==='operation') {
     var op=DATA.af_operations.find(function(x){return x.id===c.source_id;});
     if (op) { op.lots_cedes=(op.lots_cedes||0)+(isNew?c.nb_lots:0); await dbPut('af_operations',op); if(typeof syncToSupabase==='function') syncToSupabase('pi_af_operations',op); }
   }
@@ -136796,7 +136896,7 @@ async function cesSave() {
    cessions foncières / commercialisation du foncier)
    ═══════════════════════════════════════════════════════ */
 function cesGenererRefDossier() {
-  var n = (DATA.cessions_foncieres || []).filter(function(x){ return x.dossier; }).length + 1;
+  var n = (DATA.cessions_foncieres || []).reduce(function(m, x){ var k = /^CF(\d+)$/.exec(x.dossier || ''); return k ? Math.max(m, parseInt(k[1], 10)) : m; }, 0) + 1;
   var ref = 'CF' + String(n).padStart(4, '0');
   while ((DATA.cessions_foncieres || []).some(function(x){ return x.dossier === ref; })) {
     n++; ref = 'CF' + String(n).padStart(4, '0');
@@ -137517,6 +137617,7 @@ async function crecSupprimerCession(id) {
   if (c.ecriture_enc_id && typeof deleteRecord === 'function') await deleteRecord('ecritures', c.ecriture_enc_id);
   if (typeof deleteRecord === 'function') await deleteRecord('cessions_foncieres', id);
   else { DATA.cessions_foncieres = DATA.cessions_foncieres.filter(function (x) { return x.id !== id; }); await dbDelete('cessions_foncieres', id); }
+  await cesResynchroniserBiens(c.source_type==='parcelle' ? [c.source_id] : [], c.lot_ids || []);
   crecRender();
   if (typeof cesRender === 'function') cesRender();
   if (typeof filterEcritures === 'function') filterEcritures();

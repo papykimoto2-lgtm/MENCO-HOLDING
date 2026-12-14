@@ -577,3 +577,13 @@ Comptabilité › Intragroupe › ➕ Opération intragroupe › « Cession inte
 - Chaque bien est marqué cédé (`cession_interne`) ; la surface restante d'une parcelle reste proposée.
 - Le morcellement d'une parcelle non morcelée cédée est réalisé par l'entité acquéreuse.
 - Serveur : fonction v2 `passer_cession_interne_parcelle(…, p_biens)` (supabase/intragroupe_cession_parcelle.sql), **non appliquée** tant que la migration n'est pas passée ; en attendant, l'opération à plusieurs biens est enregistrée localement.
+
+## Disponibilité des biens : cession tiers, souscription, cession interne
+
+Un bien cédé en interne, cédé à un tiers, en litige ou déjà souscrit n'est plus proposé ni accepté ailleurs.
+
+- **Cession à un tiers** : sources = parcelles, lots, îlots (tous les lots disponibles de l'îlot). Surface, nombre de lots calculés pour lots/îlots. Refus si prix ≤ 0, encaissé > prix, date invalide, surface > disponible (cessions tiers et cessions intragroupe déduites).
+- **Marquage** : lots cédés à un tiers portent `cession_tiers`. Libérés à la résiliation ou suppression. `superficie_cedee` recalculée depuis les cessions actives.
+- **Souscription** : lot cédé (interne ou tiers) ou en litige refusé ; absent de la liste des lots.
+- **Cession interne** : parcelles déjà cédées à un tiers et lots cédés/souscrits exclus.
+- N° de dossier : plus grand numéro existant + 1.
