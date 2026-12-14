@@ -599,3 +599,14 @@ Foncier › Cessions › Nouvelle cession › « Partenaire financier » : chois
 - **Lot « vendu »** : ne repasse pas « réservé » si sa vente est visée ou en exercice clos.
 - **Contrôles à l'enregistrement** : apport ≤ montant total, durée 1–600 mois, date de souscription non future ; disponibilité des lots (cédé, litige) et date de souscription manquante signalées.
 - **Tiers de la vente** : pour une souscription multi-lots, chaque lot est rattaché à son souscripteur.
+
+## Vente d'un lot : montant du contrat, réparti par lot
+
+La vente (D 4111 / C produit, + TVA le cas échéant) est constatée au **montant du contrat** du souscripteur (`montant_total`), et non plus au prix catalogue du lot.
+
+- **Plusieurs lots** : le contrat est réparti au prorata des prix catalogue ; le dernier lot reçoit le reste (la somme égale exactement le contrat).
+- **Sans montant de contrat** : prix catalogue.
+- **TVA** : même convention TTC / HT que le prix catalogue du lot (cases « prix TTC » du lot) ; la base est le montant du contrat.
+- **Traçabilité** : la pièce porte `prix_source` (contrat / catalogue) et `prix_catalogue`.
+- **Contrat modifié** : la vente se met à jour tant qu'elle n'est pas visée. Pièce visée ou exercice clos : elle n'est pas réécrite, l'écart est signalé (contre-passer pour corriger).
+- À valider par l'expert-comptable : traitement des remises et des modifications facturées dans `montant_total`.
