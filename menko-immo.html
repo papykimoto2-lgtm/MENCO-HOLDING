@@ -49559,8 +49559,8 @@ function tvaJExporter(quoi) {
 
 /* ══ Contrôles des écritures : dates, doublons, extournes de commissions, comptes de TVA par défaut ══
    Lecture seule par défaut : chaque correction se fait ligne par ligne, avec confirmation, hors exercice clos et hors pièce visée. */
-var _ecrCtl = { onglet: 'dates', sel: {} };
-function ecrCtlOuvrir(onglet) { _ecrCtl.onglet = onglet || 'dates'; _ecrCtl.sel = {}; openModal('modal-ecr-ctl'); ecrCtlRender(); }
+var _ecrCtl = { onglet: 'diagnostic', sel: {} };
+function ecrCtlOuvrir(onglet) { _ecrCtl.onglet = onglet || 'diagnostic'; _ecrCtl.sel = {}; openModal('modal-ecr-ctl'); ecrCtlRender(); }
 function ecrCtlOnglet(o) { _ecrCtl.onglet = o; ecrCtlRender(); }
 function ecrDateNorm(d) { var m = String(d == null ? '' : d).trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/); return m ? m[1] + '-' + m[2] + '-' + m[3] : ''; }
 function ecrDateProbleme(e) {
@@ -49823,12 +49823,154 @@ async function ecrDivisionChoisir(id, div) {
   ecrCtlRender();
 }
 
+/* ── Diagnostic comptable : anomalies, cause probable, correction proposée (lecture seule, corrections sur confirmation) ── */
+function _ecrModifiable(e) { return e && !ecrEstValidee(e) && !e.lettrage && !(typeof exerciceEstClos === 'function' && exerciceEstClos(ecrDateNorm(e.date), e.division)); }
+function ecrExercices() {
+  var A = {};
+  (DATA.ecritures || []).forEach(function (e) {
+    var an = ecrDateNorm(e.date).slice(0, 4) || '?'; var a = A[an] = A[an] || { an: an, n: 0, visees: 0, clos: !!(DATA.params || {})['cloture_' + an] };
+    a.n++; if (ecrEstValidee(e)) a.visees++;
+  });
+  return Object.keys(A).sort().map(function (k) { return A[k]; });
+}
+function ecrRefsDupliquees() {
+  var G = {};
+  (DATA.ecritures || []).forEach(function (e) {
+    var r = String(e.ref || ''); if (!r || /^(BO|AN|CLO)/.test(r) || e.journal === 'AN' || e.journal === 'CLO') return;
+    (G[r] = G[r] || []).push(e);
+  });
+  return Object.keys(G).filter(function (r) { return G[r].length > 1; }).map(function (r) {
+    var L = G[r].slice().sort(function (a, b) { return String(a.created_at || a.date || '').localeCompare(String(b.created_at || b.date || '')) || String(a.id).localeCompare(String(b.id)); });
+    return { ref: r, L: L };
+  });
+}
+function ecrClientsCrediteurs() {
+  var S = {};
+  (DATA.ecritures || []).forEach(function (e) {
+    ecrLignes(e).forEach(function (l) {
+      if (!l || String(l.compte || '').indexOf('411') !== 0) return;
+      var t = l.tiers_id || e.client_id; if (!t) return;
+      var m = parseFloat(l.montant) || 0; S[t] = (S[t] || 0) + (l.sens === 'D' ? m : -m);
+    });
+  });
+  return Object.keys(S).filter(function (t) { return S[t] < -0.5; }).map(function (t) { return { id: t, solde: S[t] }; }).sort(function (a, b) { return a.solde - b.solde; });
+}
+function ecrSansJournal() { return (DATA.ecritures || []).filter(function (e) { return !e.journal; }); }
+function ecrSimplesNonControlees() { return (DATA.ecritures || []).filter(function (e) { return !(Array.isArray(e.lignes) && e.lignes.length >= 2); }).length; }
+function ecrDiagnostic() {
+  var ex = ecrExercices(), nonVisees = ex.filter(function (a) { return a.visees < a.n && a.an !== '?'; });
+  var passees = nonVisees.filter(function (a) { return +a.an < new Date().getFullYear(); });
+  var refs = ecrRefsDupliquees(), cr = ecrClientsCrediteurs(), sj = ecrSansJournal();
+  return [
+    { code: 'A1', gr: 'critique', titre: 'Exercices passés non visés ni clôturés', nb: passees.filter(function (a) { return !a.clos || a.visees < a.n; }).length, mt: 0, onglet: 'exercices',
+      detail: passees.map(function (a) { return a.an + ' : ' + a.visees + '/' + a.n + ' visées' + (a.clos ? ', clôturé' : ', non clôturé'); }).join(' · '),
+      cause: 'Le visa et la clôture n\'ont jamais été lancés : toutes les écritures restent modifiables ou supprimables, y compris celles des exercices terminés.',
+      corr: 'Après contrôle de la balance par l\'expert-comptable : viser les écritures de l\'exercice (Visa), puis clôturer l\'exercice. Toute correction passe ensuite par contre-passation.' },
+    { code: 'A2', gr: 'haute', titre: 'Numéros de pièce utilisés plusieurs fois', nb: refs.length, mt: 0, onglet: 'refs',
+      detail: refs.reduce(function (t, g) { return t + g.L.length; }, 0) + ' écritures concernées',
+      cause: 'Numérotation attribuée par deux postes ou deux synchronisations hors ligne en même temps, ou numéro de bon de caisse repris sur plusieurs écritures.',
+      corr: 'Conserver le numéro sur la plus ancienne écriture et suffixer les autres (/2, /3). Les pièces visées, lettrées ou d\'un exercice clos sont écartées.' },
+    { code: 'A3', gr: 'haute', titre: 'Souscripteurs créditeurs au compte 411', nb: cr.length, mt: cr.reduce(function (t, x) { return t - x.solde; }, 0), onglet: 'crediteurs',
+      detail: '',
+      cause: 'Versements supérieurs aux ventes comptabilisées (avance reçue avant la vente, trop-perçu ou doublon) laissés en 411 au lieu de 419.',
+      corr: 'Reclasser le solde créditeur en 419 « Clients créditeurs » (Débit 411 / Crédit 419), par souscripteur. Contrôler d\'abord les doublons de versements.' },
+    { code: 'A6', gr: 'moyenne', titre: 'Écritures sans journal enregistré', nb: sj.length, mt: 0, onglet: 'journaux',
+      detail: '',
+      cause: 'Écritures générées ou importées sans code journal : le journal est déduit à l\'affichage mais n\'est pas stocké, donc absent des états par journal et des exports.',
+      corr: 'Enregistrer le journal déduit (caisse, banque, ventes, achats, OD) sur les pièces non visées d\'exercice ouvert.' },
+    { code: 'A5', gr: 'moyenne', titre: 'Écritures au format simple (non contrôlées côté serveur)', nb: ecrSimplesNonControlees(), mt: 0, onglet: '',
+      detail: '',
+      cause: 'Format historique à deux comptes (débit, crédit) : le serveur ne contrôle l\'équilibre que des écritures multi-lignes.',
+      corr: 'Garde serveur : montant > 0 et comptes débit et crédit distincts (supabase/ecritures_integrite.sql).' }
+  ];
+}
+function ecrDiagCsv() {
+  var q = function (x) { x = String(x == null ? '' : x); return /[",;\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  var rows = ['﻿Code,Gravité,Anomalie,Cas,Montant FCFA,Détail,Cause probable,Correction proposée'];
+  ecrDiagnostic().forEach(function (x) { if (x.nb) rows.push([x.code, x.gr, x.titre, x.nb, Math.round(x.mt), x.detail, x.cause, x.corr].map(q).join(',')); });
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'diagnostic_comptable_' + today() + '.csv'; a.click();
+}
+async function ecrRefsRenumeroter() {
+  if (!exigerDroit('Comptabilite', 'm', 'la renumérotation de pièces')) return;
+  var G = ecrRefsDupliquees(), pris = {}; (DATA.ecritures || []).forEach(function (e) { if (e.ref) pris[e.ref] = 1; });
+  var A = []; G.forEach(function (g) { g.L.slice(1).forEach(function (e) { if (_ecrModifiable(e)) A.push({ e: e, base: g.ref }); }); });
+  if (!A.length) { toast('Aucune pièce renumérotable.', 'info'); return; }
+  if (!confirm('Renuméroter ' + A.length + ' pièce(s) (suffixe /2, /3…) ? La plus ancienne de chaque groupe garde son numéro. Opération tracée.')) return;
+  var n = {}, quand = new Date().toISOString();
+  for (var i = 0; i < A.length; i++) {
+    var e = A[i].e, k = n[A[i].base] || 1, nv;
+    do { k++; nv = A[i].base + '/' + k; } while (pris[nv]);
+    n[A[i].base] = k; pris[nv] = 1;
+    var ancien = e.ref; e.ref = nv; if (e.piece === ancien) e.piece = nv; e.ref_ancienne = ancien; e._modifie = quand;
+    await dbPut('ecritures', e); if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', e);
+  }
+  if (typeof logAction === 'function') { try { logAction('RENUM_PIECES', A.length + ' pièce(s) renumérotée(s)'); } catch (er) {} }
+  toast(A.length + ' pièce(s) renumérotée(s).', 'success'); ecrCtlRender();
+}
+async function ecrCrediteursReclasser() {
+  if (!exigerDroit('Comptabilite', 'c', 'le reclassement des clients créditeurs')) return;
+  var cr = ecrClientsCrediteurs(); if (!cr.length) { toast('Aucun client créditeur.', 'info'); return; }
+  var c411, c419; try { c411 = requireCompteDefaut('client_lots'); c419 = cptDefautSouple('client_acomptes', '419'); } catch (er) { toast('Comptes par défaut manquants (clients, acomptes).', 'error'); return; }
+  if (exerciceEstClos(today())) { toast('Exercice en cours clôturé.', 'error'); return; }
+  var tot = cr.reduce(function (t, x) { return t - x.solde; }, 0);
+  if (!confirm('Reclasser ' + cr.length + ' solde(s) créditeur(s) de ' + c411 + ' vers ' + c419 + ' pour ' + fmtF(Math.round(tot)) + ' FCFA ?\n\nUne écriture par souscripteur, datée d\'aujourd\'hui (journal OD). Annulable par contre-passation.')) return;
+  var an = today().slice(0, 4), ok = 0;
+  for (var i = 0; i < cr.length; i++) {
+    var x = cr[i], id = 'ecr_reclass_cred_' + x.id + '_' + today(); if ((DATA.ecritures || []).some(function (e) { return e.id === id; })) continue;
+    var m = Math.round(-x.solde), nom = _pmNomClient(x.id), ref = 'RCL-' + an + '-' + prochainNumeroRef('ecritures', 'RCL', an, 4);
+    var e = { id: id, ref: ref, piece: ref, date: today(), journal: 'OD', type: 'od', libelle: 'Reclassement client créditeur — ' + nom, client_id: x.id, compte: c411, compte_debit: c411, compte_credit: c419, montant: m,
+      lignes: [{ compte: c411, sens: 'D', montant: m, tiers_id: x.id }, { compte: c419, sens: 'C', montant: m, tiers_id: x.id }], _auto: 'reclass_crediteur', created_at: today(), notes: 'Solde créditeur 411 reclassé en 419 (diagnostic comptable)' };
+    DATA.ecritures.push(e); await dbPut('ecritures', e); if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', e); ok++;
+  }
+  if (typeof buildBalance === 'function') buildBalance(); toast(ok + ' reclassement(s) comptabilisé(s).', 'success'); ecrCtlRender();
+}
+async function ecrJournauxEnregistrer() {
+  if (!exigerDroit('Comptabilite', 'm', 'l\'enregistrement des journaux')) return;
+  var L = ecrSansJournal().filter(_ecrModifiable); if (!L.length) { toast('Rien à enregistrer.', 'info'); return; }
+  if (!confirm('Enregistrer le journal déduit sur ' + L.length + ' écriture(s) non visée(s) d\'exercice ouvert ? Les montants et comptes ne changent pas.')) return;
+  var quand = new Date().toISOString();
+  for (var i = 0; i < L.length; i++) { var e = L[i]; e.journal = detectJournalCode(e); e._modifie = quand; await dbPut('ecritures', e); if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', e); }
+  if (typeof logAction === 'function') { try { logAction('JOURNAUX', L.length + ' journal(aux) enregistré(s)'); } catch (er) {} }
+  toast(L.length + ' journal(aux) enregistré(s).', 'success'); ecrCtlRender();
+}
+function ecrCtlRenderDiag(o, h, F, E) {
+  var th = function (a) { return '<thead><tr>' + a.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead>'; }, vide = '<div style="color:#10B981;padding:12px 0;">✅ Aucune anomalie.</div>', CAP = 100, gc = { critique: '#EF4444', haute: '#F59E0B', moyenne: '#3B82F6', basse: '#6B7280' };
+  if (o === 'diagnostic') {
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Anomalies constatées, cause probable et correction proposée. Rien n\'est modifié sans votre action et votre confirmation.</div><div style="margin-bottom:8px;"><button class="btn btn-secondary btn-sm" onclick="ecrDiagCsv()">⬇ Export CSV</button></div>';
+    var D = ecrDiagnostic().filter(function (x) { return x.nb; });
+    return h + (D.length ? D.map(function (x) {
+      return '<div class="card" style="padding:12px;margin-bottom:8px;border-left:4px solid ' + gc[x.gr] + ';"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong>' + x.code + ' · ' + E(x.titre) + '</strong><span><span style="color:' + gc[x.gr] + ';font-weight:700;">' + x.gr + '</span> · ' + x.nb + ' cas' + (x.mt ? ' · ' + F(x.mt) + ' F' : '') + '</span></div>'
+        + (x.detail ? '<div style="font-size:12px;margin-top:4px;">' + E(x.detail) + '</div>' : '') + '<div style="font-size:12px;margin-top:6px;"><strong>Cause probable :</strong> ' + E(x.cause) + '</div><div style="font-size:12px;margin-top:4px;"><strong>Correction proposée :</strong> ' + E(x.corr) + '</div>'
+        + (x.onglet ? '<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="ecrCtlOnglet(\'' + x.onglet + '\')">Voir et corriger →</button></div>' : '') + '</div>';
+    }).join('') : vide);
+  }
+  if (o === 'exercices') {
+    return h + '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Le visa rend les pièces définitives ; la clôture verrouille l\'exercice. À faire après validation de la balance par l\'expert-comptable.</div><div style="margin-bottom:8px;"><button class="btn btn-primary btn-sm" onclick="ouvrirVisaEcritures()">Ouvrir le visa des écritures</button></div>'
+      + '<table class="data-table">' + th(['Exercice', 'Écritures', 'Visées', 'Clôture']) + '<tbody>' + ecrExercices().map(function (a) { return '<tr><td>' + E(a.an) + '</td><td>' + a.n + '</td><td>' + a.visees + '</td><td style="color:' + (a.clos ? '#10B981' : '#EF4444') + ';">' + (a.clos ? 'clôturé' : 'ouvert') + '</td></tr>'; }).join('') + '</tbody></table>';
+  }
+  if (o === 'refs') {
+    var G = ecrRefsDupliquees(), na = 0; G.forEach(function (g) { g.L.slice(1).forEach(function (e) { if (_ecrModifiable(e)) na++; }); });
+    return h + '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Un numéro de pièce doit être unique. La plus ancienne écriture garde son numéro.</div>' + (na ? '<div style="margin-bottom:8px;"><button class="btn btn-warning btn-sm" onclick="ecrRefsRenumeroter()">🔢 Renuméroter ' + na + ' pièce(s)</button></div>' : '')
+      + (G.length ? '<table class="data-table">' + th(['Numéro', 'Exemplaires', 'Dates', 'Montants']) + '<tbody>' + G.slice(0, CAP).map(function (g) { return '<tr><td>' + E(g.ref) + '</td><td>' + g.L.length + '</td><td style="font-size:11px;">' + g.L.map(function (e) { return E(ecrDateNorm(e.date)); }).join(', ') + '</td><td style="font-size:11px;">' + g.L.map(function (e) { return F(_ecrMontant(e)); }).join(' · ') + '</td></tr>'; }).join('') + '</tbody></table>' : vide);
+  }
+  if (o === 'crediteurs') {
+    var C = ecrClientsCrediteurs();
+    return h + '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Soldes créditeurs au 411 par souscripteur. Vérifiez d\'abord les doublons de versements (Paiements › Contrôles).</div>' + (C.length ? '<div style="margin-bottom:8px;"><button class="btn btn-warning btn-sm" onclick="ecrCrediteursReclasser()">↪ Reclasser ' + C.length + ' solde(s) en 419</button></div>' : '')
+      + (C.length ? '<table class="data-table">' + th(['Souscripteur', 'Solde créditeur']) + '<tbody>' + C.slice(0, CAP).map(function (x) { return '<tr><td>' + E(_pmNomClient(x.id)) + '</td><td style="color:#EF4444;">' + F(-x.solde) + ' F</td></tr>'; }).join('') + '</tbody></table>' : vide);
+  }
+  var S = ecrSansJournal(), P = {}; S.forEach(function (e) { var j = detectJournalCode(e); P[j] = (P[j] || 0) + 1; });
+  var na2 = S.filter(_ecrModifiable).length;
+  return h + '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Journal déduit des comptes mouvementés. Les montants et comptes ne changent pas.</div>' + (na2 ? '<div style="margin-bottom:8px;"><button class="btn btn-primary btn-sm" onclick="ecrJournauxEnregistrer()">📓 Enregistrer le journal sur ' + na2 + ' écriture(s)</button></div>' : '')
+    + (S.length ? '<table class="data-table">' + th(['Journal déduit', 'Écritures']) + '<tbody>' + Object.keys(P).map(function (j) { return '<tr><td>' + E(journalInfo(j).label) + '</td><td>' + P[j] + '</td></tr>'; }).join('') + '</tbody></table>' : vide);
+}
+
 /* ── Rendu ── */
 async function ecrCtlRender() {
   var host = document.getElementById('ecrctl-corps'); if (!host) return;
   var f = function(v){ return fmtF(Math.round(v || 0)); }, E = escHtml, o = _ecrCtl.onglet;
-  var nav = [['dates', '📅 Dates'], ['doublons', '👯 Doublons'], ['extournes', '↩️ Extournes de commissions'], ['divisions', '🏢 Sans division'], ['tva', '🧾 Comptes de TVA']].map(function(t){ return '<button class="tab-btn' + (o === t[0] ? ' active' : '') + '" onclick="ecrCtlOnglet(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('');
+  var nav = [['diagnostic', '🩺 Diagnostic'], ['exercices', '🔒 Exercices'], ['refs', '🔢 Pièces en double'], ['crediteurs', '↪ Clients créditeurs'], ['journaux', '📓 Journaux'], ['dates', '📅 Dates'], ['doublons', '👯 Doublons'], ['extournes', '↩️ Extournes de commissions'], ['divisions', '🏢 Sans division'], ['tva', '🧾 Comptes de TVA']].map(function(t){ return '<button class="tab-btn' + (o === t[0] ? ' active' : '') + '" onclick="ecrCtlOnglet(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('');
   var h = '<div class="tab-nav" style="margin-bottom:10px;">' + nav + '</div>';
+  if (['diagnostic', 'exercices', 'refs', 'crediteurs', 'journaux'].indexOf(o) >= 0) { host.innerHTML = ecrCtlRenderDiag(o, h, f, E); return; }
   if (o === 'dates') {
     var L = ecrCtlDates(), n = L.filter(function(x){ return x.p.code === 'horodatage'; }).length, aCorr = L.filter(function(x){ return x.p.corrigeable; }), info = L.filter(function(x){ return x.p.info; });
     h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">' + aCorr.length + ' date(s) à corriger · ' + n + ' avec heure (normalisables) · ' + info.length + ' prévue(s) (dotations).</div>'
