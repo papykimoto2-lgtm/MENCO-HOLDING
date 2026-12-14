@@ -48366,11 +48366,25 @@ function ecrClientIdDe(e) {
   r = /^ecr_resil_(?:dette|produit)_(.+)_\d{10,}$/.exec(id);
   return r ? r[1] : '';
 }
+/* Tiers (apporteur ou commercial) d'une commission : sert à rattacher les lignes 401 des écritures de commission. */
+var _idxCommTiers = { sig: '', map: {} };
+function ecrCommissionTiers(cid) {
+  var C = DATA.commissions || [], sig = C.length + ':' + (C.length ? C[C.length - 1].id : '');
+  if (_idxCommTiers.sig !== sig) {
+    var m = {}; C.forEach(function(c){ if (c && c.id) m[c.id] = c.apporteur_id || c.beneficiaire_id || ''; });
+    _idxCommTiers = { sig: sig, map: m };
+  }
+  return _idxCommTiers.map[cid] || '';
+}
 function ecrTiersLigne(e, l) {
   if (!l) return '';
   if (l.tiers_id) return l.tiers_id;
   if (l.compte_aux) return l.compte_aux;   /* écritures importées (FEC) : le compte auxiliaire du fichier fait office de tiers */
-  if (typeof _lettRacine === 'function' && _lettRacine(l.compte) === '411') return ecrClientIdDe(e) || '';
+  var rac = (typeof _lettRacine === 'function') ? _lettRacine(l.compte) : '';
+  /* Clients : 411 (créances) et 419 (avances reçues) — client de l'écriture, du versement ou de la cession. */
+  if (rac === '411' || rac === '419') return ecrClientIdDe(e) || '';
+  /* Apporteurs / commerciaux : ligne 401 d'une écriture de commission. */
+  if (rac === '401' && e && e.commission_id) return ecrCommissionTiers(e.commission_id);
   return '';
 }
 
@@ -85759,7 +85773,28 @@ function ecrLettres(e) {
 function _lettTiersIdentifie(l, e, rac) {
   if (l && (l.tiers_id || l.tiers || l.auxiliaire)) return true;
   if (typeof ecrTiersLigne === 'function' && ecrTiersLigne(e, l)) return true;
-  return String((l && l.compte) || '').length >= String(rac).length + 3;
+  var cpt = String((l && l.compte) || '');
+  /* Un sous-compte long n'identifie un tiers que s'il lui est propre : un sous-compte qui porte les lignes de plusieurs tiers
+     (ex. 41910000 partagé par tous les clients) ne doit pas servir de clé de lettrage. */
+  return cpt.length >= String(rac).length + 3 && !_lettSousComptePartage(cpt);
+}
+var _idxSousComptes = { sig: '', map: {} };
+function _lettSousComptePartage(cpt) {
+  var E = DATA.ecritures || [], V = DATA.versements || [], sig = E.length + ':' + V.length + ':' + (DATA.commissions || []).length;
+  if (_idxSousComptes.sig !== sig) {
+    var m = {};
+    E.forEach(function(e){
+      (typeof ecrLignes === 'function' ? ecrLignes(e) : []).forEach(function(l){
+        var c = String((l && l.compte) || ''), r = _lettRacine(c);
+        if (!r || c.length < r.length + 3) return;
+        var t = (l.tiers_id || l.tiers || l.auxiliaire) || ecrTiersLigne(e, l);
+        if (t) { (m[c] = m[c] || {})[t] = 1; }
+      });
+    });
+    _idxSousComptes = { sig: sig, map: m };
+  }
+  var set = _idxSousComptes.map[cpt];
+  return !!set && Object.keys(set).length >= 2;
 }
 /* cumul = true : toutes les écritures depuis le dernier bilan d'ouverture / à-nouveau jusqu'à la fin de l'exercice (même base que le
    bilan) — une facture d'un exercice non clôturé et son règlement de l'exercice suivant se lettrent alors ensemble. Sans cumul :
@@ -85850,34 +85885,69 @@ async function delettrageAuto(annee) {
 }
 
 /* Restes à recouvrer / à payer, par tiers — la finalité métier du lettrage */
+/* Libellé d'un tiers de poste ouvert : nom du client / fournisseur / apporteur…, jamais l'identifiant brut. */
+function _lettTiersAffiche(x) {
+  if (x.tiers === x.compte) return '(sans tiers auxiliaire)';
+  var t = (typeof ecrTiersListe === 'function') ? ecrTiersListe().find(function(y){ return y.id === x.tiers; }) : null;
+  if (t) return t.label;
+  return /^[a-z0-9]{10,}$/i.test(x.tiers) && !/^\d+$/.test(x.tiers) ? '(tiers introuvable : ' + x.tiers + ')' : x.tiers;
+}
+/* Cause probable d'une ligne sans tiers, d'après la pièce qui l'a produite. */
+function _lettCauseSansTiers(x) {
+  var id = String((x.e && x.e.id) || ''), r = x.rac;
+  if (/^ecr_bo_/.test(id) || (x.e && x.e.type === 'a_nouveau')) return 'Solde d\'ouverture global : à ventiler par tiers dans le bilan d\'ouverture.';
+  if (/^ecr_cse_/.test(id)) return 'Opération de caisse saisie sans bénéficiaire.';
+  if (x.e && x.e.commission_id) return 'Commission sans apporteur ni bénéficiaire renseigné.';
+  if (r === '419' || r === '411') return 'Pièce non rattachée à un client (ni versement, ni cession).';
+  if (r === '401') return 'Fournisseur non renseigné sur la pièce.';
+  return 'Tiers non renseigné sur la pièce.';
+}
+function lettPosteDetail(k) {
+  var L = (window._lettPostes || {})[k], box = document.getElementById('lett-poste-detail');
+  if (!L || !box) return;
+  var cause = L.items[0] && L.items[0].tiers === L.items[0].compte ? '<div style="color:var(--or);font-size:12px;margin-bottom:4px;">Cause probable : ' + escHtml(_lettCauseSansTiers(L.items[0])) + ' Renseignez le tiers sur la pièce (Comptabilité › Écritures › modifier).</div>' : '';
+  box.innerHTML = '<div class="card" style="margin-top:10px;padding:10px 12px;"><div style="font-weight:700;margin-bottom:4px;">Compte ' + escHtml(L.compte) + ' · ' + escHtml(L.nom) + ' — ' + L.items.length + ' ligne(s)' + (L.items.length > 50 ? ' (50 premières)' : '') + '</div>' + cause
+    + '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Sens</th><th style="text-align:right;">Montant</th></tr></thead><tbody>'
+    + L.items.slice().sort(function(a,b){ return String(b.date).localeCompare(String(a.date)); }).slice(0, 50).map(function(x){
+      return '<tr><td>' + escHtml(dateShort(x.date)) + '</td><td style="font-family:monospace;font-size:11px;">' + escHtml(x.e.ref || x.e.piece || x.e.id) + '</td><td style="font-size:11.5px;">' + escHtml(x.e.libelle || '') + '</td><td>' + escHtml(x.sens) + '</td><td style="text-align:right;">' + fmtF(x.mt) + '</td></tr>';
+    }).join('') + '</tbody></table></div></div>';
+  box.scrollIntoView && box.scrollIntoView({ block: 'nearest' });
+}
 function etatNonLettres(annee) {
   var el = document.getElementById('lettrage-result');
   var items = _lettItems(annee, _lettCumul()).filter(function(x){ return !x.lettre; });
+  var seulSans = !!(document.getElementById('lett-sans-tiers') || {}).checked;
   if (!items.length) { if (el) el.innerHTML = '<span style="color:var(--vert);">✅ Aucun poste ouvert : tous les comptes tiers sont soldés.</span>'; return; }
   var g = {};
   items.forEach(function(x){
     var k = x.rac + '§' + x.tiers;
-    if (!g[k]) g[k] = { rac: x.rac, tiers: x.tiers, compte: x.compte, d: 0, c: 0, n: 0, plus: '' };
+    if (!g[k]) g[k] = { k: k, rac: x.rac, tiers: x.tiers, compte: x.compte, d: 0, c: 0, n: 0, plus: '', items: [], nom: _lettTiersAffiche(x) };
+    g[k].items.push(x);
     if (x.sens === 'D') g[k].d += x.mt; else g[k].c += x.mt;
     g[k].n++;
     if (!g[k].plus || x.date > g[k].plus) g[k].plus = x.date;
   });
   var lignes = Object.keys(g).map(function(k){ return g[k]; })
-    .filter(function(x){ return Math.abs(x.d - x.c) >= 1; })
+    .filter(function(x){ return Math.abs(x.d - x.c) >= 1 && (!seulSans || x.tiers === x.compte); })
     .sort(function(a,b){ return Math.abs(b.d - b.c) - Math.abs(a.d - a.c); });
   var totD = 0, totC = 0;
+  window._lettPostes = {};
   var rows = lignes.map(function(x){
     var s = x.d - x.c; if (s > 0) totD += s; else totC += -s;
-    return '<tr><td style="font-family:monospace;font-size:11px;">' + escHtml(x.compte) + '</td>'
-      + '<td style="font-size:11.5px;">' + escHtml(x.tiers === x.compte ? '(sans tiers auxiliaire)' : x.tiers) + '</td>'
+    window._lettPostes[x.k] = x;
+    var sans = x.tiers === x.compte;
+    return '<tr style="cursor:pointer;" title="Cliquer pour voir les lignes" onclick="lettPosteDetail(' + escHtml(JSON.stringify(x.k)) + ')"><td style="font-family:monospace;font-size:11px;">' + escHtml(x.compte) + '</td>'
+      + '<td style="font-size:11.5px;">' + escHtml(x.nom) + (sans ? '<div style="font-size:10px;color:var(--or);">' + escHtml(_lettCauseSansTiers(x.items[0])) + '</div>' : '') + '</td>'
       + '<td style="text-align:center;font-size:11px;">' + x.n + '</td>'
       + '<td style="font-size:11px;">' + (x.plus ? dateShort(x.plus) : '—') + '</td>'
       + '<td style="text-align:right;font-weight:600;color:' + (s > 0 ? 'var(--rouge)' : 'var(--vert)') + ';">' + fmtF(Math.abs(s)) + '</td></tr>';
   }).join('');
   if (el) el.innerHTML = '<div style="font-weight:700;color:var(--or);margin-bottom:4px;">Postes ouverts (non lettrés) — ' + lignes.length + ' tiers</div>'
+    + '<label style="font-size:12px;display:block;margin-bottom:6px;"><input type="checkbox" id="lett-sans-tiers"' + (seulSans ? ' checked' : '') + ' onchange="etatNonLettres(\'' + escHtml(String(annee || '')) + '\')"> Afficher seulement les lignes sans tiers</label>'
     + '<div class="table-wrap"><table><thead><tr><th>Compte</th><th>Tiers</th><th style="text-align:center;">Lignes</th><th>Dernier mvt</th><th style="text-align:right;">Solde ouvert</th></tr></thead><tbody>'
     + rows + '</tbody></table></div>'
-    + '<div style="margin-top:6px;font-size:12px;">À recouvrer <strong style="color:var(--rouge);">' + fmtF(totD) + ' FCFA</strong> · À payer <strong style="color:var(--vert);">' + fmtF(totC) + ' FCFA</strong></div>';
+    + '<div style="margin-top:6px;font-size:12px;">À recouvrer <strong style="color:var(--rouge);">' + fmtF(totD) + ' FCFA</strong> · À payer <strong style="color:var(--vert);">' + fmtF(totC) + ' FCFA</strong></div>'
+    + '<div id="lett-poste-detail"></div>';
 }
 
 /* ── Compte de résultat de l'exercice ─────────────────────────
