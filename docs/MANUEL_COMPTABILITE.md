@@ -550,3 +550,19 @@ Les régularisations saisies avant cette version n'ont pas de division : elles a
 - Fin de période : Comptabilité › Régularisations › **Produit à l'avancement**. Pour chaque programme : avancement calculé (dernière situation de chaque marché, pondérée par le montant) modifiable, date, « Constater ». L'écriture OD (477 / produit) ne passe que l'écart ; un avancement revu à la baisse passe l'écriture inverse. Rejouer à la même date remplace l'écriture.
 - Supprimer la vente supprime aussi ses écritures d'avancement. Les ventes déjà comptabilisées à la vente ne changent pas.
 - Hors périmètre : sortie du coût de revient des logements (pas de compte de stock logement) ; à arbitrer avec le cabinet pour la méthode retenue.
+
+## Parcelle acquise par convention : contrepartie en nature
+
+Les propriétaires cèdent au promoteur une partie de la parcelle (des lots) en échange de la viabilisation de leur part et/ou de lots remis en retour. C'est un échange : le promoteur n'acquiert pas à prix zéro.
+
+**Coût d'acquisition des lots reçus** = valeur de ce que le promoteur donne (juste valeur) + prix en numéraire + frais directs (mutation, bornage, notaire).
+
+| Saisie (Foncier › Parcelle › Financier) | Valeur |
+|---|---|
+| Viabilisation due aux propriétaires | Coût des travaux promis en échange des lots cédés |
+| Lots remis aux propriétaires | Juste valeur (prix de marché), si le promoteur leur en remet en échange |
+| Justificatif | Obligatoire : convention, expertise ou prix de marché |
+
+**Écriture d'acquisition** (stock ou immobilisation) : débit stock / achat (ou 22) pour le coût total ; crédit contrepartie acquisition pour la part en numéraire ; crédit **contrepartie en nature** (Paramètres › Comptes par défaut, compte 4xx : dette envers les propriétaires) pour la part en nature. Sans compte dédié : repli sur la contrepartie acquisition.
+
+**Exécution de la contrepartie** : la viabilisation réalisée et les lots remis soldent le compte de contrepartie en nature (non automatisé). TVA sur l'échange (livraison à soi-même) : à valider avec l'expert-comptable.
