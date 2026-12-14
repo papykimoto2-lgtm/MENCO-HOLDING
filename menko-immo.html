@@ -41777,7 +41777,8 @@ async function saveProgramme() {
   var nom = document.getElementById('p-nom').value.trim();
   if (!nom) { toast('Nom du programme obligatoire.', 'error'); return; }
   var id = APP.editingId || uid();
-  var prog = {
+  var existantProg = APP.editingId ? DATA.programmes.find(function(p) { return p.id === id; }) : null;
+  var prog = Object.assign({}, existantProg || {}, {
     id: id,
     nom: nom,
     localisation: document.getElementById('p-localisation').value,
@@ -41796,10 +41797,10 @@ async function saveProgramme() {
     description: document.getElementById('p-description').value,
     _baseModifie: APP.editingId ? (APP._progBaseModifie || null) : null,
     created_at: APP.editingId ? undefined : today()
-  };
+  });
   if (APP.editingId) {
-    var existing = DATA.programmes.find(function(p) { return p.id === id; });
-    if (existing) prog.created_at = existing.created_at;
+    var existing = existantProg;
+    prog.created_at = existing ? existing.created_at : today();
     var idx = DATA.programmes.findIndex(function(p) { return p.id === id; });
     if (idx >= 0) DATA.programmes[idx] = prog;
   } else {
@@ -41812,6 +41813,31 @@ async function saveProgramme() {
   renderProgrammes();
   populateFilterProgrammes();
   montageLiveRefresh('programmes');
+}
+
+/* Anomalies d'un programme : signalées, jamais corrigées d'office (action utilisateur + confirmation). */
+function progAnomalies(p, lotsTotal) {
+  var r = [], decl = parseInt(p.nb_lots) || 0;
+  if (decl !== lotsTotal) {
+    r.push({ texte: 'Nombre de lots déclaré (' + decl + ') ≠ lots réels (' + lotsTotal + '). Cause probable : champ saisi à la main, jamais mis à jour.',
+      bouton: 'Aligner sur ' + lotsTotal, action: "progAlignerNbLots('" + escHtml(p.id) + "')" });
+  }
+  if (p.parcelle_id && !(DATA.parcelles || []).some(function(x) { return x.id === p.parcelle_id; })) {
+    r.push({ texte: 'Parcelle rattachée introuvable. Cause probable : parcelle supprimée. Choisissez-en une autre ou retirez le lien.',
+      bouton: 'Corriger', action: "openProgrammeModal('" + escHtml(p.id) + "')" });
+  }
+  return r;
+}
+async function progAlignerNbLots(id) {
+  var p = DATA.programmes.find(function(x) { return x.id === id; });
+  if (!p) return;
+  var n = DATA.lots.filter(function(l) { return l.programme_id === id; }).length;
+  if (!confirm('Remplacer le nombre de lots déclaré (' + (parseInt(p.nb_lots) || 0) + ') par le nombre réel (' + n + ') ?')) return;
+  p.nb_lots = n;
+  await dbPut('programmes', p);
+  syncToSupabase('pi_programmes', p);
+  renderProgrammes();
+  toast('Nombre de lots aligné.', 'success');
 }
 
 function renderProgrammes() {
@@ -41833,6 +41859,10 @@ function renderProgrammes() {
       return c && c.programme_id === p.id && v.statut !== 'annule' && _versementSurPrix(v);
     }).reduce(function(a, v) { return a + (parseFloat(v.montant) || 0); }, 0);
     var pct = lotsTotal > 0 ? Math.round((lotsVendus / lotsTotal) * 100) : 0;
+    var alertesProg = progAnomalies(p, lotsTotal).map(function(a) {
+      return '<div class="prog-anomalie" style="font-size:12px;color:var(--or);margin:0 0 8px;">⚠️ ' + a.texte
+        + (a.action ? ' <button class="btn btn-secondary btn-sm" style="margin-left:6px;" onclick="' + a.action + '">' + a.bouton + '</button>' : '') + '</div>';
+    }).join('');
     var planMrc = (DATA.plans_morcellement || []).find(function(pl) { return pl.programme_id === p.id; });
     var nbParcelles = (DATA.parcelles_morcellement || []).filter(function(pa) { return pa.programme_id === p.id; }).length;
     var mrcBadge = planMrc
@@ -41848,9 +41878,9 @@ function renderProgrammes() {
 
     return '<div class="card" style="margin-bottom:16px;">'
       + '<div style="display:flex;align-items:center;gap:16px;margin-bottom:10px;flex-wrap:wrap;">'
-      + '<div style="flex:1;"><h3 style="font-family:var(--font-head);color:var(--or);font-size:18px;">' + p.nom + '</h3>'
+      + '<div style="flex:1;"><h3 style="font-family:var(--font-head);color:var(--or);font-size:18px;">' + escHtml(p.nom) + '</h3>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">'
-      + '<span style="font-size:12px;color:var(--blanc-dim);">📍 ' + (p.localisation || 'N/A') + '</span>'
+      + '<span style="font-size:12px;color:var(--blanc-dim);">📍 ' + escHtml(p.localisation || 'N/A') + '</span>'
       + (function(){ var n=p.nature||'construction'; var lbl={construction:'🏠 Construction',lotissement:'🗺️ Lotissement',mixte:'🏘️ Mixte'}[n]; var col={construction:'var(--bleu)',lotissement:'var(--vert)',mixte:'var(--or)'}[n]; return '<span class="badge" style="font-size:10px;background:var(--card2);color:'+col+';border:1px solid '+col+';">'+lbl+'</span>'; })()
       + (nbModeles ? '<span style="font-size:11px;color:var(--bleu);">🏠 ' + nbModeles + ' type(s)</span>' : '')
       + '</div></div>'
@@ -41859,6 +41889,7 @@ function renderProgrammes() {
       + '<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">'
       + mrcBadge + agrBadge
       + '</div>'
+      + alertesProg
       + '<div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">'
       + '<button class="btn btn-primary btn-sm" onclick="openModelesModal(\'' + p.id + '\')"><span class="flux-step" title="Étape 2 du flux Conception → DQE → Coût de revient">②</span>🏠 Types</button>'
       + '<button class="btn btn-secondary btn-sm" onclick="openMorcellementModal(\'' + p.id + '\')">🗺️ Morcellement</button>'
@@ -41884,10 +41915,16 @@ async function deleteProgramme(id) {
      pas disparaître silencieusement (incohérence comptable/contractuelle). */
   var nbConv = (DATA.conventions || []).filter(function(c) { return c.programme_id === id; }).length;
   var nbVers = (DATA.versements || []).filter(function(v) { return programmeDuVersement(v) === id; }).length;
-  if (nbConv || nbVers) {
+  var lotIdsProg = (DATA.lots || []).filter(function(l) { return l.programme_id === id; }).map(function(l) { return l.id; });
+  var nbSouscr = (DATA.clients || []).filter(function(c) {
+    return c.programme_id === id || (c.lot_id && lotIdsProg.indexOf(c.lot_id) !== -1)
+      || (Array.isArray(c.lot_ids) && c.lot_ids.some(function(x) { return lotIdsProg.indexOf(x) !== -1; }));
+  }).length;
+  if (nbConv || nbVers || nbSouscr) {
     var parts = [];
     if (nbConv) parts.push(nbConv + ' convention(s)');
     if (nbVers) parts.push(nbVers + ' versement(s)');
+    if (nbSouscr) parts.push(nbSouscr + ' souscripteur(s)');
     alert('Suppression impossible — ce programme est référencé par ' + parts.join(' et ') + '.\nSupprimez ou détachez ces éléments d\u2019abord.');
     return;
   }
@@ -41915,6 +41952,7 @@ async function deleteProgramme(id) {
   var parcLies = (DATA.parcelles_morcellement || []).filter(function(p) { return p.programme_id === id; });
   for (var i = 0; i < parcLies.length; i++) { await deleteRecord('parcelles_morcellement', parcLies[i].id, { skipIntegrity: true }); }
   var concLies = (DATA.conceptions || []).filter(function(c) { return c.programme_id === id; });
+  for (var i = 0; i < concLies.length; i++) { await supprimerPlansDeConception(concLies[i].id); }
   for (var i = 0; i < concLies.length; i++) { await deleteRecord('conceptions', concLies[i].id, { skipIntegrity: true }); }
   var agrLies = (DATA.agrement_programme || []).filter(function(a) { return a.programme_id === id; });
   for (var i = 0; i < agrLies.length; i++) { await deleteRecord('agrement_programme', agrLies[i].id, { skipIntegrity: true }); }
@@ -92758,7 +92796,22 @@ async function saveConception(){
   montageLiveRefresh('conceptions');
   }finally{APP._savingConception=false;}
 }
-async function deleteConception(id){if(!confirm('Supprimer ce projet ?'))return;if(await deleteRecord('conceptions',id)===false)return;renderConceptionsFull();montageLiveRefresh('conceptions');toast('Supprimé.','info');}
+/* Plans architecturaux d'une conception (clé conception_id) et postes de DQE issus de ces plans. */
+function plansDeConception(cid) {
+  var plans = (DATA.plans_arch || []).filter(function(p) { return p.conception_id === cid; });
+  var ids = plans.map(function(p) { return p.id; });
+  var dqe = (DATA.nomenclatures || []).filter(function(n) { return ids.indexOf(n._plan_id) !== -1; });
+  return { plans: plans, dqe: dqe };
+}
+async function supprimerPlansDeConception(cid) {
+  var l = plansDeConception(cid);
+  for (var i = 0; i < l.dqe.length; i++) { await deleteRecord('nomenclatures', l.dqe[i].id, { skipIntegrity: true }); }
+  for (var j = 0; j < l.plans.length; j++) {
+    if (window._archiPlanCourant && window._archiPlanCourant.id === l.plans[j].id) window._archiPlanCourant = null;
+    await deleteRecord('plans_arch', l.plans[j].id, { skipIntegrity: true });
+  }
+}
+async function deleteConception(id){var lc=plansDeConception(id);var msg='Supprimer ce projet ?'+(lc.plans.length?'\n\n'+lc.plans.length+' plan(s) architectural(aux) et '+lc.dqe.length+' poste(s) de DQE liés seront aussi supprimés.':'');if(!confirm(msg))return;if(await deleteRecord('conceptions',id)===false)return;await supprimerPlansDeConception(id);renderConceptionsFull();montageLiveRefresh('conceptions');toast('Supprimé.','info');}
 function exportConceptionCSV(){var rows=['Référence,Programme,Type,Architecte,Surface,Unités,Phase,Statut'];DATA.conceptions.forEach(function(c){var pr=DATA.programmes.find(function(p){return p.id===c.programme_id;})||{nom:''};rows.push([c.ref,pr.nom,c.type_logements,c.architecte,c.surface,c.nb_unites,c.phase,c.statut].join(','));});var b=new Blob([rows.join('\n')],{type:'text/csv'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='conceptions.csv';a.click();}
 function printFicheConception(id){var c=DATA.conceptions.find(function(x){return x.id===id;});if(!c)return;var pr=DATA.programmes.find(function(p){return p.id===c.programme_id;})||{nom:'—'};var win=window.open('','','width=800,height=700');win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Fiche Conception</title><style>body{font-family:Georgia,serif;padding:36px;font-size:13px;}h1{color:#1D4ED8;border-bottom:2px solid #2563EB;padding-bottom:8px;}table{border-collapse:collapse;width:100%;margin:10px 0;}td,th{border:1px solid #ccc;padding:7px 12px;}th{background:#f5f0e0;}.ph{padding:6px 12px;border-left:4px solid;margin-bottom:6px;}.pf{border-color:#2E8B57;background:#f0f9f0;}.pc{border-color:#2563EB;background:#fdf8ea;}.pa{border-color:#bbb;background:#f8f8f8;}</style></head><body><h1>📐 Fiche Conception — '+c.ref+'</h1><table><tr><th>Programme</th><td>'+pr.nom+'</td><th>Type</th><td>'+c.type_logements+'</td></tr><tr><th>Architecte</th><td>'+(c.architecte||'—')+'</td><th>Phase</th><td>'+c.phase+'</td></tr><tr><th>Surface</th><td>'+(c.surface||'—')+' m²</td><th>Statut</th><td>'+c.statut+'</td></tr></table><h3>Phases</h3>'+(c.phases||[]).map(function(p){var cls=p.statut==='termine'?'pf':p.statut==='en_cours'?'pc':'pa';return'<div class="ph '+cls+'">'+p.nom+' — '+p.pct+'% — '+p.statut+'</div>';}).join('')+'<h3>Description</h3><p>'+(c.description||'—')+'</p></body></html>');try{ if(win.document.body && !win.document.querySelector('.doc-qr')){ var _qr=(win.document.querySelector('title')||{}).textContent||'DOC'; win.document.body.insertAdjacentHTML('beforeend', printQrFooter(_qr)); } }catch(e){} win.document.close(); setTimeout(function(){ win.print(); }, 400);}
 
