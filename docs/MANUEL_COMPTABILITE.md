@@ -435,6 +435,25 @@ Fonction serveur `passer_cession_interne_parcelle` (`supabase/intragroupe_cessio
 - Non couvert : droits de mutation et frais de conservation foncière (D7 de la note expert-comptable), encours de construction chez Menko Building (34/734).
 - Comptes (liaison 451x vs 4112/4012, 7013/6013) : à valider avec l'expert-comptable.
 
+### Encours de construction (34 / 734)
+
+**Comptabilité → Régularisations de fin d'exercice → 🏗️ Encours de construction.** Les charges de construction restent en classe 6, rattachées au programme (`programme_id`). Au 31 décembre, l'assistant constate le **stock final** de chaque programme.
+
+| Élément | Règle |
+|---|---|
+| Stock final | Charges incorporables cumulées du programme − coût de construction des lots vendus, plancher 0 |
+| Coût d'un lot vendu | `lot._coutBati`, à défaut `lot.cout_revient`. Lots « terrain » ignorés (déstockage propre) |
+| Constatation (31/12) | D stock **34x** / C variation **734** ; programme « terminé » : D **36x** / C **736** |
+| Extourne (1er janvier N+1) | Écriture inverse, passée avec la constatation. Le résultat reçoit charges − variation du stock |
+| Charges exclues par défaut | 601 achat de terrain, 603, 64, 65, 67, 69 (`DATA.params.encours_exclus` pour changer) |
+| Terrain | Non incorporé : il reste en stock 3111 jusqu'à sa vente |
+
+- Comptes : Paramètres → Comptes par défaut (`encours_stock`, `encours_variation`, `produits_finis_stock`, `produits_finis_variation`). Les classes sont contrôlées : stock en 3x, variation en 73x. Un compte 712 est refusé.
+- Écritures en brouillard, idempotentes (relancer met à jour, jamais de doublon). Pièce visée ou exercice clos : jamais modifiée (contre-passer).
+- Alerte « lot(s) sans coût » : un lot vendu sans coût de revient ne réduit pas le stock, qui est alors surévalué.
+- **Incohérence du plan comptable par défaut** : il utilise 331 (produits en cours), 341 (produits finis), 351, 361 et 712 (variation). Dans le SYSCOHADA révisé, 34 = produits en cours, 36 = produits finis, 73 = variation des stocks de biens produits, 71 = subventions. Ces comptes existants ne sont pas modifiés. Les écritures d'entrée de stock des lots fonciers (`stock_lots_*`) les utilisent encore. À aligner avec l'expert-comptable (décision D12).
+- Non traité : charges sans `programme_id` (hors encours), frais financiers incorporés, terrain incorporé à l'encours, produit à l'avancement avec coût à l'avancement.
+
 ### Versements, frais de souscription et ventes (règles métier)
 
 | Situation | Écriture |
