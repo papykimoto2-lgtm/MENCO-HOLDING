@@ -19021,6 +19021,10 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
             <option value="">— Choisir —</option>
           </select>
         </div>
+        <div class="form-group span-2" id="v-lot-grp" style="display:none;">
+          <label>Lot concerné</label>
+          <select class="form-control" id="v-lot"></select>
+        </div>
         <div class="form-group span-2" id="v-solde-info" style="display:none;">
           <div class="alert alert-warn" id="v-solde-text"></div>
         </div>
@@ -37988,12 +37992,28 @@ function clearPaiementForm() {
     if (el) el.value = '';
   });
   var _o = document.getElementById('v-objet'); if (_o) _o.value = 'Valeur initiale logement';
+  vrsMajLots('');
   var _tv = document.getElementById('v-type'); if (_tv) _tv.value = '';   /* jamais de type par défaut : « frais » faussait solde et compta */
   document.getElementById('v-solde-info').style.display = 'none';
 }
 
+/* Souscripteur à plusieurs lots : choix du lot payé, ou répartition au prorata (défaut). Un seul lot : sélecteur masqué. */
+function vrsMajLots(choix) {
+  var grp = document.getElementById('v-lot-grp'), sel = document.getElementById('v-lot'); if (!grp || !sel) return;
+  var cid = (document.getElementById('v-client') || {}).value, c = (DATA.clients || []).find(function (x) { return x.id === cid; });
+  var ids = c ? _lotIdsDeClient(c) : [];
+  if (ids.length < 2) { grp.style.display = 'none'; sel.innerHTML = ''; return; }
+  var cur = choix != null ? choix : sel.value;
+  sel.innerHTML = '<option value="">Réparti au prorata des lots</option>' + ids.map(function (id) {
+    var l = (DATA.lots || []).find(function (x) { return x.id === id; });
+    return '<option value="' + escHtml(id) + '">' + escHtml('Lot ' + ((l && l.numero) || id)) + '</option>';
+  }).join('');
+  sel.value = ids.indexOf(cur) >= 0 ? cur : '';
+  grp.style.display = '';
+}
 function updateClientSolde() {
   var cid = document.getElementById('v-client').value;
+  vrsMajLots();
   var info = document.getElementById('v-solde-info');
   var text = document.getElementById('v-solde-text');
   if (!cid) { info.style.display = 'none'; return; }
@@ -39500,8 +39520,24 @@ function lotDuVersement(v) {
   var c = (DATA.clients || []).find(function (x) { return x.id === v.client_id; }); return c ? (c.lot_id || (c.lot_ids || [])[0] || '') : '';
 }
 /* À la création : le versement porte son programme et son lot (champs facultatifs, jamais inventés). */
-function _vrsRattacher(v) {
-  var p = programmeDuVersement(v), l = lotDuVersement(v); if (p && !v.programme_id) v.programme_id = p; if (l && !v.lot_id) v.lot_id = l; return v;
+function _vrsRattacher(v, lotChoisi) {
+  var c = (DATA.clients || []).find(function (x) { return x.id === v.client_id; });
+  var multi = c && _lotIdsDeClient(c).length > 1;
+  var p = programmeDuVersement(v), l = lotChoisi || (multi ? '' : lotDuVersement(v));
+  if (p && !v.programme_id) v.programme_id = p; if (l && !v.lot_id) v.lot_id = l; return v;
+}
+/* Versement d'un souscripteur à plusieurs lots sans lot désigné : réparti entre ses lots au prorata des prix (dernier lot = reste).
+   Retourne [{lot_id, programme_id, montant}], ou [] (un seul lot, lot désigné, frais de souscription). */
+function fonVentilerVersement(v) {
+  if (!v || v.type === 'frais_souscription' || v.lot_id) return [];
+  var c = (DATA.clients || []).find(function (x) { return x.id === v.client_id; });
+  var lots = c ? _lotIdsDeClient(c).map(function (id) { return (DATA.lots || []).find(function (l) { return l.id === id; }); }).filter(Boolean) : [];
+  if (lots.length < 2) return [];
+  var mt = Math.round(parseFloat(v.montant) || 0), somme = lots.reduce(function (a, l) { return a + (parseFloat(l.prix) || 0); }, 0), reparti = 0;
+  return lots.map(function (l, i) {
+    var part = (i === lots.length - 1) ? mt - reparti : Math.round(somme > 0 ? mt * (parseFloat(l.prix) || 0) / somme : mt / lots.length);
+    reparti += part; return { lot_id: l.id, programme_id: l.programme_id || undefined, montant: part };
+  });
 }
 async function genererEcritureVersement(versement) {
   var client = DATA.clients.find(function(c){ return c.id === versement.client_id; }) || {};
@@ -39522,7 +39558,8 @@ async function genererEcritureVersement(versement) {
     else if (!_cTvaF) toast('⚠️ Frais de souscription : compte de TVA collectée non paramétré (Paramètres → Comptes par défaut). Écriture passée sans TVA.', 'warning', 6000);
   }
   /* Versement avant la vente du lot : le client est créditeur d'une avance, pas d'une créance (419 Clients créditeurs — avances reçues). Reclassé en client à la vente. */
-  var _lotV = estFrais ? null : (DATA.lots || []).find(function(l){ return l.id === lotDuVersement(versement); });
+  var _vent = estFrais ? [] : fonVentilerVersement(versement);
+  var _lotV = estFrais ? null : (DATA.lots || []).find(function(l){ return l.id === (lotDuVersement(versement) || (_vent[0] && _vent[0].lot_id)); });
   var _acompte = !!(_lotV && _lotV.statut !== 'vendu');
   if (_acompte) compteCredit = cptDefautSouple('client_acomptes', '419');
   var ecr = {
@@ -39540,9 +39577,10 @@ async function genererEcritureVersement(versement) {
        les frais de souscription sont un produit : pas de tiers. */
     lignes: [
       { compte: compteTreso, sens: 'D', montant: _mtV },
-      { compte: compteCredit, sens: 'C', montant: _htF, tiers_id: estFrais ? undefined : versement.client_id }
-    ].concat(_tvaF > 0 ? [{ compte: _cTvaF, sens: 'C', montant: _tvaF, libelle: 'TVA sur frais de souscription' }] : []),
+    ].concat(_vent.length ? _vent.map(function (r) { return { compte: compteCredit, sens: 'C', montant: r.montant, tiers_id: versement.client_id, lot_id: r.lot_id }; })
+      : [{ compte: compteCredit, sens: 'C', montant: _htF, tiers_id: estFrais ? undefined : versement.client_id }]).concat(_tvaF > 0 ? [{ compte: _cTvaF, sens: 'C', montant: _tvaF, libelle: 'TVA sur frais de souscription' }] : []),
     acompte: _acompte || undefined,
+    repartition: _vent.length ? _vent : undefined,
     division: divVersement,
     montant: parseFloat(versement.montant) || 0,
     type: 'actif',
@@ -39555,7 +39593,13 @@ async function genererEcritureVersement(versement) {
   await dbPut('ecritures', ecr);
   if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', ecr);
   /* Lot déjà vendu et reclassement existant : le recalculer (versement modifié ou régénéré après la vente). */
-  if (!estFrais && _lotV && _lotV.statut === 'vendu' && DATA.ecritures.some(function(e){ return e.id === 'ecr_reclass_acomptes_' + _lotV.id; })) { try { await reclasserAcomptes(_lotV); } catch (e) {} }
+  if (!estFrais && _lotV && _lotV.statut === 'vendu') {
+    var _lotsRecl = _vent.length ? _vent.map(function (r) { return (DATA.lots || []).find(function (l) { return l.id === r.lot_id; }); }) : [_lotV];
+    for (var _ir = 0; _ir < _lotsRecl.length; _ir++) {
+      var _lr = _lotsRecl[_ir];
+      if (_lr && DATA.ecritures.some(function(e){ return e.id === 'ecr_reclass_acomptes_' + _lr.id; })) { try { await reclasserAcomptes(_lr); } catch (e) {} }
+    }
+  }
   if (typeof buildBalance === 'function') buildBalance();
   if (typeof buildGrandLivre === 'function') buildGrandLivre();
   return ecr;
@@ -39564,8 +39608,12 @@ async function genererEcritureVersement(versement) {
 async function reclasserAcomptes(lot) {
   if (!lot) return null;
   var id = 'ecr_reclass_acomptes_' + lot.id, cAc = cptDefautSouple('client_acomptes', '419');
-  var ac = (DATA.ecritures || []).filter(function(e){ return e && e.acompte && e.lot_id === lot.id; });
-  var tot = ac.reduce(function(a, e){ return a + (parseFloat(e.montant) || 0); }, 0);
+  var _part = function (e) {
+    if (Array.isArray(e.repartition) && e.repartition.length) { var r = e.repartition.find(function (x) { return x.lot_id === lot.id; }); return r ? (parseFloat(r.montant) || 0) : 0; }
+    return e.lot_id === lot.id ? (parseFloat(e.montant) || 0) : 0;
+  };
+  var ac = (DATA.ecritures || []).filter(function(e){ return e && e.acompte && _part(e) > 0; });
+  var tot = ac.reduce(function(a, e){ return a + _part(e); }, 0);
   if (tot <= 0) { if (DATA.ecritures.some(function(e){ return e.id === id; })) await deleteRecord('ecritures', id, { skipIntegrity: true }); return null; }
   var cClient = requireCompteDefaut('client_lots'), cliId = ac[0].client_id, prog = (DATA.programmes || []).find(function(p){ return p.id === lot.programme_id; });
   var lib = 'Reclassement des avances reçues — Lot ' + (lot.numero || '') + (prog ? ' — ' + prog.nom : '');
@@ -40654,6 +40702,8 @@ async function savePaiement() {
   var montant = parseFloat(document.getElementById('v-montant').value);
   var date = document.getElementById('v-date').value;
   if (!cid || !montant || !date) { toast('Client, montant et date sont obligatoires.', 'error'); return; }
+  if (!(montant > 0) || !isFinite(montant)) { toast('⛔ Montant invalide : il doit être strictement positif. Un remboursement se saisit par bon de sortie ou contre-passation.', 'error', 8000); return; }
+  if (date > today()) { toast('⛔ Date future (' + date + ') : un versement ne peut être enregistré qu\'à la date de l\'encaissement ou avant.', 'error', 8000); return; }
   /* [FIX] Une date tapée au clavier pouvait donner « 82025-02-20 » ou
      « 0203-06-06 » : versement, écriture et commission se retrouvaient sur
      un exercice fantôme. */
@@ -40667,6 +40717,12 @@ async function savePaiement() {
   }
   var _typeV = document.getElementById('v-type').value;
   if (!_typeV) { toast('Choisissez le type de versement (apport, mensualité, frais de souscription…).', 'error'); return; }
+  if (_typeV !== 'frais_souscription') {
+    var _cliS = (DATA.clients || []).find(function(c){ return c.id === cid; }), _totS = parseFloat(_cliS && _cliS.montant_total) || 0;
+    var _vEdS = APP._editVersementId ? (DATA.versements || []).find(function(x){ return x.id === APP._editVersementId; }) : null;
+    var _dejaS = totalPayePrix(cid) - ((_vEdS && _vEdS.client_id === cid && _versementSurPrix(_vEdS)) ? (parseFloat(_vEdS.montant) || 0) : 0);
+    if (_totS > 0 && _dejaS + montant > _totS + 0.5 && !confirm('⚠️ Ce versement dépasse le reste dû.\n\nMontant du contrat : ' + fmtF(_totS) + ' F\nDéjà versé : ' + fmtF(_dejaS) + ' F\nReste dû : ' + fmtF(Math.max(0, _totS - _dejaS)) + ' F\nCe versement : ' + fmtF(montant) + ' F (excédent ' + fmtF(_dejaS + montant - _totS) + ' F)\n\nConfirmer le trop-perçu ?')) return;
+  }
   var _alerteFrais = vrsTypeSuspect(cid, _typeV, montant);
   if (_alerteFrais && !confirm(_alerteFrais)) return;
   var _pEsp = tresoControleEspeces(document.getElementById('v-mode').value, montant, 'entree');
@@ -40680,6 +40736,7 @@ async function savePaiement() {
   // ── MODE ÉDITION : mise à jour + ré-impact des commissions + ré-écriture comptable ──
   var _modeSaisi = document.getElementById('v-mode').value;
   var _caisseSaisie = (document.getElementById('v-caisse') || {}).value || '';
+  var _lotSaisi = (document.getElementById('v-lot-grp') && document.getElementById('v-lot-grp').style.display !== 'none') ? ((document.getElementById('v-lot') || {}).value || '') : '';
   if (APP._editVersementId) {
     var vEdit = DATA.versements.find(function(x){ return x.id === APP._editVersementId; });
     if (vEdit) {
@@ -40693,7 +40750,10 @@ async function savePaiement() {
         toast('🔒 Ce versement est rattaché au bon de caisse ' + (_mvtLie.numero||'') + ' d\'une session déjà clôturée : montant, mode et client ne peuvent plus changer. Régularisez par un bon en caisse.', 'error', 9000);
         return;
       }
-      var _touchCompta = _touche || date !== vEdit.date || document.getElementById('v-type').value !== vEdit.type;
+      var _cliEdit = (DATA.clients || []).find(function(c){ return c.id === cid; });
+      var _multiEdit = _cliEdit && _lotIdsDeClient(_cliEdit).length > 1;
+      var _lotChange = cid !== vEdit.client_id || (_multiEdit && _lotSaisi !== (vEdit.lot_id || ''));
+      var _touchCompta = _touche || _lotChange || date !== vEdit.date || document.getElementById('v-type').value !== vEdit.type;
       var _verrouCompta = _touchCompta ? vrsEcritureVerrouillee(vEdit.id, date) : '';
       if (_verrouCompta) {
         toast('🔒 Versement non modifiable : ' + _verrouCompta + '. Contre-passez l\'écriture (Comptabilité › Journal), puis saisissez le versement correct.', 'error', 9000);
@@ -40709,6 +40769,8 @@ async function savePaiement() {
       vEdit.objet     = (document.getElementById('v-objet').value || '').trim() || 'Valeur initiale logement';
       vEdit.montant   = montant;
       vEdit.mode      = document.getElementById('v-mode').value;
+      /* Client ou lot changé : le rattachement (programme, lot) suit le NOUVEAU souscripteur, sinon l'écriture reste sur l'ancien lot. */
+      if (_lotChange) { delete vEdit.lot_id; delete vEdit.programme_id; _vrsRattacher(vEdit, _lotSaisi); }
       vEdit.reference = document.getElementById('v-reference').value;
       vEdit.mois      = document.getElementById('v-mois').value;
       vEdit.notes     = document.getElementById('v-notes').value;
@@ -40725,7 +40787,17 @@ async function savePaiement() {
       if (_mvtLie || _creerBon) _vrsRafraichirCaisse();
       if (typeof majStatutLotClient === 'function') await majStatutLotClient(vEdit.client_id);
       attSoldeAuto(vEdit.client_id);
-      if (_vAvant.client_id && _vAvant.client_id !== vEdit.client_id) attSoldeAuto(_vAvant.client_id);   /* ancien souscripteur : plus soldé ? */
+      if (_vAvant.client_id && _vAvant.client_id !== vEdit.client_id) {
+        /* Ancien souscripteur : son total payé baisse → statut du lot (seuil) et reclassement des avances à recalculer. */
+        attSoldeAuto(_vAvant.client_id);
+        if (typeof majStatutLotClient === 'function') await majStatutLotClient(_vAvant.client_id);
+        var _cAv = (DATA.clients || []).find(function(c){ return c.id === _vAvant.client_id; });
+        var _lotsAv = (_cAv ? _lotIdsDeClient(_cAv) : []).concat(_vAvant.lot_id ? [_vAvant.lot_id] : []);
+        for (var _ia = 0; _ia < _lotsAv.length; _ia++) {
+          var _lA = (DATA.lots || []).find(function(l){ return l.id === _lotsAv[_ia]; });
+          if (_lA && DATA.ecritures.some(function(e){ return e.id === 'ecr_reclass_acomptes_' + _lA.id; })) { try { await reclasserAcomptes(_lA); } catch (e) {} }
+        }
+      }
       APP._editVersementId = null;
       closeModal('modal-paiement');
       toast('Versement modifié — commissions et écriture comptable réimpactées.', 'success');
@@ -40796,7 +40868,7 @@ async function savePaiement() {
     notes: document.getElementById('v-notes').value,
     created_at: today()
   };
-  _vrsRattacher(versement);
+  _vrsRattacher(versement, _lotSaisi);
 
   DATA.versements.push(versement);
   await dbPut('versements', versement);
@@ -129859,6 +129931,7 @@ function editVersement(id) {
   set('v-mois', v.mois); set('v-notes', v.notes);
   if (typeof onTypeVersementChange === 'function') onTypeVersementChange();
   if (typeof updateClientSolde === 'function') updateClientSolde();
+  vrsMajLots(v.lot_id || '');
   vrsMajCaisse();
   var t = document.querySelector('#modal-paiement .modal-header h3'); if (t) t.textContent = 'Modifier le versement';
   var b = document.getElementById('btn-save-paiement'); if (b) b.textContent = '💾 Enregistrer les modifications';
