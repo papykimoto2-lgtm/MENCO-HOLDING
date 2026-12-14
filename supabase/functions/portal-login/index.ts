@@ -385,9 +385,24 @@ async function candidats(table: string, ident: string): Promise<Array<{ id: stri
 // fiche ancienne peut revenir par un import ou par la synchro d'un poste
 // resté longtemps hors ligne. Le retirer suppose d'avoir vérifié les neuf
 // tables, pas seulement pi_clients.
+// Empreinte PBKDF2-SHA256, identique à pbkdf2Hex() côté ERP : mot de passe = le
+// code en UTF-8, sel = la chaîne hexadécimale du sel en UTF-8, 256 bits en hex.
+// Les itérations sont lues sur la fiche (rec.code_acces_iter) : le coût peut
+// monter sans casser les codes déjà posés. Borné pour qu'une fiche altérée ne
+// transforme pas la fonction en machine à consommer du CPU.
+async function pbkdf2Hex(code: string, salt: string, iter: number): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: iter }, key, 256);
+  return Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 async function codeValide(rec: any, code: string): Promise<boolean> {
   if (!rec || !code) return false;
   if (rec.code_acces_hash && rec.code_acces_salt) {
+    if (rec.code_acces_algo === "pbkdf2") {
+      const iter = Math.min(Math.max(Number(rec.code_acces_iter) || 150000, 10000), 600000);
+      return safeEqual(await pbkdf2Hex(code, rec.code_acces_salt, iter), String(rec.code_acces_hash));
+    }
     return safeEqual(await hashCode(code, rec.code_acces_salt), String(rec.code_acces_hash));
   }
   if (rec.code_acces) return String(rec.code_acces) === code;

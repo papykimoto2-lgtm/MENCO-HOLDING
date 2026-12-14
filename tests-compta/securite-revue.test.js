@@ -18,7 +18,7 @@ test('S8-S10 détection : faibles, admins, dormants, doublons', async () => {
   const app = await ouvrirApp();
   try {
     const r = await app.page.evaluate(`(${PREP})(), secDiagnostic().map(function (x) { return x.code + ':' + x.nb; })`);
-    assert.deepEqual(r, ['S8:1', 'S9:4', 'S10:1', 'S10b:1']);
+    assert.deepEqual(r, ['S8:1', 'S9:4', 'S10:1', 'S10b:1', 'S11:0', 'S12:0']);
   } finally { await app.fermer(); }
 });
 
