@@ -8647,6 +8647,10 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
               <div class="form-group"><label>Compte courant associé / partenaire</label><input class="form-control" id="cd-compte-courant-associe" list="dl-plan-comptable" placeholder="4651"></div>
               <div class="form-group"><label>Stock lots (part entreprise) — Variation</label><input class="form-control" id="cd-stock-lots-variation" list="dl-plan-comptable" placeholder="712"></div>
               <div class="form-group"><label>Stock lots (part entreprise) — Compte de stock</label><input class="form-control" id="cd-stock-lots-compte" list="dl-plan-comptable" placeholder="331"></div>
+              <div class="form-group"><label>Encours de construction — Compte de stock</label><input class="form-control" id="cd-encours-stock" list="dl-plan-comptable" placeholder="34"></div>
+              <div class="form-group"><label>Encours de construction — Variation de stock</label><input class="form-control" id="cd-encours-variation" list="dl-plan-comptable" placeholder="734"></div>
+              <div class="form-group"><label>Programme terminé — Produits finis (stock)</label><input class="form-control" id="cd-produits-finis-stock" list="dl-plan-comptable" placeholder="36"></div>
+              <div class="form-group"><label>Programme terminé — Variation de stock</label><input class="form-control" id="cd-produits-finis-variation" list="dl-plan-comptable" placeholder="736"></div>
               <div class="form-group"><label>Chantier — Immobilisation en cours</label><input class="form-control" id="cd-chantier-immo-encours" list="dl-plan-comptable" placeholder="231"></div>
               <div class="form-group"><label>Chantier — Achats matériaux</label><input class="form-control" id="cd-chantier-materiaux" list="dl-plan-comptable" placeholder="601"></div>
               <div class="form-group"><label>Chantier — Sous-traitance / location matériel</label><input class="form-control" id="cd-chantier-sous-traitance" list="dl-plan-comptable" placeholder="622"></div>
@@ -39745,6 +39749,142 @@ async function comptabiliserVenteLogement(lot) {
   if (typeof buildGrandLivre === 'function') buildGrandLivre();
   return ecr;
 }
+/* ══════════════════════════════════════════════════════════════════
+   ENCOURS DE CONSTRUCTION (SYSCOHADA : 34 produits en cours / 734 variation des stocks de biens produits)
+   Comptabilité par nature : les charges de construction restent en classe 6 au fil de l'eau (rattachées au programme par programme_id). À la date d'arrêté :
+     stock final du programme = charges incorporables cumulées − coût de construction des lots vendus (lot._coutBati, à défaut lot.cout_revient), plancher 0.
+     Constatation : D stock (34x, ou 36x si le programme est « terminé ») / C variation (734, ou 736), au 31/12, en brouillard.
+     Extourne d'ouverture : écriture inverse au 1er janvier suivant. Le résultat de l'exercice reçoit ainsi charges − variation du stock.
+   Le terrain reste dans son compte de stock (3111) : il n'est pas incorporé ici. Idempotent (ids ecr_encours_<programme>_<année>, ecr_encours_ext_…).
+   Comptes : Paramètres › Comptes par défaut (encours_stock, encours_variation, produits_finis_stock, produits_finis_variation), classes contrôlées.
+   Charges exclues par défaut : 601 achats de terrain, 603 variations de stocks, 64 impôts, 65 autres charges, 67 frais financiers, 69 dotations aux provisions
+   (modifiable : DATA.params.encours_exclus, préfixes séparés par des virgules). Règles à valider par l'expert-comptable. */
+var ENCOURS_EXCLUS_DEFAUT = ['601', '603', '64', '65', '67', '69'];
+function encoursExclus() {
+  var p = DATA.params && DATA.params.encours_exclus;
+  var l = (typeof p === 'string' && p.trim()) ? p.split(',').map(function(x){ return x.trim(); }).filter(Boolean) : ENCOURS_EXCLUS_DEFAUT;
+  return l;
+}
+function encoursCompteIncorpore(code) {
+  code = String(code || '');
+  if (code.charAt(0) !== '6') return false;
+  return !encoursExclus().some(function(pf){ return code.indexOf(pf) === 0; });
+}
+function _encoursCoutBatiLot(l) {
+  var N = function(v){ return parseFloat(v) || 0; };
+  return l._coutBati != null && l._coutBati !== '' ? N(l._coutBati) : N(l.cout_revient);
+}
+/* Calcul pur : { couts, parCompte, nbPieces, sorties, lotsVendus, lotsSansCout, encours, finis }. */
+function encoursCalculer(progId, date) {
+  var prog = (DATA.programmes || []).filter(function(x){ return x.id === progId; })[0] || null;
+  var parCompte = {}, couts = 0, nb = 0;
+  (DATA.ecritures || []).forEach(function(e) {
+    if (!e || e.programme_id !== progId || !e.date || String(e.date) > String(date)) return;
+    if (String(e._auto || '').indexOf('encours_') === 0) return;
+    var vu = false;
+    ecrLignes(e).forEach(function(l) {
+      if (!encoursCompteIncorpore(l.compte)) return;
+      var m = (l.sens === 'D' ? 1 : -1) * (parseFloat(l.montant) || 0);
+      parCompte[l.compte] = (parCompte[l.compte] || 0) + m; couts += m; vu = true;
+    });
+    if (vu) nb++;
+  });
+  var sorties = 0, vendus = 0, sansCout = 0;
+  (DATA.lots || []).forEach(function(l) {
+    if (l.programme_id !== progId || l.nature === 'terrain' || l.statut !== 'vendu') return;
+    if (l.date_vente && String(l.date_vente) > String(date)) return;
+    vendus++;
+    var c = _encoursCoutBatiLot(l);
+    if (c <= 0) sansCout++;
+    sorties += c;
+  });
+  couts = Math.round(couts); sorties = Math.round(sorties);
+  return { prog: prog, couts: couts, parCompte: parCompte, nbPieces: nb, sorties: sorties, lotsVendus: vendus, lotsSansCout: sansCout,
+    encours: Math.max(0, couts - sorties), finis: !!(prog && prog.statut === 'termine') };
+}
+function _encoursIds(progId, an) { return { cloture: 'ecr_encours_' + progId + '_' + an, extourne: 'ecr_encours_ext_' + progId + '_' + an }; }
+/* Constate (ou met à jour / retire) le stock final d'un programme à la date d'arrêté. Retourne { ok, montant, msg, erreur }. */
+async function encoursConstaterProgramme(progId, date) {
+  var m = /^(\d{4})-12-31$/.exec(String(date || ''));
+  if (!m) return { ok: false, erreur: 'La date d\'arrêté doit être un 31 décembre.' };
+  var an = parseInt(m[1], 10), ids = _encoursIds(progId, an);
+  var c = encoursCalculer(progId, date), prog = c.prog;
+  if (!prog) return { ok: false, erreur: 'Programme introuvable.' };
+  var div = prog.division_id || '', dateExt = (an + 1) + '-01-01';
+  if (exerciceEstClos(date, div)) return { ok: false, erreur: 'Exercice ' + an + ' clos pour cette entité.' };
+  var existant = (DATA.ecritures || []).filter(function(e){ return e.id === ids.cloture; })[0];
+  if (existant && ecrEstValidee(existant)) return { ok: false, erreur: 'Écriture d\'encours ' + an + ' déjà visée : contre-passer pour la corriger.' };
+  if (c.encours <= 0) {
+    var r1 = await _fonRetirerEcriture(ids.cloture), r2 = await _fonRetirerEcriture(ids.extourne);
+    if (r1.verrou || r2.verrou) return { ok: false, erreur: 'Écriture visée ou période verrouillée : retrait impossible.' };
+    return { ok: true, montant: 0, msg: (r1.retire || r2.retire) ? 'Encours nul : écritures retirées.' : 'Encours nul : rien à constater.' };
+  }
+  var cStock = fonCompteConforme(c.finis ? 'produits_finis_stock' : 'encours_stock'), cVar = fonCompteConforme(c.finis ? 'produits_finis_variation' : 'encours_variation');
+  var lib = (c.finis ? 'Produits finis' : 'Encours de construction') + ' ' + an + ' — ' + (prog.nom || prog.id);
+  var base = { journal: 'OD', type: 'od', division: div, programme_id: progId, created_at: today() };
+  var rc = await _fonPoserEcriture(ids.cloture, Object.assign({}, base, { ref: 'ENC-' + an + '-' + String(progId).slice(-6), date: date, piece: 'ENC-' + an, libelle: lib + ' (stock final)',
+    lignes: [_fonLigne(cStock, 'D', c.encours, lib), _fonLigne(cVar, 'C', c.encours, lib)], compte_debit: cStock, compte_credit: cVar, montant: c.encours, _auto: 'encours_cloture', encours_couts: c.couts, encours_sorties: c.sorties }));
+  if (rc.verrou) return { ok: false, erreur: 'Constatation impossible : ' + rc.verrou + '.' };
+  var extOk = true;
+  if (exerciceEstClos(dateExt, div) && !(DATA.ecritures || []).some(function(e){ return e.id === ids.extourne; })) extOk = false;
+  else {
+    var re = await _fonPoserEcriture(ids.extourne, Object.assign({}, base, { ref: 'ENC-EXT-' + (an + 1) + '-' + String(progId).slice(-6), date: dateExt, piece: 'ENC-EXT-' + (an + 1), libelle: lib + ' (extourne d\'ouverture)',
+      lignes: [_fonLigne(cVar, 'D', c.encours, lib), _fonLigne(cStock, 'C', c.encours, lib)], compte_debit: cVar, compte_credit: cStock, montant: c.encours, _auto: 'encours_extourne' }));
+    if (re.verrou) extOk = false;
+  }
+  if (typeof buildBalance === 'function') try { buildBalance(); } catch (e) {}
+  return { ok: true, montant: c.encours, finis: c.finis, extourne: extOk, msg: (extOk ? '' : 'Extourne d\'ouverture non passée (exercice ' + (an + 1) + ' clos ou pièce visée). ') };
+}
+function encoursOuvrir() {
+  var an = ((document.getElementById('filter-annee-compta') || {}).value) || String(new Date().getFullYear());
+  if (!/^\d{4}$/.test(an)) an = String(new Date().getFullYear());
+  var el = document.getElementById('modal-encours');
+  if (!el) { el = document.createElement('div'); el.className = 'modal-overlay'; el.id = 'modal-encours'; document.body.appendChild(el); }
+  el.innerHTML = '<div class="modal modal-lg"><div class="modal-header"><h3>🏗️ Encours de construction (34 / 734)</h3>'
+    + '<button class="btn btn-secondary btn-icon" onclick="document.getElementById(\'modal-encours\').classList.remove(\'open\')">✕</button></div><div class="modal-body">'
+    + '<div class="form-group" style="max-width:220px;"><label>Date d\'arrêté (31 décembre)</label><input type="date" class="form-control" id="enc-date" value="' + an + '-12-31" onchange="encoursRendre()"></div>'
+    + '<div style="font-size:11.5px;color:var(--blanc-dim);margin-bottom:8px;">Stock final = charges de construction cumulées du programme − coût de construction des lots vendus. Écritures en brouillard, extournées au 1er janvier. Terrain non incorporé (reste en stock 3111). Règles à valider avec l\'expert-comptable.</div>'
+    + '<div id="enc-corps"></div></div><div class="modal-footer"><button class="btn btn-secondary" onclick="document.getElementById(\'modal-encours\').classList.remove(\'open\')">Fermer</button>'
+    + '<button class="btn btn-primary" onclick="encoursConstaterTous()">✔ Tout constater</button></div></div>';
+  el.classList.add('open'); encoursRendre();
+}
+function encoursRendre() {
+  var box = document.getElementById('enc-corps'); if (!box) return;
+  var date = (document.getElementById('enc-date') || {}).value || '', an = String(date).slice(0, 4);
+  var progs = (DATA.programmes || []).map(function(p){ return { p: p, c: encoursCalculer(p.id, date) }; })
+    .filter(function(x){ return x.c.couts > 0 || (DATA.ecritures || []).some(function(e){ return e.id === _encoursIds(x.p.id, an).cloture; }); });
+  if (!progs.length) { box.innerHTML = '<div style="font-size:12.5px;color:var(--blanc-dim);">Aucune charge de construction rattachée à un programme (programme_id) à cette date.</div>'; return; }
+  box.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Programme</th><th style="text-align:right;">Charges cumulées</th><th style="text-align:right;">Coût des lots vendus</th><th style="text-align:right;">Stock final</th><th>Compte</th><th>Constaté</th><th></th></tr></thead><tbody>'
+    + progs.map(function(x){
+      var ex = (DATA.ecritures || []).filter(function(e){ return e.id === _encoursIds(x.p.id, an).cloture; })[0], c = x.c;
+      var etat = ex ? (Math.round(ex.montant) === c.encours ? '✔ ' + fmtF(ex.montant) : '⚠️ ' + fmtF(ex.montant) + ' (à mettre à jour)') : '—';
+      var alerte = c.lotsSansCout ? ' <span title="Lots vendus sans coût de revient : leur coût n\'est pas déduit du stock" style="color:var(--or);">⚠️ ' + c.lotsSansCout + ' lot(s) sans coût</span>' : '';
+      return '<tr><td>' + escHtml(x.p.nom || x.p.id) + (x.p.statut === 'termine' ? ' <span class="badge">terminé</span>' : '') + alerte + '</td><td style="text-align:right;">' + fmtF(c.couts) + '</td><td style="text-align:right;">' + fmtF(c.sorties) + '</td>'
+        + '<td style="text-align:right;font-weight:700;">' + fmtF(c.encours) + '</td><td>' + (c.finis ? '36 / 736' : '34 / 734') + '</td><td>' + etat + '</td>'
+        + '<td><button class="btn btn-primary btn-sm" onclick="encoursConstaterUn(\'' + escHtml(x.p.id) + '\')">Constater</button></td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+async function encoursConstaterUn(progId) {
+  if (!exigerDroit('Comptabilite', 'c', 'la constatation des encours de construction')) return;
+  var date = (document.getElementById('enc-date') || {}).value, r;
+  try { r = await encoursConstaterProgramme(progId, date); } catch (e) { return; }
+  toast(r.ok ? '🏗️ ' + (r.msg || '') + (r.montant ? 'Stock final constaté : ' + fmtF(r.montant) + ' FCFA (brouillon).' : '') : '⛔ ' + r.erreur, r.ok ? (r.extourne === false ? 'warning' : 'success') : 'error', 7000);
+  encoursRendre();
+  if (typeof loadComptabilite === 'function') try { loadComptabilite(); } catch (e) {}
+}
+async function encoursConstaterTous() {
+  if (!exigerDroit('Comptabilite', 'c', 'la constatation des encours de construction')) return;
+  var date = (document.getElementById('enc-date') || {}).value, ok = 0, ko = 0, tot = 0;
+  var ids = (DATA.programmes || []).map(function(p){ return p.id; });
+  for (var i = 0; i < ids.length; i++) {
+    if (encoursCalculer(ids[i], date).couts <= 0 && !(DATA.ecritures || []).some(function(e){ return e.id === _encoursIds(ids[i], String(date).slice(0, 4)).cloture; })) continue;
+    try { var r = await encoursConstaterProgramme(ids[i], date); if (r.ok) { ok++; tot += r.montant || 0; } else ko++; } catch (e) { ko++; break; }
+  }
+  toast('🏗️ ' + ok + ' programme(s) constaté(s) pour ' + fmtF(tot) + ' FCFA' + (ko ? ' · ' + ko + ' non traité(s) (compte non paramétré, exercice clos ou pièce visée)' : '') + '.', ko ? 'warning' : 'success', 7000);
+  encoursRendre();
+  if (typeof loadComptabilite === 'function') try { loadComptabilite(); } catch (e) {}
+}
+
 async function supprimerVenteLogement(lotId) {
   for (var _ai = (DATA.ecritures || []).length - 1; _ai >= 0; _ai--) {
     var _ae = DATA.ecritures[_ai];
@@ -44277,7 +44417,7 @@ var LIBELLES_COMPTES_DEFAUT = {
   titre_honoraires_notaire:'Titre foncier — Honoraires notaire (charge)', titre_honoraires_geometre:'Titre foncier — Honoraires géomètre-expert (charge)', titre_droits_enregistrement:"Titre foncier — Droits d'enregistrement / mutation (charge)", titre_frais_actes:"Titre foncier — Frais d'actes et formalités (charge)", titre_fournisseurs:'Titre foncier — Fournisseurs (notaire, géomètre, Trésor)', titre_avances_souscripteur:'Titre foncier — Frais avancés pour le souscripteur (à refacturer)', terrain_produit:'Terrain — Produit (vente)', terrain_tva_collectee:'Terrain — TVA collectée', terrain_stock:'Terrain — Stock',
   terrain_variation:'Terrain — Variation de stock', terrain_achat:'Terrain — Achat / charge', terrain_contrepartie:'Terrain — Contrepartie acquisition', parcelle_immo:'Parcelles immobilisées — Terrains', cession_vnc:'Cession d\'immobilisation — Valeur comptable',
   frais_bancaires:'Frais bancaires — Charge', vente_lot_produit:'Vente lots/appartements — Produit', compte_courant_associe:'Compte courant associé / partenaire',
-  stock_lots_variation:'Stock lots (part entreprise) — Variation', stock_lots_compte:'Stock lots (part entreprise) — Compte de stock',
+  encours_stock:'Encours de construction — Compte de stock (34x)', encours_variation:'Encours de construction — Variation (734)', produits_finis_stock:'Programme terminé — Produits finis (36x)', produits_finis_variation:'Programme terminé — Variation (736)', stock_lots_variation:'Stock lots (part entreprise) — Variation', stock_lots_compte:'Stock lots (part entreprise) — Compte de stock',
   chantier_immo_encours:'Chantier — Immobilisation en cours', chantier_materiaux:'Chantier — Achats matériaux', chantier_sous_traitance:'Chantier — Sous-traitance / location matériel',
   travaux_interne_produit:'Travaux (dépt. interne) — Produit', travaux_externe_charge:'Travaux (constructeur externe) — Charge', penalites_produit:'Pénalités de retard — Produit accessoire',
   ecart_caisse_excedent:'Écart de caisse — Excédent (produit)', ecart_caisse_manquant:'Écart de caisse — Manquant (charge)',
@@ -44473,6 +44613,7 @@ function loadComptesDefaut() {
   var _slv=document.getElementById('cd-stock-lots-variation'); if(_slv)_slv.value=cd.stock_lots_variation|| '';
   var _slc=document.getElementById('cd-stock-lots-compte'); if(_slc)_slc.value=cd.stock_lots_compte|| '';
   var _cie=document.getElementById('cd-chantier-immo-encours'); if(_cie)_cie.value=cd.chantier_immo_encours|| '';
+  [['cd-encours-stock','encours_stock'],['cd-encours-variation','encours_variation'],['cd-produits-finis-stock','produits_finis_stock'],['cd-produits-finis-variation','produits_finis_variation']].forEach(function(x){ var el=document.getElementById(x[0]); if(el)el.value=cd[x[1]]|| ''; });
   var _cma=document.getElementById('cd-chantier-materiaux'); if(_cma)_cma.value=cd.chantier_materiaux|| '';
   var _cst=document.getElementById('cd-chantier-sous-traitance'); if(_cst)_cst.value=cd.chantier_sous_traitance|| '';
   var _pac=document.getElementById('cd-parc-carburant'); if(_pac)_pac.value=cd.parc_carburant|| '';
@@ -46589,6 +46730,10 @@ async function saveComptesDefaut() {
     compte_courant_associe:(document.getElementById('cd-compte-courant-associe')||{}).value ? document.getElementById('cd-compte-courant-associe').value.trim() : '',
     stock_lots_variation: (document.getElementById('cd-stock-lots-variation')||{}).value ? document.getElementById('cd-stock-lots-variation').value.trim() : '',
     stock_lots_compte:    (document.getElementById('cd-stock-lots-compte')||{}).value ? document.getElementById('cd-stock-lots-compte').value.trim() : '',
+    encours_stock:(document.getElementById('cd-encours-stock')||{}).value ? document.getElementById('cd-encours-stock').value.trim() : '',
+    encours_variation:(document.getElementById('cd-encours-variation')||{}).value ? document.getElementById('cd-encours-variation').value.trim() : '',
+    produits_finis_stock:(document.getElementById('cd-produits-finis-stock')||{}).value ? document.getElementById('cd-produits-finis-stock').value.trim() : '',
+    produits_finis_variation:(document.getElementById('cd-produits-finis-variation')||{}).value ? document.getElementById('cd-produits-finis-variation').value.trim() : '',
     chantier_immo_encours:(document.getElementById('cd-chantier-immo-encours')||{}).value ? document.getElementById('cd-chantier-immo-encours').value.trim() : '',
     chantier_materiaux:   (document.getElementById('cd-chantier-materiaux')||{}).value ? document.getElementById('cd-chantier-materiaux').value.trim() : '',
     chantier_sous_traitance:(document.getElementById('cd-chantier-sous-traitance')||{}).value ? document.getElementById('cd-chantier-sous-traitance').value.trim() : '',
@@ -49564,6 +49709,7 @@ function ouvrirCutoff() {
     + '<button class="btn btn-secondary btn-sm" onclick="cutoffAjouter()">+ Ajouter la régularisation</button>'
     + '<div id="co-liste" style="margin-top:12px;"></div></div>'
     + '<div class="modal-footer"><button class="btn btn-secondary" onclick="document.getElementById(\'modal-cutoff\').classList.remove(\'open\')">Fermer</button>'
+    + '<button class="btn btn-secondary" onclick="encoursOuvrir()" title="Programmes en construction : stock final des travaux en cours (34/734) au 31/12, extourné au 1er janvier">🏗️ Encours de construction</button>'
     + '<button class="btn btn-secondary" onclick="avancementOuvrir()" title="Ventes de logements : part du produit acquise à l\'avancement des travaux">📈 Produit à l\'avancement</button>'
     + '<button class="btn btn-secondary" onclick="cutoffGenererExtourne()">↩️ Générer l\'extourne N+1</button>'
     + '<button class="btn btn-primary" onclick="cutoffGenererOD()">📥 Passer les écritures de régularisation</button></div></div>';
@@ -135571,7 +135717,7 @@ function cesVerrouEcritures(c, dateNouvelle) {
      Immobilisation : D 81x Valeur comptable des cessions / C 22x.   Stock : D variation de stock / C stock.
    Les numéros de compte sont ceux du plan paramétré (Paramètres › Comptes par défaut) ; la CLASSE est contrôlée.
    Une écriture visée ou dans un exercice clos n'est jamais modifiée. Numéros de sous-comptes : à valider par l'expert-comptable. */
-var FON_COMPTA_CLASSES = { parcelle_immo: ['22', 'Terrains (classe 22)'], terrain_stock: ['3', 'Stocks (classe 3)'], cession_vnc: ['81', 'Valeur comptable des cessions (81)'], cession_produit_immo: ['82', 'Produits des cessions d\'immobilisations (82)'], cession_produit_stock: ['70', 'Ventes de terrains en stock (70)'], terrain_achat: ['60', 'Achats (60)'], terrain_variation: ['603', 'Variations de stocks (603)'] };
+var FON_COMPTA_CLASSES = { parcelle_immo: ['22', 'Terrains (classe 22)'], terrain_stock: ['3', 'Stocks (classe 3)'], cession_vnc: ['81', 'Valeur comptable des cessions (81)'], cession_produit_immo: ['82', 'Produits des cessions d\'immobilisations (82)'], cession_produit_stock: ['70', 'Ventes de terrains en stock (70)'], terrain_achat: ['60', 'Achats (60)'], terrain_variation: ['603', 'Variations de stocks (603)'], encours_stock: ['3', 'Stocks (classe 3)'], encours_variation: ['73', 'Variation des stocks de biens produits (73)'], produits_finis_stock: ['3', 'Stocks (classe 3)'], produits_finis_variation: ['73', 'Variation des stocks de biens produits (73)'] };
 function fonTraitementCompta(p) { return p && (p.traitement_compta === 'immobilisation' || p.traitement_compta === 'stock') ? p.traitement_compta : ''; }
 function fonCoutAcquisition(p) {
   var N = function (v) { return parseFloat(v) || 0; };
