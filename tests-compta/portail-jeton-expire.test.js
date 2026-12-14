@@ -37,9 +37,9 @@ async function ouvrir(jetonStocke, refuses) {
   await page.addInitScript((a) => { try { sessionStorage.setItem('pp_token', a.t); sessionStorage.setItem('portail_session_v1', JSON.stringify({ espace: 'sous', id: 'C1', ts: 1 })); } catch (e) {} }, { t: jetonStocke });
   await page.route('**/*', (route) => {
     const u = route.request().url();
-    if (u.startsWith('file:')) return route.continue();
     if (/leaflet(\.min)?\.js/.test(u)) return route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(FIX, 'leaflet-1.9.4.js')) });
     if (/leaflet(\.min)?\.css/.test(u)) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(FIX, 'leaflet-1.9.4.css')) });
+    if (u.startsWith('file:')) return route.continue();
     if (/\/rest\/v1\//.test(u)) {
       const porteur = (route.request().headers().authorization || '').replace(/^Bearer /, '');
       porteurs.push(porteur);
