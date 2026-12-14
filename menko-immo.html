@@ -32026,7 +32026,7 @@ async function commCtlReaffecter(id) {
 /* ── Contrôles Paiements : rapprochement versements ↔ écritures comptables ──
    Les écritures de versement ont l'identifiant « ecr_vrs_<id du versement> ». Rien n'est supprimé :
    une écriture orpheline est CONTRE-PASSÉE (pièce inverse), jamais effacée. */
-var _pmCtl = { onglet: 'synthese' };
+var _pmCtl = { onglet: 'diagnostic' };
 function _pmNomClient(id) { var c = (DATA.clients || []).find(function (x) { return x.id === id; }); return c ? (((c.prenoms || '') + ' ' + (c.nom || '')).trim() || c.dossier || '—') : '(fiche absente)'; }
 function _pmAn(d) { return String(d || '').slice(0, 4) || '?'; }
 function pmCtlCalculer() {
@@ -32059,22 +32059,93 @@ function pmCtlCalculer() {
   ecrs.forEach(function (e) { if (e.source === 'commission' && e.commission_id && !comms[e.commission_id] && !ext[e.commission_id]) r.commOrph.push(e); });
   var parClient = {}; (DATA.clients || []).forEach(function (x) { parClient[x.id] = x; });
   r.sansfiche = _pmSfGroupes(vers, parClient, parEcr);
+  /* Anomalies de saisie : lecture seule, jamais corrigées sans action explicite de l'utilisateur. */
+  var gd = {}; vers.forEach(function (v) { var m = Math.round(parseFloat(v.montant) || 0); if (!m || !v.date) return; (gd[v.client_id + '|' + v.date + '|' + m + '|' + (v.type || '')] = gd[v.client_id + '|' + v.date + '|' + m + '|' + (v.type || '')] || []).push(v); });
+  r.doublons = Object.keys(gd).map(function (k) { return gd[k]; }).filter(function (g) { return g.length > 1; });
+  var tot = {}; vers.forEach(function (v) { if (v.type !== 'frais_souscription') tot[v.client_id] = (tot[v.client_id] || 0) + (parseFloat(v.montant) || 0); });
+  r.surpayes = [];
+  (DATA.clients || []).forEach(function (c) { var mt = parseFloat(c.montant_total) || 0; if (mt > 0 && (tot[c.id] || 0) > mt * 1.0001) r.surpayes.push({ c: c, verse: tot[c.id], total: mt, exces: tot[c.id] - mt }); });
+  r.sansref = vers.filter(function (v) { return ['virement', 'cheque', 'mobile_money'].indexOf(v.mode) >= 0 && !String(v.reference || '').trim(); });
   return r;
 }
-function pmCtlTotal(r) { r = r || pmCtlCalculer(); return r.manquantes.length + r.orphelines.filter(function (x) { return !x.deja; }).length + r.ecarts.length + r.commOrph.length + r.sansfiche.length; }
-function pmCtlOuvrir(onglet) { _pmCtl.onglet = onglet || _pmCtl.onglet || 'synthese'; openModal('modal-pm-ctl'); pmCtlRender(); }
+/* Diagnostic : pour chaque famille d'anomalie, ce qui est constaté, la cause probable et la correction proposée. */
+function pmDiagnostic(r) {
+  var som = function (a, f) { return a.reduce(function (t, x) { return t + (f(x) || 0); }, 0); };
+  var orphA = r.orphelines.filter(function (x) { return !x.deja; });
+  var surplusDbl = r.doublons.reduce(function (t, g) { return t + som(g.slice(1), function (v) { return parseFloat(v.montant); }); }, 0);
+  var L = [
+    { code: 'P1', gr: 'critique', titre: 'Écritures de versement sans versement', nb: orphA.length, mt: som(orphA, function (x) { return parseFloat(x.e.montant); }), onglet: 'orphelines',
+      cause: 'Le versement a été supprimé (doublon, erreur de saisie) ou perdu par une synchronisation, mais son écriture est restée : encaissements et produits surévalués.',
+      corr: 'Vérifier que le versement a bien été supprimé volontairement, puis contre-passer l\'écriture (pièce inverse, rien n\'est effacé).' },
+    { code: 'P2', gr: 'haute', titre: 'Versements en double probable (même client, date, montant, type)', nb: r.doublons.length, mt: surplusDbl, onglet: 'doublons',
+      cause: 'Saisie répétée (double clic, import rejoué, saisie dans deux postes). Les références sont souvent consécutives.',
+      corr: 'Contrôler le justificatif (reçu, relevé) ; supprimer le surplus depuis l\'Audit des doublons : l\'écriture et les commissions liées sont annulées avec lui.' },
+    { code: 'P4', gr: 'haute', titre: 'Souscripteurs ayant versé plus que leur montant total', nb: r.surpayes.length, mt: som(r.surpayes, function (x) { return x.exces; }), onglet: 'surpayes',
+      cause: 'Doublons de versements (P2), montant total du contrat saisi trop bas, ou trop-perçu réel à rembourser.',
+      corr: 'Rapprocher des reçus. Corriger le montant total de la fiche si le contrat a changé, supprimer les doublons, ou comptabiliser un remboursement du trop-perçu.' },
+    { code: 'P5', gr: 'moyenne', titre: 'Versements sans écriture comptable', nb: r.manquantes.length, mt: som(r.manquantes, function (x) { return parseFloat(x.v.montant); }), onglet: 'manquantes',
+      cause: 'Comptabilisation interrompue (compte par défaut manquant, exercice clos, fermeture du navigateur) ou versement importé sans écriture.',
+      corr: 'Générer l\'écriture (Débit trésorerie / Crédit client), sauf exercice clos.' },
+    { code: 'P6', gr: 'moyenne', titre: 'Écriture différente du versement (montant ou date)', nb: r.ecarts.length, mt: som(r.ecarts, function (x) { return Math.abs((parseFloat(x.v.montant) || 0) - (parseFloat(x.e.montant) || 0)); }), onglet: 'ecarts',
+      cause: 'Versement modifié après comptabilisation sans régénération de l\'écriture.',
+      corr: 'Régénérer l\'écriture d\'après le versement ; si la pièce est visée ou l\'exercice clos, contre-passer à la main.' },
+    { code: 'P7', gr: 'basse', titre: 'Virement, chèque ou mobile money sans référence', nb: r.sansref.length, mt: som(r.sansref, function (v) { return parseFloat(v.montant); }), onglet: 'sansref',
+      cause: 'Référence non saisie (le champ n\'est pas obligatoire) : rapprochement bancaire impossible.',
+      corr: 'Ouvrir le versement et saisir la référence du relevé ou du reçu.' },
+    { code: 'P3', gr: 'basse', titre: 'Versements sans fiche souscripteur', nb: r.sansfiche.reduce(function (t, g) { return t + g.vers.length; }, 0), mt: som(r.sansfiche, function (g) { return g.total; }), onglet: 'sansfiche',
+      cause: 'Fiche souscripteur supprimée alors que ses versements existent.',
+      corr: 'Rattacher les versements à la fiche correcte (candidats proposés).' }
+  ];
+  return L;
+}
+function pmCtlExporterDiagnostic() {
+  var esc = function (x) { x = String(x == null ? '' : x); return /[",;\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  var rows = ['\ufeffCode,Gravité,Anomalie,Cas,Montant FCFA,Cause probable,Correction proposée'];
+  pmDiagnostic(pmCtlCalculer()).forEach(function (x) { if (x.nb) rows.push([x.code, x.gr, x.titre, x.nb, Math.round(x.mt), x.cause, x.corr].map(esc).join(',')); });
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'diagnostic_paiements_' + today() + '.csv'; a.click();
+}
+function pmCtlTotal(r) { r = r || pmCtlCalculer(); return r.manquantes.length + r.orphelines.filter(function (x) { return !x.deja; }).length + r.ecarts.length + r.commOrph.length + r.sansfiche.length + r.doublons.length + r.surpayes.length; }
+function pmCtlOuvrir(onglet) { _pmCtl.onglet = onglet || _pmCtl.onglet || 'diagnostic'; openModal('modal-pm-ctl'); pmCtlRender(); }
 function pmCtlOnglet(o) { _pmCtl.onglet = o; pmCtlRender(); }
 function pmCtlRender() {
   var box = document.getElementById('pmctl-corps'); if (!box) return;
   var r = pmCtlCalculer(), mgr = hasRole('manager'), CAP = 100, F = function (v) { return fmtF(Math.round(v || 0)); };
   var orphA = r.orphelines.filter(function (x) { return !x.deja; });
-  var onglets = [['synthese', 'Synthèse', ''], ['manquantes', 'Versements sans écriture', r.manquantes.length], ['orphelines', 'Écritures sans versement', orphA.length], ['ecarts', 'Écarts montant / date', r.ecarts.length], ['sansfiche', 'Versements sans fiche', r.sansfiche.length], ['comm', 'Charges de commission sans commission', r.commOrph.length]];
+  var onglets = [['synthese', 'Synthèse', ''], ['manquantes', 'Versements sans écriture', r.manquantes.length], ['orphelines', 'Écritures sans versement', orphA.length], ['ecarts', 'Écarts montant / date', r.ecarts.length], ['sansfiche', 'Versements sans fiche', r.sansfiche.length], ['comm', 'Charges de commission sans commission', r.commOrph.length], ['doublons', 'Doublons', r.doublons.length], ['surpayes', 'Trop-perçus', r.surpayes.length], ['sansref', 'Sans référence', r.sansref.length]];
+  onglets.unshift(['diagnostic', 'Diagnostic', pmDiagnostic(r).filter(function (x) { return x.nb; }).length]);
   var h = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' + onglets.map(function (o) { return '<button class="btn btn-sm ' + (_pmCtl.onglet === o[0] ? 'btn-primary' : 'btn-secondary') + '" onclick="pmCtlOnglet(\'' + o[0] + '\')">' + o[1] + (o[2] !== '' ? ' <strong>' + o[2] + '</strong>' : '') + '</button>'; }).join('') + '</div>';
   var th = function (a) { return '<thead><tr>' + a.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead>'; };
   var vide = '<div style="color:#10B981;padding:12px 0;">✅ Aucune anomalie.</div>';
   var suite = function (n) { return n > CAP ? '<div style="font-size:11px;color:var(--blanc-dim);margin-top:6px;">' + CAP + ' premières lignes sur ' + n + '.</div>' : ''; };
   var o = _pmCtl.onglet;
-  if (o === 'synthese') {
+  var _gc = { critique: '#EF4444', haute: '#F59E0B', moyenne: '#3B82F6', basse: '#6B7280' };
+  if (o === 'diagnostic') {
+    var dg = pmDiagnostic(r).filter(function (x) { return x.nb; });
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Anomalies constatées, cause probable et correction proposée. Rien n\'est modifié sans votre action : chaque correction s\'exécute depuis son onglet, après confirmation.</div>'
+      + '<div style="margin-bottom:8px;"><button class="btn btn-secondary btn-sm" onclick="pmCtlExporterDiagnostic()">⬇ Export CSV</button></div>';
+    h += dg.length ? dg.map(function (x) {
+      return '<div class="card" style="padding:12px;margin-bottom:8px;border-left:4px solid ' + _gc[x.gr] + ';"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong>' + x.code + ' · ' + escHtml(x.titre) + '</strong><span><span style="color:' + _gc[x.gr] + ';font-weight:700;">' + x.gr + '</span> · ' + x.nb + ' cas · ' + F(x.mt) + ' F</span></div>'
+        + '<div style="font-size:12px;margin-top:6px;"><strong>Cause probable :</strong> ' + escHtml(x.cause) + '</div><div style="font-size:12px;margin-top:4px;"><strong>Correction proposée :</strong> ' + escHtml(x.corr) + '</div>'
+        + '<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="pmCtlOnglet(\'' + x.onglet + '\')">Voir et corriger →</button></div></div>';
+    }).join('') : vide;
+  } else if (o === 'doublons') {
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Même souscripteur, date, montant et type. Cause probable : saisie répétée. Contrôlez le justificatif avant toute suppression, dans l\'Audit des doublons.</div>'
+      + '<div style="margin-bottom:8px;"><button class="btn btn-primary btn-sm" onclick="closeModal(\'modal-pm-ctl\');goTo(\'audit-integrite\')">Ouvrir l\'Audit des doublons</button></div>';
+    h += r.doublons.length ? '<table class="data-table">' + th(['Souscripteur', 'Date', 'Montant', 'Nombre', 'Références']) + '<tbody>' + r.doublons.slice(0, CAP).map(function (g) {
+      return '<tr><td>' + escHtml(_pmNomClient(g[0].client_id)) + '</td><td>' + escHtml(g[0].date || '') + '</td><td>' + F(g[0].montant) + ' F</td><td>' + g.length + '</td><td style="font-size:11px;">' + g.map(function (v) { return escHtml(v.ref || ''); }).join(', ') + '</td></tr>';
+    }).join('') + '</tbody></table>' + suite(r.doublons.length) : vide;
+  } else if (o === 'surpayes') {
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Total versé supérieur au montant total du contrat (frais de souscription exclus). Causes : doublons, montant total trop bas, trop-perçu réel.</div>';
+    h += r.surpayes.length ? '<table class="data-table">' + th(['Souscripteur', 'Dossier', 'Montant total', 'Versé', 'Excédent', '']) + '<tbody>' + r.surpayes.sort(function (a, b) { return b.exces - a.exces; }).slice(0, CAP).map(function (x) {
+      return '<tr><td>' + escHtml(_pmNomClient(x.c.id)) + '</td><td>' + escHtml(x.c.dossier || '') + '</td><td>' + F(x.total) + ' F</td><td>' + F(x.verse) + ' F</td><td style="color:#EF4444;font-weight:700;">' + F(x.exces) + ' F</td><td><button class="btn btn-secondary btn-sm" onclick="closeModal(\'modal-pm-ctl\');openClientModal(\'' + escHtml(String(x.c.id)) + '\')">Ouvrir la fiche</button></td></tr>';
+    }).join('') + '</tbody></table>' + suite(r.surpayes.length) : vide;
+  } else if (o === 'sansref') {
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Paiement hors espèces sans référence : rapprochement bancaire impossible. Ouvrez le versement dans la fiche du souscripteur et saisissez la référence du relevé.</div>';
+    h += r.sansref.length ? '<table class="data-table">' + th(['Date', 'Réf.', 'Souscripteur', 'Mode', 'Montant']) + '<tbody>' + r.sansref.slice(0, CAP).map(function (v) {
+      return '<tr><td>' + escHtml(v.date || '') + '</td><td>' + escHtml(v.ref || '') + '</td><td>' + escHtml(_pmNomClient(v.client_id)) + '</td><td>' + escHtml(v.mode || '') + '</td><td>' + F(v.montant) + ' F</td></tr>';
+    }).join('') + '</tbody></table>' + suite(r.sansref.length) : vide;
+  } else if (o === 'synthese') {
     var an = Object.keys(r.synth).sort(), T = { nv: 0, mv: 0, me: 0, mm: 0, mo: 0 };
     h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Rapprochement par année de la date du versement. <strong>Écart comptable</strong> = versements − écritures de versement = (versements sans écriture) − (écritures sans versement) ± écarts de montant.</div>'
       + '<table class="data-table">' + th(['Année', 'Versements', 'Montant', 'Sans écriture', 'Écritures sans versement', 'Écart comptable']) + '<tbody>' + an.map(function (k) {
