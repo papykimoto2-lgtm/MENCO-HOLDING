@@ -1,5 +1,5 @@
 -- Cession interne d'une parcelle (stock) entre deux divisions : ex. Menko SARL (foncier) -> Menko Building (construction).
--- NON APPLIQUÉ : à jouer sur une copie, puis en production. Comptes et TVA à valider par l'expert-comptable.
+-- APPLIQUÉ le 2026-12-14 : branche de test (5 cas + refus validés) puis production MENCO HOLDING (migration intragroupe_cession_parcelle). Comptes et TVA à valider par l'expert-comptable.
 -- Complète intragroupe_miroir.sql (même convention : deux pièces ou aucune, intra_id commun, brouillard, numérotation JL-AAAA-Dn).
 -- Pièce A (cédant)    : D tiers groupe TTC / C 7013 produit HT / C TVA collectée ; D 603x variation / C 3x stock (coût de revient sorti)
 -- Pièce B (acquéreur) : D 6013 achat HT / D TVA déductible / C tiers groupe TTC ; D 3x stock / C 603x variation (entrée au prix de cession)

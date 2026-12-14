@@ -420,7 +420,7 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 
 ### Cession interne d'une parcelle en stock (Menko SARL → Menko Building)
 
-Fonction serveur `passer_cession_interne_parcelle` (`supabase/intragroupe_cession_parcelle.sql`, **non appliquée** : à jouer sur une copie). Deux pièces miroir en brouillard, atomiques, même `intra_id` que le registre intragroupe.
+Fonction serveur `passer_cession_interne_parcelle` (`supabase/intragroupe_cession_parcelle.sql`, appliquée en production le 14/12/2026 après essai sur branche). Bouton : **Comptabilité → Intragroupe → Registre des flux → ➕ Opération intragroupe**, nature « Cession interne d'une parcelle en stock ». Deux pièces miroir en brouillard, atomiques, même `intra_id` que le registre intragroupe.
 
 | Pièce | Écritures |
 |---|---|
