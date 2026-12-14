@@ -12880,6 +12880,7 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
                 <button class="btn btn-secondary btn-sm" onclick="exportCommissionsCSV()">⬇ Export CSV</button>
                 <button class="btn btn-danger btn-sm" onclick="regenererToutesCommissions()">🔄 Régénérer tout</button>
                 <button class="btn btn-primary btn-sm" onclick="commBordOuvrir()" title="Commissions saines à payer, par bénéficiaire : bordereau, validation, règlement">🧾 États de paiement</button>
+                <button class="btn btn-secondary btn-sm" onclick="commCtlExporterDouteuses()" title="CSV des commissions à payer dont le versement, le souscripteur ou le bénéficiaire a disparu, ou en doublon">⬇ Douteuses</button>
                 <button class="btn btn-primary btn-sm" onclick="commCtlOuvrir()" title="Orphelines, doublons, bénéficiaire différent de la fiche, versements sans commission">🔎 Contrôles commissions</button>
                 <button class="btn btn-secondary btn-sm" onclick="verifierCommissionsVersementsUI()" title="Détecte les commissions orphelines (versement supprimé) et en double (souvent causées par un versement saisi deux fois)">🔍 Vérifier doublons/orphelines</button>
               </div>
@@ -31813,6 +31814,40 @@ function _cmCandidatVersement(c) {
   });
   return cands.length === 1 ? cands[0] : null;
 }
+/* Motifs qui interdisent de régler une commission : fiche liée disparue ou doublon actif.
+   Retourne [] si la commission est saine. Lecture seule, ne modifie rien. */
+function _commMotifsBlocage(c) {
+  var m = [];
+  if (!c) return m;
+  var vid = c.versement_id || '';
+  if (!vid) m.push('aucun versement rattaché');
+  else if (!(DATA.versements || []).some(function (v) { return v.id === vid; })) m.push('versement supprimé');
+  if (!(DATA.clients || []).some(function (x) { return x.id === c.client_id; })) m.push('souscripteur absent');
+  if (c.type_beneficiaire === 'apporteur' && c.apporteur_id && !(DATA.apporteurs || []).some(function (a) { return a.id === c.apporteur_id; })) m.push('apporteur absent');
+  if (c.type_beneficiaire === 'commercial' && c.beneficiaire_id && !(DATA.employes || []).some(function (e) { return e.id === c.beneficiaire_id; })) m.push('commercial absent');
+  if ((DATA.commissions || []).some(function (o) {
+    return o.id !== c.id && _cmActive(o) && o.versement_id && o.versement_id === vid && o.type_beneficiaire === c.type_beneficiaire
+      && (o.apporteur_id || o.beneficiaire_id || '') === (c.apporteur_id || c.beneficiaire_id || '')
+      && (o.statut === 'payee' || (o.statut === 'a_payer' && String(o.id) < String(c.id)));
+  })) m.push('doublon');
+  return m;
+}
+/* Export CSV des commissions « à payer » douteuses, pour décision comptable (aucune donnée modifiée). */
+function commCtlExporterDouteuses() {
+  var esc = function (x) { x = String(x == null ? '' : x); return /[",;\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  var rows = ['\ufeffId,Statut,Type,Bénéficiaire,Client,Montant,Date versement,Motifs'], tot = 0, nb = 0;
+  (DATA.commissions || []).forEach(function (c) {
+    if (c.statut !== 'a_payer') return;
+    var m = _commMotifsBlocage(c); if (!m.length) return;
+    nb++; tot += parseFloat(c.montant_comm) || 0;
+    rows.push([c.id, c.statut, c.type_beneficiaire, c.beneficiaire, c.client_nom, c.montant_comm, c.date_versement, m.join(' + ')].map(esc).join(','));
+  });
+  if (!nb) { toast('Aucune commission douteuse.', 'success'); return; }
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'commissions_douteuses_' + today() + '.csv'; a.click();
+  toast(nb + ' commission(s) douteuse(s) exportée(s) : ' + fmtF(tot) + ' F.', 'success');
+}
 function commCtlCalculer() {
   var comms = DATA.commissions || [], clients = DATA.clients || [], vers = DATA.versements || [];
   var parClient = {}; clients.forEach(function (x) { parClient[x.id] = x; });
@@ -39189,6 +39224,8 @@ async function payerCommission(id, opts) {
   if (comm.statut !== 'a_payer') { toast(comm.statut === 'annulee' ? 'Commission annulée : paiement impossible.' : 'Cette commission n\'est pas à payer (statut : ' + (comm.statut || '—') + ').', 'error'); return; }
   if (!exigerDroit('Paiements', 'm', 'le règlement d\'une commission')) return;
   if (!(parseFloat(comm.montant_comm) > 0)) { toast('Commission sans montant : règlement impossible.', 'error'); return; }
+  var _mb = _commMotifsBlocage(comm);
+  if (_mb.length) { toast('⛔ Règlement impossible : ' + _mb.join(', ') + '. Voir 🔎 Contrôles commissions.', 'error', 8000); return; }
   if (exerciceEstClos(today())) { toast('⛔ Règlement impossible : l\'exercice en cours est clôturé.', 'error', 8000); return; }
   var ref = (opts && opts.ref !== undefined) ? opts.ref : prompt('Référence de paiement (ex: virement SGCI) :', '');
   if (ref === null) return;

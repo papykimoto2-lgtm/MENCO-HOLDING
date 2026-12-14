@@ -8,6 +8,7 @@ const PREP = function () {
   window.confirm = function () { return true; }; window.prompt = function () { return '1'; };
   DATA.params.comptes_defaut = Object.assign(DATA.params.comptes_defaut || {}, { comm_com_charge: '622', comm_com_provision: '467', comm_app_charge: '6221', comm_app_provision: '468', treso_caisse: '571', treso_banque: '521' });
   DATA.ecritures = []; DATA.caisse_mouvements = [];
+  DATA.versements = ['v1','v2','v3'].map(function (i) { return { id: i, client_id: 'cli1', montant: 1000, date: '2026-01-01' }; });
   DATA.clients = [{ id: 'cli1', nom: 'KONE', prenoms: 'A', programme_id: '' }]; DATA.programmes = [];
   DATA.apporteurs = [{ id: 'ap1', nom: 'TRAORE', prenoms: 'M', tel: '0101', statut: 'actif' }];
   window.COMM = function (extra) { return Object.assign({ id: 'c1', versement_id: 'v1', client_id: 'cli1', client_nom: 'A KONE', apporteur_id: 'ap1', beneficiaire: 'M TRAORE', type_beneficiaire: 'apporteur', type_versement: 'souscription', taux: 10, montant_base: 1000000, montant_comm: 100000, date_versement: '2026-01-10', statut: 'a_payer' }, extra || {}); };
@@ -132,5 +133,25 @@ test('C1 portail apporteur : totaux sur montant_comm, annulées exclues', async 
       return { kpi: document.getElementById('portail-ap-kpis').textContent.replace(/\s+/g, ' '), dos: document.getElementById('portail-ap-tbody-dossiers').textContent, com: document.getElementById('portail-ap-tbody-commissions').textContent };
     });
     assert.match(r.kpi, /150\D*000/); assert.match(r.kpi, /100\D*000/); assert.match(r.kpi, /50\D*000/); assert.match(r.dos, /A1, A2/); assert.doesNotMatch(r.com, /70\D*000/);
+  } finally { await app.fermer(); }
+});
+
+test('C18-C23 règlement refusé : souscripteur, versement ou apporteur absent, doublon', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(async function () {
+      const out = {};
+      DATA.commissions = [COMM({ id: 'a', client_id: 'inconnu' }), COMM({ id: 'b', versement_id: 'zz' }), COMM({ id: 'c', versement_id: '' }),
+        COMM({ id: 'd', apporteur_id: 'fantome' }), COMM({ id: 'e', versement_id: 'v2' }), COMM({ id: 'f', versement_id: 'v2' })];
+      ['a', 'b', 'c', 'd'].forEach(function (i) { out[i] = _commMotifsBlocage(DATA.commissions.find(function (x) { return x.id === i; })).join('|'); });
+      out.e = _commMotifsBlocage(DATA.commissions[4]).length; out.f = _commMotifsBlocage(DATA.commissions[5]).join('|');
+      const ok = await payerCommission('a', { ref: 'x', mode: 'virement', silencieux: true });
+      out.ok = ok; out.statut = DATA.commissions[0].statut; out.toast = TOASTS.join(' ');
+      return out;
+    });
+    assert.equal(r.a, 'souscripteur absent'); assert.equal(r.b, 'versement supprimé'); assert.equal(r.c, 'aucun versement rattaché');
+    assert.equal(r.d, 'apporteur absent'); assert.equal(r.e, 0); assert.equal(r.f, 'doublon');
+    assert.ok(!r.ok); assert.equal(r.statut, 'a_payer'); assert.match(r.toast, /Règlement impossible/);
   } finally { await app.fermer(); }
 });
