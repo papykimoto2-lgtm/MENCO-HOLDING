@@ -51822,7 +51822,7 @@ function igOuvrir() {
     + '<div class="modal-body"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">'
     + fg('Nature', '<select class="form-control" id="ig-type" onchange="igBascule()">' + Object.keys(IG_TYPES).map(function(k){ return '<option value="' + k + '">' + IG_TYPES[k].lib + '</option>'; }).join('') + '</select>')
     + fg('Date', '<input type="date" class="form-control" id="ig-date" value="' + today() + '">')
-    + fg('Division émettrice (A)', sc('ig-a', dOpt(0)))
+    + fg('Division émettrice (A)', '<select class="form-control" id="ig-a" onchange="igParcellesMaj()">' + dOpt(0) + '</select>')
     + fg('Division bénéficiaire (B)', sc('ig-b', dOpt(1)))
     + fg('Montant HT / net (FCFA)', '<input type="number" class="form-control" id="ig-mt" min="1" step="1">')
     + fg('Référence (convention, facture)', '<input type="text" class="form-control" id="ig-piece" placeholder="Ex. CONV-2026-01">')
@@ -51838,7 +51838,7 @@ function igOuvrir() {
     + fg('TVA (%)', '<input type="number" class="form-control" id="ig-taux" value="18" min="0" max="100" step="0.01">', 'ig-g-tx')
     + fg('TVA collectée chez A', sc('ig-tca', _igComptes(function(c){ return c.indexOf('443') === 0; }, ['44312', '44311', '4431'])), 'ig-g-tca')
     + fg('TVA déductible chez B', sc('ig-tdb', _igComptes(function(c){ return c.indexOf('445') === 0; }, ['4454', '4452'])), 'ig-g-tdb')
-    + fg('Parcelle en stock (cédant)', '<select class="form-control" id="ig-parc" onchange="igParcelleChoisie()">' + _igParcellesOpt() + '</select>', 'ig-g-parc')
+    + fg('Parcelle, îlot ou lot en stock (cédant)', '<select class="form-control" id="ig-parc" onchange="igParcelleChoisie()">' + _igParcellesOpt((divs[0] || {}).id) + '</select>', 'ig-g-parc')
     + fg('Surface cédée (m²)', '<input type="number" class="form-control" id="ig-surf" min="0" step="0.01" oninput="igCoutAuto()">', 'ig-g-surf')
     + fg('Coût de revient sorti (FCFA)', '<input type="number" class="form-control" id="ig-cout" min="1" step="1">', 'ig-g-cout')
     + fg('Ventes groupe chez A (produit)', sc('ig-cpa', _igComptes(function(c){ return c.indexOf('70') === 0; }, ['7013', '7011', '701'])), 'ig-g-cpa')
@@ -51864,17 +51864,42 @@ function igBascule() {
   if (lb) lb.textContent = t === 'cession_stock' ? 'Prix de cession HT — prix de marché (FCFA)' : 'Montant HT / net (FCFA)';
   var tx = document.getElementById('ig-taux'); if (tx) tx.value = t === 'cession_stock' ? '0' : '18';
 }
-/* Parcelles en stock (traitement comptable « stock », coût d'acquisition > 0) proposées à la cession interne. */
-function _igParcellesOpt() {
-  var l = (DATA.parcelles || []).filter(function(p){ return fonTraitementCompta(p) === 'stock' && fonCoutAcquisition(p).total > 0; });
-  return '<option value="">— Choisir —</option>' + l.map(function(p){
-    return '<option value="' + escHtml(p.id) + '">' + escHtml((p.ref || p.id) + (p.commune ? ' — ' + p.commune : '') + ' — ' + (parseFloat(p.superficie) || 0) + ' m² — coût ' + fmtF(fonCoutAcquisition(p).total)) + '</option>';
-  }).join('');
+/* Biens en stock du cédant : parcelles (traitement « stock », coût > 0) si le cédant est la filière foncière, et lots / îlots non vendus des programmes du cédant.
+   Valeur : id de parcelle, ou « lot:<id> » pour un lot. Recalculé à chaque changement de division émettrice. */
+function _igBiensStock(divId) {
+  var N = function(v){ return parseFloat(v) || 0; }, out = [], df = divisionFonciere();
+  if (!divId || !df || divId === df) (DATA.parcelles || []).forEach(function(p){
+    if (p.fusionnee_dans || p.decoupee_dans || fonTraitementCompta(p) !== 'stock') return;
+    var c = fonCoutAcquisition(p).total; if (c <= 0) return;
+    out.push({ id: p.id, lib: 'Parcelle ' + (p.ref || p.id) + (p.commune ? ' — ' + p.commune : ''), surf: N(p.superficie), cout: c });
+  });
+  var prog = {}; (DATA.programmes || []).forEach(function(x){ if (!divId || (x.division_id || '') === divId) prog[x.id] = x; });
+  (DATA.lots || []).forEach(function(l){
+    if (!prog[l.programme_id] || l.statut === 'vendu' || l.statut === 'cede') return;
+    var c = _encoursCoutBatiLot(l);
+    out.push({ id: 'lot:' + l.id, lib: prog[l.programme_id].nom + (l.ilot ? ' — îlot ' + l.ilot : '') + ' — lot ' + l.numero, surf: N(l.surface), cout: c });
+  });
+  return out;
 }
-function _igParcelle(id) { return (DATA.parcelles || []).filter(function(p){ return p.id === id; })[0] || null; }
+function _igParcellesOpt(divId) {
+  var l = _igBiensStock(divId);
+  return (l.length ? '<option value="">— Choisir (' + l.length + ' en stock) —</option>' : '<option value="">— Aucune parcelle, lot ni îlot en stock chez cette division —</option>')
+    + l.map(function(b){ return '<option value="' + escHtml(b.id) + '">' + escHtml(b.lib + ' — ' + b.surf + ' m² — ' + (b.cout > 0 ? 'coût ' + fmtF(b.cout) : 'coût à saisir')) + '</option>'; }).join('');
+}
+function igParcellesMaj() {
+  var s = document.getElementById('ig-parc'), a = document.getElementById('ig-a'); if (!s) return;
+  s.innerHTML = _igParcellesOpt(a && a.value); igParcelleChoisie();
+}
+function _igParcelle(id) {
+  if (String(id).indexOf('lot:') === 0) {
+    var b = _igBiensStock('').filter(function(x){ return x.id === id; })[0];
+    return b ? { id: id, ref: b.lib, superficie: b.surf, _cout: b.cout } : null;
+  }
+  return (DATA.parcelles || []).filter(function(p){ return p.id === id; })[0] || null;
+}
 /* Coût de revient au prorata de la surface cédée (même règle que la sortie de cession : comptabiliserSortieCessionParcelle). */
 function igCoutParcelle(p, surf) {
-  var sup = parseFloat(p.superficie) || 0, s = parseFloat(surf) || 0, cout = fonCoutAcquisition(p).total;
+  var sup = parseFloat(p.superficie) || 0, s = parseFloat(surf) || 0, cout = p._cout != null ? p._cout : fonCoutAcquisition(p).total;
   return (sup > 0 && s > 0 && cout > 0) ? Math.round(cout * Math.min(1, s / sup)) : 0;
 }
 function igParcelleChoisie() {

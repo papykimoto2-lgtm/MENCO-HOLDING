@@ -102,3 +102,29 @@ test('assistant : formulaire, choix de la parcelle (surface et coût préremplis
     assert.ok(r.pre.visible && r.pre.masque);
   } finally { await app.fermer(); }
 });
+
+test('liste des biens en stock : parcelles + lots/îlots du cédant, rafraîchie au changement de division', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(function () {
+      DATA.params.division_fonciere = 'dS';
+      DATA.programmes = [{ id: 'g1', nom: 'Lotissement X', division_id: 'dB' }, { id: 'g2', nom: 'Lotissement Y', division_id: 'dS' }];
+      DATA.lots = [
+        { id: 'l1', programme_id: 'g1', ilot: 'A', numero: '3', surface: 300, cout_revient: 6000000, statut: 'disponible' },
+        { id: 'l2', programme_id: 'g1', ilot: 'A', numero: '4', surface: 300, statut: 'vendu' },
+        { id: 'l3', programme_id: 'g2', ilot: 'B', numero: '1', surface: 400, cout_revient: 8000000, statut: 'disponible' }
+      ];
+      var ids = function (d) { return _igBiensStock(d).map(function (b) { return b.id; }); };
+      igOuvrir();
+      document.getElementById('ig-a').value = 'dB'; igParcellesMaj();
+      var optsB = Array.from(document.getElementById('ig-parc').options).length;
+      document.getElementById('ig-parc').value = 'lot:l1'; igParcelleChoisie();
+      var cout = document.getElementById('ig-cout').value, surf = document.getElementById('ig-surf').value;
+      return { S: ids('dS'), B: ids('dB'), optsB: optsB, cout: cout, surf: surf };
+    });
+    assert.deepEqual(r.S, ['p1', 'lot:l3']);
+    assert.deepEqual(r.B, ['lot:l1']);
+    assert.equal(r.optsB, 2); assert.equal(r.surf, '300'); assert.equal(r.cout, '6000000');
+  } finally { await app.fermer(); }
+});
