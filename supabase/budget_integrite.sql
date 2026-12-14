@@ -1,4 +1,5 @@
 -- Budget : séparation des tâches, garde SERVEUR (doublonne le contrôle du navigateur).
+-- Testé sur branche Supabase le 2026-12-14 : 10 cas OK (auto-validation refusée, autre valideur, contre-validation, acteur inconnu, mise à jour neutre, rejet, brouillon, fiche).
 -- NON APPLIQUÉ en production.
 -- Constat production 2026-12-14 : les 2 budgets validés et les 2 fiches d'engagement validées l'ont été par la personne qui les avait soumis.
 -- Règle (passage à « valide » pour un budget, à « validee » pour une fiche d'engagement) :
