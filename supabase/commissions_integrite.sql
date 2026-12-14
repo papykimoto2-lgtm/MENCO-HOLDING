@@ -1,5 +1,5 @@
 -- Commissions : garde-fous SERVEUR (validation à l'écriture).
--- NON APPLIQUÉ en production. Testé sur branche Supabase le 2026-12-14 : 22 cas OK (montant ≤ 0, absent ou texte ; statut inconnu ou absent ; payée sans date ; payée non modifiable ni annulable ; mises à jour neutres ; donnée historique invalide ; suppression non bloquée).
+-- APPLIQUÉ en production le 2026-12-14 (migration commissions_integrite). Testé sur branche Supabase le 2026-12-14 : 22 cas OK (montant ≤ 0, absent ou texte ; statut inconnu ou absent ; payée sans date ; payée non modifiable ni annulable ; mises à jour neutres ; donnée historique invalide ; suppression non bloquée).
 -- Pourquoi : montant, statut et règlement ne sont contrôlés que dans le navigateur ; un autre poste, une synchronisation
 --            tardive ou un appel direct à l'API les contournent.
 -- Règles (insertion, ou mise à jour qui change montant_comm / statut) :
@@ -16,6 +16,7 @@
 -- Erreur remontée : P0001 (l'ERP met l'écriture en quarantaine).
 -- Contrôle préalable (production, 2026-12-14) : 741 commissions, 0 montant ≤ 0, 0 statut inconnu, 0 payée sans date.
 -- Prérequis : table pi_commissions. Idempotent. Aucune donnée modifiée à l'installation.
+-- Vérifié en production : 1 fonction, 4 triggers sur pi_commissions, 741 commissions inchangées, 0 hors règles.
 -- Retour arrière : drop trigger zz_chk_commission on public.pi_commissions; drop function public.chk_commission();
 
 create or replace function public.chk_commission() returns trigger
