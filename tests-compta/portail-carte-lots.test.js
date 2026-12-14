@@ -58,9 +58,9 @@ async function ouvrirCarte(lots, journal) {
     if (/\/vendor\/three\.r128\.min\.js$/.test(u)) return route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(RACINE, 'vendor/three.r128.min.js')) });
     if (/\/portail-plan3d\.js$/.test(u)) return route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(RACINE, 'portail-plan3d.js')) });
     if (/\/rest\/v1\/pi_programmes_public/.test(u)) return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ id: 'PG1', nom: 'Les Bougainvillées' }, { id: 'PG2', nom: 'Cité des Palmiers' }]) });
+    if (/leaflet(\.min)?\.js/.test(u)) return route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(FIX, 'leaflet-1.9.4.js')) });
+    if (/leaflet(\.min)?\.css/.test(u)) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(FIX, 'leaflet-1.9.4.css')) });
     if (u.startsWith('file:')) return route.continue();
-    if (/leaflet\.min\.js/.test(u)) return route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(FIX, 'leaflet-1.9.4.js')) });
-    if (/leaflet\.min\.css/.test(u)) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(FIX, 'leaflet-1.9.4.css')) });
     if (/\/rest\/v1\/pi_lots_public/.test(u)) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(pageServeur(u, lots, journal)) });
     if (/\/rest\/v1\//.test(u)) return route.fulfill({ contentType: 'application/json', body: '[]' });
     return route.abort();
