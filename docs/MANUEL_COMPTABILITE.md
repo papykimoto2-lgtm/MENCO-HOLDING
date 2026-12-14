@@ -610,3 +610,9 @@ La vente (D 4111 / C produit, + TVA le cas échéant) est constatée au **montan
 - **Traçabilité** : la pièce porte `prix_source` (contrat / catalogue) et `prix_catalogue`.
 - **Contrat modifié** : la vente se met à jour tant qu'elle n'est pas visée. Pièce visée ou exercice clos : elle n'est pas réécrite, l'écart est signalé (contre-passer pour corriger).
 - À valider par l'expert-comptable : traitement des remises et des modifications facturées dans `montant_total`.
+
+## Versements : contrôles de saisie et imputation par lot
+
+- Montant strictement positif ; date non future ; trop-perçu (au-delà du reste dû au contrat) soumis à confirmation. Frais de souscription exclus du calcul.
+- Souscripteur à plusieurs lots : champ « Lot concerné ». Sans choix, le versement est ventilé entre les lots au prorata des prix (dernier lot = reste). L'écriture porte une ligne client par lot et `repartition`. Le reclassement 419 → 4111 se fait lot par lot sur sa part.
+- Modification d'un versement : changement de client ou de lot → rattachement (programme, lot) et écriture suivent le nouveau souscripteur. L'ancien souscripteur voit son statut de lot (seuil) et son reclassement d'avances recalculés.
