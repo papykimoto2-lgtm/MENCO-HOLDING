@@ -98,7 +98,7 @@ test('saveClient : apport > montant, durée et date de souscription invalides re
       const set = function (id, v) { const e = document.getElementById(id); if (e.tagName === 'SELECT' && !Array.from(e.options).some(function (o) { return o.value === v; })) e.add(new Option(v, v)); e.value = v; };
       DATA.clients = []; DATA.lots.forEach(function (l) { l.client_id = null; l.statut = 'disponible'; });
       APP.editingId = null; APP._clientLotsSupplementaires = [];
-      set('c-nom', 'Zadi'); set('c-tel', '0707070707'); set('c-commercial', 'u1');
+      set('c-nom', 'Zadi'); set('c-tel', '0707070707'); set('c-piece-num', 'CI0099887'); set('c-commercial', 'u1');
       const essai = async function (o) {
         set('c-montant-total', o.mt); set('c-apport', o.ap); set('c-duree', o.du); set('c-date-souscription', o.ds);
         TOASTS.length = 0; const n = DATA.clients.length; await saveClient(); return { ajoute: DATA.clients.length > n, t: TOASTS.join('|') };
