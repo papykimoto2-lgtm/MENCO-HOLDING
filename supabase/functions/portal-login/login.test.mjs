@@ -9,8 +9,13 @@ const SALT = 'a'.repeat(64);
 const iv = (o) => ({ code_acces_hash: sha(o.code || 'K7P2M9QX', SALT), code_acces_salt: SALT, ...o.rec });
 let TABLES = {};
 globalThis.Deno = { env: { get: (k) => ({ SB_URL: 'https://x.supabase.co', SERVICE_ROLE_KEY: 'svc', SB_PROJECT_JWT_SECRET: 'secret' })[k] }, serve: (h) => { globalThis.__h = h; } };
-globalThis.fetch = async (url) => {
+let LOGS = [], RPC = true, FULL_READS = 0;
+globalThis.fetch = async (url, init) => {
   url = String(url);
+  if (url.includes('/rpc/portail_echecs')) { if (!RPC) return new Response('{}', { status: 404 }); const b = JSON.parse(init.body); const n = {}; for (const l of LOGS) if (l.data.ok === false) for (const k of l.data.cles) if (b.p_cles.includes(k)) n[k] = (n[k] || 0) + 1; return new Response(JSON.stringify(Object.entries(n).map(([cle, n]) => ({ cle, n }))), { status: 200 }); }
+  if (url.includes('/rpc/portail_candidats')) { if (!RPC) return new Response('{}', { status: 404 }); const b = JSON.parse(init.body); const rows = (TABLES[b.p_table] || []).filter((r) => { const t = JSON.stringify(r.data).toLowerCase().replace(/[ -]/g, ''); return (b.p_texte && t.includes(b.p_texte)) || (b.p_chiffres && JSON.stringify(r.data).replace(/\D/g, '').includes(b.p_chiffres)); }); return new Response(JSON.stringify(rows), { status: 200 }); }
+  if (url.endsWith('/rest/v1/pi_logs_connexion')) { LOGS.push(JSON.parse(init.body)); return new Response('', { status: 201 }); }
+  if (/select=id,data/.test(url)) FULL_READS++;
   if (url.includes('/rest/v1/pi_suppressions')) { const id = decodeURIComponent(url.match(/id=eq\.([^&]+)/)[1]); return new Response(JSON.stringify((TABLES.__tomb || []).includes(id) ? [{ id }] : []), { status: 200 }); }
   const t = url.match(/rest\/v1\/([a-z_]+)\?/)[1];
   return new Response(JSON.stringify(TABLES[t] || []), { status: 200 });
@@ -70,4 +75,23 @@ r = await call({ kind: 'souscripteur', ident: 'D-1', code: '123456' });
 ok('non-régression souscripteur : 200 avec client_id', r.status === 200 && claims(r.body.access_token).client_id === 'c1');
 r = await call({ kind: 'inconnu', ident: 'x', code: 'y' });
 ok('profil inconnu : 400', r.status === 400);
+
+// ── P4/P5/P8 ──
+TABLES = { pi_intervenants_fonciers: [interv(), { id: 'i2', data: { ...interv().data, id: 'i2', email: 'autre@x.ci', telephone: '+225 01 02 03 04 05' } }] };
+LOGS = []; FULL_READS = 0;
+r = await call({ kind: 'intervenant', ident: 'geo@plus.ci', code: 'K7P2M9QX' });
+ok('P5 : connexion via pré-filtre, aucune lecture complète', r.status === 200 && FULL_READS === 0);
+r = await call({ kind: 'intervenant', ident: '0768653763', code: 'K7P2M9QX' });
+ok('P5 : téléphone via pré-filtre', r.status === 200 && FULL_READS === 0);
+ok('P8 : succès journalisé sans code ni ident en clair', LOGS.length === 2 && LOGS[0].data.src === 'srv-portail' && LOGS[0].data.ok === true && !JSON.stringify(LOGS).includes('K7P2M9QX') && !JSON.stringify(LOGS).includes('geo@plus.ci'));
+LOGS = [];
+for (let i = 0; i < 5; i++) await call({ kind: 'intervenant', ident: 'geo@plus.ci', code: 'FAUX000' + i }, '9.9.9.' + i);
+ok('P8 : 5 échecs journalisés', LOGS.filter((l) => l.data.ok === false).length === 5);
+r = await call({ kind: 'intervenant', ident: 'GEO@plus.ci', code: 'K7P2M9QX' }, '8.8.8.8');
+ok('P4 : fiche verrouillée malgré changement d\'IP, même avec le bon code : 429', r.status === 429);
+r = await call({ kind: 'intervenant', ident: 'autre@x.ci', code: 'FAUX0000' }, '8.8.8.9');
+ok('P4 : autre fiche non verrouillée : 401', r.status === 401);
+RPC = false; FULL_READS = 0;
+r = await call({ kind: 'intervenant', ident: '0102030405', code: 'K7P2M9QX' }, '7.7.7.7');
+ok('P5 : RPC absente → repli lecture complète, connexion OK', r.status === 200 && FULL_READS > 0);
 console.log(res.join('\n'));
