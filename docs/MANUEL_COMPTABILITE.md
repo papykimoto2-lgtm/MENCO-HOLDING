@@ -631,3 +631,11 @@ La vente (D 4111 / C produit, + TVA le cas échéant) est constatée au **montan
 - Un bon de sortie créé par le paiement d'une commission « payée » n'est ni modifiable ni supprimable depuis la caisse : annuler le paiement depuis Commissions.
 - Clôture avec solde théorique négatif : explication obligatoire, session marquée `solde_negatif_cloture`, trace dans l'historique.
 - Serveur (`supabase/caisse_integrite.sql`) : mouvement avec montant > 0, type entrée/sortie, caisse renseignée ; session clôturée non rouvrable, comptage et auteur de clôture figés.
+
+## Utilisateurs : contrôles
+
+- Mots de passe toujours posés en PBKDF2 (création, changement, réinitialisation) ; plus de retour au SHA-256.
+- Identifiant unique sans tenir compte de la casse ; compte désactivé refusé quelle que soit la casse saisie.
+- Dernier administrateur actif : ni supprimé, ni désactivé, ni rétrogradé (application et serveur).
+- `derniere_connexion` renseignée à chaque connexion.
+- Serveur (`supabase/users_integrite.sql`) : un non-administrateur ne peut ni créer, ni supprimer, ni modifier rôle/statut/identifiant ; mot de passe et PIN modifiables par leur seul titulaire. Limite : tant que la politique `pi_users_open_rollback` existe, la clé publique reste exposée en lecture.
