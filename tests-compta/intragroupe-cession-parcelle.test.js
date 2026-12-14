@@ -1,0 +1,104 @@
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { ouvrirApp, fermerNavigateur } = require('./harness');
+after(fermerNavigateur);
+
+/* Cession interne d'une parcelle en stock entre deux divisions (assistant « Opération intragroupe », nature cession_stock). */
+
+const PREP = function () {
+  DATA.divisions = [{ id: 'dS', nom: 'Menko SARL', num_ref: '1' }, { id: 'dB', nom: 'Menko Building', num_ref: '2' }];
+  DATA.params.consolidation = { liaison: ['451'] };
+  DATA.params.comptes_defaut = Object.assign(DATA.params.comptes_defaut, { terrain_stock: '3111', terrain_variation: '6031' });
+  APP.planComptable = (APP.planComptable || []).filter(function (c) { return ['451', '4511', '4512', '3111', '6031', '7013', '6013', '4431', '4452'].indexOf(c.code) < 0; })
+    .concat(['451', '4511', '4512', '3111', '6031', '7013', '6013', '4431', '4452'].map(function (c) { return { code: c, label: 'T ' + c, classe: c.charAt(0) }; }));
+  DATA.parcelles = [
+    { id: 'p1', ref: 'P-001', commune: 'Bingerville', superficie: 1000, traitement_compta: 'stock', prix_acq: 20000000, frais_mutation: 800000, frais_bornage: 200000, frais_notaire: 0 },
+    { id: 'p2', ref: 'P-002', superficie: 500, traitement_compta: 'immobilisation', prix_acq: 5000000 },
+    { id: 'p3', ref: 'P-003', superficie: 500, traitement_compta: 'stock' }
+  ];
+  DATA.ecritures = []; DATA.cessions_foncieres = [];
+  window.F = function (o) {
+    return Object.assign({ type: 'cession_stock', date: '2026-12-01', a: 'dS', b: 'dB', montant: '30000000', piece: '', lib: 'Cession P-001', la: '4511', lb: '4512', taux: '0', tca: '', tdb: '',
+      parc: 'p1', surf: '500', cout: '10500000', cpa: '7013', cab: '6013', sa: '3111', sb: '3111', va: '6031', vb: '6031' }, o || {});
+  };
+  window.eq = function (L) { return L.reduce(function (a, l) { return a + (l.sens === 'D' ? l.montant : -l.montant); }, 0); };
+};
+
+test('igConstruire : pièces équilibrées, marge interne, ordre des lignes identique à la fonction serveur', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(function () {
+      const R = igConstruire(F());
+      return { A: R.A.map(function (l) { return l.compte + l.sens + l.montant; }), B: R.B.map(function (l) { return l.compte + l.sens + l.montant; }), marge: R.marge, montant: R.montant, eA: eq(R.A), eB: eq(R.B) };
+    });
+    assert.deepEqual(r.A, ['4511D30000000', '7013C30000000', '6031D10500000', '3111C10500000']);
+    assert.deepEqual(r.B, ['6013D30000000', '4512C30000000', '3111D30000000', '6031C30000000']);
+    assert.equal(r.marge, 19500000); assert.equal(r.montant, 30000000); assert.equal(r.eA, 0); assert.equal(r.eB, 0);
+  } finally { await app.fermer(); }
+});
+
+test('igConstruire avec TVA : collectée chez A, déductible chez B, montant = TTC', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(function () {
+      const R = igConstruire(F({ montant: '10000000', cout: '6000000', taux: '18', tca: '4431', tdb: '4452' }));
+      return { montant: R.montant, A: R.A.map(function (l) { return l.compte + l.sens + l.montant; }), B: R.B.map(function (l) { return l.compte + l.sens + l.montant; }), eA: eq(R.A), eB: eq(R.B) };
+    });
+    assert.equal(r.montant, 11800000); assert.equal(r.eA, 0); assert.equal(r.eB, 0);
+    assert.ok(r.A.includes('4431C1800000')); assert.ok(r.B.includes('4452D1800000'));
+  } finally { await app.fermer(); }
+});
+
+test('igConstruire : refus (parcelle, coût, classes de comptes, TVA sans comptes)', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(function () {
+      const e = function (o) { return igConstruire(F(o)).erreur || null; };
+      return { parc: e({ parc: '' }), cout: e({ cout: '0' }), stock: e({ sa: '2111' }), vari: e({ vb: '6011' }), prod: e({ cpa: '601' }), achat: e({ cab: '611' }), tva: e({ taux: '18' }), prix: e({ montant: '0' }) };
+    });
+    assert.match(r.parc, /parcelle/i); assert.match(r.cout, /Coût de revient/); assert.match(r.stock, /classe 3/); assert.match(r.vari, /603x/);
+    assert.match(r.prod, /70x/); assert.match(r.achat, /60x/); assert.match(r.tva, /TVA/); assert.match(r.prix, /Montant invalide/);
+  } finally { await app.fermer(); }
+});
+
+test('coût au prorata de la surface ; seules les parcelles en stock avec coût sont proposées', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(function () {
+      return { moitie: igCoutParcelle(DATA.parcelles[0], 500), tout: igCoutParcelle(DATA.parcelles[0], 5000), nul: igCoutParcelle(DATA.parcelles[0], 0), opt: _igParcellesOpt() };
+    });
+    assert.equal(r.moitie, 10500000); assert.equal(r.tout, 21000000); assert.equal(r.nul, 0);
+    assert.ok(r.opt.includes('P-001')); assert.ok(!r.opt.includes('P-002'), 'immobilisation exclue'); assert.ok(!r.opt.includes('P-003'), 'sans coût exclue');
+  } finally { await app.fermer(); }
+});
+
+test('assistant : formulaire, choix de la parcelle (surface et coût préremplis), deux pièces miroir en repli local', async () => {
+  const app = await ouvrirApp();
+  try {
+    await app.page.evaluate(PREP);
+    const r = await app.page.evaluate(async function () {
+      SB.url = '';   /* repli local : pas d'appel serveur */
+      igOuvrir();
+      const set = function (id, v) { document.getElementById(id).value = v; };
+      set('ig-type', 'cession_stock'); igBascule();
+      set('ig-parc', 'p1'); igParcelleChoisie();
+      const pre = { surf: document.getElementById('ig-surf').value, cout: document.getElementById('ig-cout').value, lib: document.getElementById('ig-lib').value,
+        visible: document.getElementById('ig-g-parc').style.display !== 'none', masque: document.getElementById('ig-g-ta').style.display === 'none' };
+      set('ig-surf', '500'); igCoutAuto(); const cout500 = document.getElementById('ig-cout').value; set('ig-mt', '30000000'); set('ig-a', 'dS'); set('ig-b', 'dB'); set('ig-la', '4511'); set('ig-lb', '4512');
+      await igEnregistrer();
+      const p = DATA.ecritures.filter(function (e) { return e.source === 'intragroupe'; });
+      return { toasts: window.__toasts, cout500: cout500, pre: pre, n: p.length, nat: p.map(function (e) { return e.intra_nature; }), div: p.map(function (e) { return e.division; }), marge: p.map(function (e) { return e.intra_marge; }),
+        parc: p.map(function (e) { return e.parcelle_id; }), montant: p.map(function (e) { return e.montant; }), lien: p.length === 2 && p[0].intra_id === p[1].intra_id && p[0].intra_contrepartie === p[1].id,
+        eq: p.map(function (e) { return eq(e.lignes); }), brouillon: p.every(function (e) { return !e.valide_le; }) };
+    });
+    assert.equal(r.pre.surf, '1000'); assert.equal(r.pre.cout, '21000000', 'prérempli au coût total (surface totale)'); assert.equal(r.cout500, '10500000', 'prorata sur 500 m²');
+    assert.equal(r.n, 2, JSON.stringify(r.toasts)); assert.deepEqual(r.nat, ['cession_stock', 'cession_stock']); assert.deepEqual(r.div, ['dS', 'dB']);
+    assert.deepEqual(r.marge, [19500000, 19500000]); assert.deepEqual(r.parc, ['p1', 'p1']); assert.deepEqual(r.montant, [30000000, 30000000]);
+    assert.ok(r.lien); assert.deepEqual(r.eq, [0, 0]); assert.ok(r.brouillon);
+    assert.ok(r.pre.visible && r.pre.masque);
+  } finally { await app.fermer(); }
+});
