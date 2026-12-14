@@ -13230,6 +13230,7 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
             <div class="page-subtitle">Flux de trésorerie · Prévisionnel · Écarts</div>
           </div>
           <div class="spacer"></div>
+          <button class="btn btn-primary btn-sm" onclick="btCtlOuvrir()" title="Caisse comptable vs physique, banque non rapprochée, séparation des tâches, dépassements, brouillons">🔎 Contrôles</button>
           <select class="filter-select" id="filter-annee-treso" onchange="buildTresorerieDetaille()"></select>
         </div>
         <div id="tresorerie-detaille-box"></div>
@@ -16977,6 +16978,7 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
           </select>
           <button class="btn btn-secondary btn-sm" onclick="budgetEtatPeriodique()" title="Aperçu avant impression de la situation budgétaire filtrée">📄 État périodique</button>
           <button class="btn btn-secondary btn-sm" onclick="openFlux('budget')">📊 Schéma des flux</button>
+          <button class="btn btn-primary btn-sm" onclick="btCtlOuvrir()" title="Caisse comptable vs physique, banque non rapprochée, séparation des tâches, dépassements, brouillons">🔎 Contrôles</button>
         </div>
 
         <!-- ── Tableau de bord central — toujours visible, tous onglets confondus ── -->
@@ -131038,6 +131040,147 @@ function budgetDisponible(compte, divisionId, exercice, excludeDaId) {
   return _budgetAlloue(compte, divisionId, exercice) + _budgetTransfertsNets(compte, divisionId, exercice) - _budgetEngage(compte, divisionId, exercice, excludeDaId);
 }
 
+/* ── Contrôles Budget et Trésorerie : anomalies, cause probable, correction proposée (lecture seule ; corrections sur confirmation) ── */
+function _memeActeur(nom) { var me = (APP.currentUser && (APP.currentUser.nom || APP.currentUser.login)) || ''; nom = String(nom || '').trim(); return !!nom && nom !== '—' && !!me && nom.toLowerCase() === String(me).trim().toLowerCase(); }
+var _btCtl = { onglet: 'diagnostic' };
+function btCtlCaisse() {
+  var pos = tresoPosition(), comptable = pos.caisses, caisses = DATA.caisses || [], parId = {};
+  caisses.forEach(function (c) { parId[c.id] = 0; });
+  (DATA.caisse_mouvements || []).forEach(function (m) { if (m.rejete || !(m.caisse_id in parId)) return; var v = parseFloat(m.montant) || 0; parId[m.caisse_id] += m.type === 'entree' ? v : -v; });
+  var module_ = Object.keys(parId).reduce(function (t, k) { return t + parId[k]; }, 0);
+  var lies = {}; (DATA.caisse_mouvements || []).forEach(function (m) { if (m.versement_id) lies[m.versement_id] = 1; });
+  var sans = (DATA.versements || []).filter(function (v) { return v.mode === 'especes' && !lies[v.id]; });
+  var mtSans = sans.reduce(function (t, v) { return t + (parseFloat(v.montant) || 0); }, 0);
+  return { comptable: comptable, module: module_, ecart: comptable - module_, sans: sans, mtSans: mtSans, plafond: tresoParams().plafondCaisse,
+    lignes: pos.rows.filter(function (r) { return r.genre === 'caisse' && Math.abs(r.solde) > 0.5; }) };
+}
+function btCtlBanque() {
+  var pos = tresoPosition(), releves = DATA.releves_bank || [], rap = DATA.rapprochements || [];
+  return { banques: pos.rows.filter(function (r) { return r.genre === 'banque' && Math.abs(r.solde) > 0.5; }).map(function (r) {
+    var nr = releves.filter(function (x) { return !x.banque || x.banque === r.code; }).length, dr = rap.filter(function (x) { return !x.banque || x.banque === r.code; }).map(function (x) { return String(x.periode || ''); }).sort().pop() || '';
+    return { code: r.code, label: r.label, solde: r.solde, nbReleves: nr, dernier: dr };
+  }) };
+}
+function btCtlSeparation() {
+  var out = [];
+  (DATA.caisse_budgets || []).forEach(function (b) { if (b.statut === 'valide' && b.soumis_par && b.soumis_par === b.valide_par && !b.contre_valide_par) out.push({ type: 'budget', id: b.id, lib: (b.compte || '') + ' — ' + (b.libelle || ''), montant: b.montant, par: b.valide_par, le: b.valide_le }); });
+  (DATA.fiches_engagement_depense || []).forEach(function (d) { if ((d.statut === 'validee' || d.statut === 'decaissee') && d.soumis_par && d.soumis_par === d.valide_par && !d.contre_valide_par) out.push({ type: 'fiche', id: d.id, lib: (d.numero_da || d.numero_fed || '') + ' — ' + (d.objet || ''), montant: d.montant, par: d.valide_par, le: d.valide_le }); });
+  return out;
+}
+function btCtlDepassements() {
+  var R = [];
+  (DATA.caisse_budgets || []).forEach(function (b) {
+    if (b.statut !== 'valide' || !b.compte) return;
+    var real = 0;
+    (DATA.ecritures || []).forEach(function (e) {
+      if (String(e.date || '').slice(0, 4) !== String(b.exercice)) return;
+      if (b.division_id && e.division && e.division !== b.division_id) return;
+      ecrLignes(e).forEach(function (l) { if (String(l.compte || '').indexOf(b.compte) === 0) real += (l.sens === 'D' ? 1 : -1) * (parseFloat(l.montant) || 0); });
+    });
+    var bud = parseFloat(b.montant) || 0, eng = _budgetEngage(b.compte, b.division_id, b.exercice);
+    R.push({ b: b, budget: bud, realise: real, engage: eng, horsCircuit: Math.max(0, real - eng), taux: bud ? Math.round(real / bud * 100) : 0 });
+  });
+  return R.sort(function (a, b) { return b.taux - a.taux; });
+}
+function btCtlBrouillons() {
+  var t0 = Date.now(), A = function (d) { return d ? Math.max(0, Math.round((t0 - new Date(d).getTime()) / 86400000)) : 0; };
+  return (DATA.caisse_budgets || []).filter(function (b) { return b.statut === 'brouillon'; }).map(function (b) { return { b: b, age: A(b.created_at) }; }).sort(function (a, b) { return b.age - a.age; });
+}
+function btDiagnostic() {
+  var c = btCtlCaisse(), bq = btCtlBanque(), sep = btCtlSeparation(), dep = btCtlDepassements().filter(function (x) { return x.realise > x.budget; }), br = btCtlBrouillons();
+  var sansRel = bq.banques.filter(function (x) { return !x.nbReleves; });
+  return [
+    { code: 'T1', gr: 'critique', titre: 'Caisse comptable différente de la caisse physique', nb: Math.abs(c.ecart) > 0.5 ? c.sans.length : 0, mt: Math.abs(c.ecart), onglet: 'caisse',
+      detail: 'Comptable ' + fmtF(Math.round(c.comptable)) + ' F · module Caisse ' + fmtF(Math.round(c.module)) + ' F · versements en espèces sans bon de caisse : ' + c.sans.length + ' (' + fmtF(Math.round(c.mtSans)) + ' F)',
+      cause: 'Les versements en espèces sont comptabilisés en caisse (compte 57) sans bon de caisse : le module Caisse, qui suit l\'argent réellement détenu, ne les voit pas. Soit l\'argent n\'a pas transité par la caisse, soit il a été déposé en banque sans écriture de versement.',
+      corr: 'Pour chaque versement en espèces, identifier où est l\'argent (caisse, banque, remis). Créer le bon de caisse ou la remise en banque manquant. Faire un comptage de caisse et comparer au solde du compte 57.' },
+    { code: 'T2', gr: 'critique', titre: 'Comptes bancaires jamais rapprochés', nb: sansRel.length, mt: sansRel.reduce(function (t, x) { return t + Math.abs(x.solde); }, 0), onglet: 'banque',
+      detail: sansRel.map(function (x) { return x.code + ' : ' + fmtF(Math.round(x.solde)) + ' F'; }).join(' · '),
+      cause: 'Aucun relevé bancaire n\'a jamais été importé : le solde comptable de la banque n\'a jamais été confronté au solde réel.',
+      corr: 'Importer le relevé (CAMT.053, CSV ou OFX) puis lancer le rapprochement automatique ; justifier chaque écart.' },
+    { code: 'T3', gr: 'haute', titre: 'Validations sans séparation des tâches', nb: sep.length, mt: sep.reduce(function (t, x) { return t + (parseFloat(x.montant) || 0); }, 0), onglet: 'separation',
+      detail: '', cause: 'La même personne a soumis puis validé le budget ou la fiche d\'engagement : aucun contrôle croisé.',
+      corr: 'Faire confirmer chaque ligne par un second responsable (contre-validation). Désormais l\'ERP et le serveur refusent qu\'on valide ce qu\'on a soumis.' },
+    { code: 'T4', gr: 'haute', titre: 'Dépenses réalisées au-dessus du budget validé', nb: dep.length, mt: dep.reduce(function (t, x) { return t + x.realise - x.budget; }, 0), onglet: 'depassements',
+      detail: dep.map(function (x) { return x.b.compte + ' : ' + x.taux + '%'; }).join(' · '),
+      cause: 'Le contrôle budgétaire ne s\'applique qu\'à la validation d\'une demande d\'achat. Les charges passées hors de ce circuit (carburant du parc auto, paie, saisies directes) ne sont pas confrontées au budget.',
+      corr: 'Rattacher les dépenses au circuit (fiche d\'engagement), ou augmenter la ligne par transfert budgétaire validé, ou documenter l\'écart.' },
+    { code: 'T6', gr: 'moyenne', titre: 'Budgets laissés en brouillon', nb: br.length, mt: br.reduce(function (t, x) { return t + (parseFloat(x.b.montant) || 0); }, 0), onglet: 'brouillons',
+      detail: '', cause: 'Lignes saisies mais jamais soumises : le budget actif ne couvre qu\'une partie des dépenses prévues.',
+      corr: 'Soumettre les lignes à valider, supprimer celles devenues inutiles.' }
+  ];
+}
+function btCtlOuvrir(onglet) { _btCtl.onglet = onglet || 'diagnostic'; openModal('modal-bt-ctl'); btCtlRender(); }
+function btCtlOnglet(o) { _btCtl.onglet = o; btCtlRender(); }
+function btCtlCsv() {
+  var q = function (x) { x = String(x == null ? '' : x); return /[",;\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  var rows = ['﻿Code,Gravité,Anomalie,Cas,Montant FCFA,Détail,Cause probable,Correction proposée'];
+  btDiagnostic().forEach(function (x) { if (x.nb) rows.push([x.code, x.gr, x.titre, x.nb, Math.round(x.mt), x.detail, x.cause, x.corr].map(q).join(',')); });
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'diagnostic_budget_tresorerie_' + today() + '.csv'; a.click();
+}
+function btCtlCsvEspeces() {
+  var q = function (x) { x = String(x == null ? '' : x); return /[",;\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  var lies = {}; (DATA.caisse_mouvements || []).forEach(function (m) { if (m.versement_id) lies[m.versement_id] = 1; });
+  var rows = ['﻿Référence,Date,Souscripteur,Montant'];
+  (DATA.versements || []).forEach(function (v) { if (v.mode === 'especes' && !lies[v.id]) rows.push([v.ref, v.date, _pmNomClient(v.client_id), v.montant].map(q).join(',')); });
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'versements_especes_sans_bon_' + today() + '.csv'; a.click();
+}
+async function btContreValider(type, id) {
+  if (!exigerDroit('Budget', 'v', 'la contre-validation')) return;
+  var o = (type === 'budget' ? DATA.caisse_budgets : DATA.fiches_engagement_depense || []).find(function (x) { return x.id === id; }); if (!o) return;
+  if (_memeActeur(o.soumis_par) || _memeActeur(o.valide_par)) { toast('⛔ La contre-validation doit être faite par une autre personne que celle qui a soumis ou validé.', 'error', 7000); return; }
+  if (!confirm('Confirmer cette validation en tant que second responsable ?')) return;
+  o.contre_valide_par = (APP.currentUser && (APP.currentUser.nom || APP.currentUser.login)) || '—'; o.contre_valide_le = new Date().toISOString(); o._modifie = o.contre_valide_le;
+  var st = type === 'budget' ? 'caisse_budgets' : 'fiches_engagement_depense'; await dbPut(st, o); if (typeof syncToSupabase === 'function') syncToSupabase('pi_' + st, o);
+  toast('Contre-validation enregistrée.', 'success'); btCtlRender();
+}
+async function btBrouillonsSoumettre() {
+  if (!exigerDroit('Budget', 'm', 'la soumission de budgets')) return;
+  var L = btCtlBrouillons(); if (!L.length) return;
+  if (!confirm('Soumettre ' + L.length + ' ligne(s) budgétaire(s) pour validation ?')) return;
+  for (var i = 0; i < L.length; i++) await budgetPrevisionnelSoumettre(L[i].b.id);
+  btCtlRender();
+}
+function btCtlRender() {
+  var box = document.getElementById('btctl-corps'); if (!box) return;
+  var F = function (v) { return fmtF(Math.round(v || 0)); }, E = escHtml, o = _btCtl.onglet, CAP = 100, gc = { critique: '#EF4444', haute: '#F59E0B', moyenne: '#3B82F6', basse: '#6B7280' };
+  var nav = [['diagnostic', 'Diagnostic'], ['caisse', 'Caisse'], ['banque', 'Banque'], ['separation', 'Séparation des tâches'], ['depassements', 'Budget et réalisé'], ['brouillons', 'Brouillons']].map(function (t) { return '<button class="btn btn-sm ' + (o === t[0] ? 'btn-primary' : 'btn-secondary') + '" onclick="btCtlOnglet(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join(' ');
+  var h = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' + nav + '</div>';
+  var th = function (a) { return '<thead><tr>' + a.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead>'; }, vide = '<div style="color:#10B981;padding:12px 0;">✅ Aucune anomalie.</div>';
+  if (o === 'diagnostic') {
+    var D = btDiagnostic().filter(function (x) { return x.nb; });
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Anomalies constatées, cause probable et correction proposée. Rien n\'est modifié sans votre action et votre confirmation.</div><div style="margin-bottom:8px;"><button class="btn btn-secondary btn-sm" onclick="btCtlCsv()">⬇ Export CSV</button></div>'
+      + (D.length ? D.map(function (x) {
+        return '<div class="card" style="padding:12px;margin-bottom:8px;border-left:4px solid ' + gc[x.gr] + ';"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong>' + x.code + ' · ' + E(x.titre) + '</strong><span><span style="color:' + gc[x.gr] + ';font-weight:700;">' + x.gr + '</span> · ' + x.nb + ' cas · ' + F(x.mt) + ' F</span></div>'
+          + (x.detail ? '<div style="font-size:12px;margin-top:4px;">' + E(x.detail) + '</div>' : '') + '<div style="font-size:12px;margin-top:6px;"><strong>Cause probable :</strong> ' + E(x.cause) + '</div><div style="font-size:12px;margin-top:4px;"><strong>Correction proposée :</strong> ' + E(x.corr) + '</div>'
+          + '<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="btCtlOnglet(\'' + x.onglet + '\')">Voir et corriger →</button></div></div>';
+      }).join('') : vide);
+  } else if (o === 'caisse') {
+    var c = btCtlCaisse();
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Le solde comptable des comptes 57 doit égaler l\'argent réellement détenu en caisse (module Caisse).</div>'
+      + '<table class="data-table">' + th(['Solde comptable (57)', 'Solde module Caisse', 'Écart', 'Plafond de caisse']) + '<tbody><tr><td>' + F(c.comptable) + ' F</td><td>' + F(c.module) + ' F</td><td style="font-weight:700;color:' + (Math.abs(c.ecart) > 0.5 ? '#EF4444' : '#10B981') + ';">' + F(c.ecart) + ' F</td><td>' + F(c.plafond) + ' F</td></tr></tbody></table>'
+      + '<div style="margin:10px 0;font-size:12px;"><strong>' + c.sans.length + '</strong> versement(s) en espèces sans bon de caisse, pour <strong>' + F(c.mtSans) + ' F</strong>. <button class="btn btn-secondary btn-sm" onclick="btCtlCsvEspeces()">⬇ Export CSV</button></div>'
+      + '<table class="data-table">' + th(['Compte', 'Libellé', 'Solde comptable', 'Alerte']) + '<tbody>' + c.lignes.map(function (r) { return '<tr><td>' + E(r.code) + '</td><td>' + E(r.label) + '</td><td>' + F(r.solde) + ' F</td><td style="font-size:11px;">' + E(r.alertes.map(function (a) { return a.t; }).join(' ; ')) + '</td></tr>'; }).join('') + '</tbody></table>';
+  } else if (o === 'banque') {
+    var B = btCtlBanque().banques;
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Comptes bancaires et mobile money : solde comptable, relevés importés, dernier rapprochement.</div><div style="margin-bottom:8px;"><button class="btn btn-primary btn-sm" onclick="closeModal(\'modal-bt-ctl\');goTo(\'comptabilite\')">Aller à l\'import de relevé (Comptabilité › Rapprochement)</button></div>'
+      + (B.length ? '<table class="data-table">' + th(['Compte', 'Libellé', 'Solde comptable', 'Lignes de relevé', 'Dernier rapprochement']) + '<tbody>' + B.map(function (x) { return '<tr><td>' + E(x.code) + '</td><td>' + E(x.label) + '</td><td>' + F(x.solde) + ' F</td><td style="color:' + (x.nbReleves ? '#10B981' : '#EF4444') + ';">' + x.nbReleves + '</td><td>' + E(x.dernier || 'jamais') + '</td></tr>'; }).join('') + '</tbody></table>' : vide);
+  } else if (o === 'separation') {
+    var S = btCtlSeparation();
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Lignes soumises et validées par la même personne. Une autre personne habilitée peut les contre-valider.</div>'
+      + (S.length ? '<table class="data-table">' + th(['Type', 'Ligne', 'Montant', 'Soumis et validé par', '']) + '<tbody>' + S.map(function (x) { return '<tr><td>' + x.type + '</td><td>' + E(x.lib) + '</td><td>' + F(x.montant) + ' F</td><td>' + E(x.par) + '</td><td>' + (_memeActeur(x.par) ? '<span style="font-size:11px;color:var(--blanc-dim);">Autre personne requise</span>' : '<button class="btn btn-primary btn-sm" onclick="btContreValider(\'' + x.type + '\',\'' + E(x.id) + '\')">Contre-valider</button>') + '</td></tr>'; }).join('') + '</tbody></table>' : vide);
+  } else if (o === 'depassements') {
+    var P = btCtlDepassements();
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Budget validé comparé aux charges comptabilisées de l\'exercice, tous circuits confondus. « Hors circuit » = réalisé non couvert par une fiche d\'engagement validée.</div>'
+      + (P.length ? '<table class="data-table">' + th(['Ligne', 'Budget', 'Engagé (fiches)', 'Réalisé comptable', 'Hors circuit', 'Taux']) + '<tbody>' + P.map(function (x) { return '<tr><td>' + E(x.b.compte) + ' ' + E(x.b.libelle || '') + '</td><td>' + F(x.budget) + ' F</td><td>' + F(x.engage) + ' F</td><td>' + F(x.realise) + ' F</td><td>' + F(x.horsCircuit) + ' F</td><td style="font-weight:700;color:' + (x.taux > 100 ? '#EF4444' : x.taux >= 80 ? '#F59E0B' : '#10B981') + ';">' + x.taux + ' %</td></tr>'; }).join('') + '</tbody></table>' : '<div style="padding:12px 0;">Aucun budget validé.</div>');
+  } else {
+    var Br = btCtlBrouillons();
+    h += '<div style="font-size:12px;color:var(--blanc-dim);margin-bottom:8px;">Lignes jamais soumises. Soumettez-les à la validation ou supprimez-les.</div>' + (Br.length ? '<div style="margin-bottom:8px;"><button class="btn btn-primary btn-sm" onclick="btBrouillonsSoumettre()">📤 Soumettre les ' + Br.length + ' ligne(s)</button></div>' : '')
+      + (Br.length ? '<table class="data-table">' + th(['Compte', 'Libellé', 'Exercice', 'Montant', 'Âge', '']) + '<tbody>' + Br.slice(0, CAP).map(function (x) { return '<tr><td>' + E(x.b.compte) + '</td><td>' + E(x.b.libelle || '') + '</td><td>' + E(x.b.exercice) + '</td><td>' + F(x.b.montant) + ' F</td><td>' + x.age + ' j</td><td><button class="btn btn-secondary btn-sm" onclick="budgetPrevisionnelSoumettre(\'' + E(x.b.id) + '\').then(btCtlRender)">Soumettre</button> <button class="btn btn-warning btn-sm" onclick="budgetPrevisionnelSupprimer(\'' + E(x.b.id) + '\').then(btCtlRender)">Supprimer</button></td></tr>'; }).join('') + '</tbody></table>' : vide);
+  }
+  box.innerHTML = h;
+}
+
 /* ── Budget prévisionnel : brouillon (chef de division) → soumis → valide/rejete (DG/habilité) ── */
 async function budgetPrevisionnelSauver(champs) {
   /* champs = { id, ligne_compte, compte, division_id, exercice, montant, libelle }
@@ -131095,6 +131238,7 @@ async function budgetPrevisionnelValider(id) {
   if (!exigerDroit('Budget', 'v', 'la validation de ce budget prévisionnel')) return;
   if (b.statut !== 'soumis') { toast('Seul un budget soumis peut être validé.', 'error'); return; }
   if (!exigerPlafond(b.montant, 'La validation de ce budget prévisionnel')) return;
+  if (_memeActeur(b.soumis_par)) { toast('⛔ Séparation des tâches : vous avez soumis ce budget, un autre responsable doit le valider.', 'error', 7000); return; }
   b.statut = 'valide'; b.valide_par = (APP.currentUser&&APP.currentUser.nom)||'—'; b.valide_le = new Date().toISOString(); b._modifie = new Date().toISOString();
   await dbPut('caisse_budgets', b); if (typeof syncToSupabase==='function') syncToSupabase('pi_caisse_budgets', b);
   toast('✅ Budget prévisionnel validé — la ligne est maintenant active.', 'success');
@@ -131178,6 +131322,7 @@ async function daValider(id) {
   if (!exigerDroit('Budget', 'v', 'la validation de cette fiche d\'engagement de dépense')) return;
   if (d.statut !== 'soumise') { toast('Seule une fiche soumise peut être validée.', 'error'); return; }
   if (!exigerPlafond(d.montant, 'La validation de cette fiche d\'engagement de dépense')) return;
+  if (_memeActeur(d.soumis_par)) { toast('⛔ Séparation des tâches : vous avez soumis cette fiche, un autre responsable doit la valider.', 'error', 7000); return; }
   var dispo = budgetDisponible(d.compte, d.division_id, d.exercice, d.id);
   if (d.montant > dispo) {
     toast('🔒 Disponible insuffisant sur la ligne ' + d.compte + ' (' + fmtF(dispo) + ' F disponible, ' + fmtF(d.montant) + ' F demandé). Faites un transfert vers cette ligne avant de valider.', 'error');
@@ -163889,6 +164034,14 @@ goTo = function(page) {
     <div class="modal-header"><h3>🔎 Contrôles Ventes</h3><button class="btn btn-secondary btn-icon" onclick="closeModal('modal-ventes-ctl')">✕</button></div>
     <div class="modal-body"><div id="ventesctl-corps"></div></div>
     <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('modal-ventes-ctl')">Fermer</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-bt-ctl">
+  <div class="modal" style="max-width:1100px;width:96vw;">
+    <div class="modal-header"><h3>🔎 Contrôles Budget et Trésorerie</h3><button class="btn btn-secondary btn-icon" onclick="closeModal('modal-bt-ctl')">✕</button></div>
+    <div class="modal-body"><div id="btctl-corps"></div></div>
+    <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('modal-bt-ctl')">Fermer</button></div>
   </div>
 </div>
 
