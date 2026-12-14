@@ -80778,6 +80778,17 @@ async function saveApporteur() {
   var id = APP.editingId || uid();
   var anc = APP.editingId ? DATA.apporteurs.find(function(a){return a.id===id;}) : null;
 
+  /* Doublon : le portail identifie l'apporteur par téléphone ou email ; deux fiches identiques brouillent la connexion et les commissions.
+     Contrôle à la création ou quand le téléphone / l'email change (une ancienne fiche en doublon reste modifiable). */
+  var _chiffres = function (x) { return String(x || '').replace(/\D/g, ''); };
+  var _telN = _chiffres(tel), _mailN = gv('ap-email').toLowerCase();
+  var _telChange = !anc || _chiffres(anc.tel) !== _telN, _mailChange = !anc || String(anc.email || '').trim().toLowerCase() !== _mailN;
+  var _dbl = (DATA.apporteurs || []).find(function (a) {
+    if (a.id === id) return false;
+    return (_telChange && _telN && _chiffres(a.tel) === _telN) || (_mailChange && _mailN && String(a.email || '').trim().toLowerCase() === _mailN);
+  });
+  if (_dbl) { toast('⛔ Un apporteur existe déjà avec ce ' + ((_telChange && _telN && _chiffres(_dbl.tel) === _telN) ? 'téléphone' : 'email') + ' : ' + ((_dbl.prenoms ? _dbl.prenoms + ' ' : '') + _dbl.nom) + '.', 'error', 8000); return; }
+
   // Récupérer programmes sélectionnés
   var progSel = document.getElementById('ap-programmes');
   var programmes = progSel ? Array.from(progSel.selectedOptions).map(function(o){return o.value;}) : [];
@@ -80836,6 +80847,23 @@ async function saveApporteur() {
 async function deleteApporteur(id) {
   var ap = DATA.apporteurs.find(function(a){return a.id===id;});
   if (!ap) return;
+  /* Pas de suppression qui orpheline des commissions à payer ou des dossiers : désactivation proposée à la place. */
+  var dues = (DATA.commissions || []).filter(function (c) { return c.apporteur_id === id && c.statut === 'a_payer'; });
+  var dossiers = (DATA.clients || []).filter(function (c) { return c.apporteur_id === id; });
+  if (dues.length) {
+    var totDu = dues.reduce(function (t, c) { return t + (parseFloat(c.montant_comm) || 0); }, 0);
+    toast('⛔ Suppression impossible : ' + dues.length + ' commission(s) à payer (' + fmtF(totDu) + ' F) pour cet apporteur. Réglez-les ou annulez-les d\'abord.', 'error', 9000);
+    return;
+  }
+  if (dossiers.length) {
+    if (confirm('Cet apporteur est rattaché à ' + dossiers.length + ' dossier(s) souscripteur : le supprimer laisserait ces dossiers sans apporteur.\n\nLe DÉSACTIVER à la place (historique et commissions conservés) ?')) {
+      ap.statut = 'resilie'; await dbPut('apporteurs', ap);
+      if (typeof syncToSupabase === 'function') syncToSupabase('pi_apporteurs', ap);
+      populateApporteursPartout(); renderApporteurs(); buildKPIsApporteurs();
+      toast('Apporteur désactivé.', 'success');
+    }
+    return;
+  }
   if (!confirm('Supprimer l\'apporteur '+ap.prenoms+' '+ap.nom+' ?')) return;
   if (await deleteRecord('apporteurs', id) === false) return;
   populateApporteursPartout();
