@@ -27822,6 +27822,11 @@ async function deleteRecord(store, id, opts) {
     var _ecrVis = (DATA.ecritures || []).find(function(x){ return x.id === id; });
     if (_ecrVis && ecrEstValidee(_ecrVis)) { ecrVerrouVisa(_ecrVis, 'suppression'); return false; }
   }
+  /* Une écriture pointée au relevé bancaire ne se supprime pas : la ligne de relevé garderait un pointage orphelin. */
+  if (store === 'ecritures' && !opts.forcePointage) {
+    var _pt = (DATA.releves_bank || []).find(function(r){ return r && r.rapproche && r.ecriture_id === id; });
+    if (_pt) { try { if (typeof toast === 'function') toast('🔒 Écriture pointée au relevé bancaire du ' + _pt.date + ' : dépointez la ligne (Comptabilité › Rapprochement) avant de la supprimer.', 'error', 7000); } catch (e) {} return false; }
+  }
   /* Une écriture lettrée ne se supprime pas : la lettre resterait sur la contrepartie (rapprochement orphelin, FEC faux). Délettrer d'abord. */
   if (store === 'ecritures' && !opts.forceLettrage) {
     var _ecrLet = (DATA.ecritures || []).find(function(x){ return x.id === id; });
@@ -85590,8 +85595,9 @@ function renderClotureFEC() {
     +'Rapproche les écritures débit/crédit de même montant sur les comptes clients (411) et fournisseurs (401) pour identifier les soldes réels.'
     +'</div>'
     +'<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" id="lett-exercice-seul"> Exercice seul (sinon : toutes les écritures depuis le dernier bilan d\'ouverture, pour lettrer une facture d\'un exercice non clôturé avec son règlement)</label>'
-    +'<button class="btn btn-secondary" onclick="lettrageAuto('+annee+')">🔗 Lancer le lettrage auto</button>'
+    +'<button class="btn btn-secondary" onclick="lettrageApercu('+annee+')">🔗 Lancer le lettrage auto</button>'
     +' <button class="btn btn-secondary" onclick="etatNonLettres('+annee+')">📋 Postes ouverts</button>'
+    +' <button class="btn btn-secondary" onclick="lettresPosees('+annee+')">🔤 Lettres posées</button>'
     +' <button class="btn btn-secondary" onclick="delettrageAuto('+annee+')">🔓 Délettrer tout</button>'
     +'<div id="lettrage-result" style="margin-top:10px;font-size:12px;"></div>'
     +'</div>'
@@ -85817,71 +85823,181 @@ function _lettItems(annee, cumul) {
 /* Le lettrage porte sur les exercices cumulés sauf si la case « exercice seul » est cochée. */
 function _lettCumul() { var cb = document.getElementById('lett-exercice-seul'); return !(cb && cb.checked); }
 
+/* Ligne d'un exercice clôturé : le lettrage y est figé (FEC clos). */
+function _lettClos(x) { return !!(x && x.e && typeof exerciceEstClos === 'function' && exerciceEstClos(ecrDateNorm(x.e.date), x.e.division)); }
+/* La numérotation repart du plus grand numéro DÉJÀ posé : sinon un second lancement réutilise L250001… pour d'autres lignes (lettres fusionnées au FEC). */
+function _lettProchainIdx(annee) {
+  var pref = 'L' + String(annee).slice(2), idx = 0;
+  (DATA.ecritures || []).forEach(function(e){ ecrLettres(e).forEach(function(v){ if (v.indexOf(pref) === 0 && /^\d+$/.test(v.slice(pref.length))) idx = Math.max(idx, parseInt(v.slice(pref.length), 10)); }); });
+  return idx;
+}
+function _lettCode(annee, idx) { return 'L' + String(annee).slice(2) + String(idx).padStart(4, '0'); }
+function _lettEcrituresDeLettre(code) { return (DATA.ecritures || []).filter(function(e){ return ecrLettres(e).indexOf(code) >= 0; }); }
+function _lettNbLignes(code) {
+  var n = 0;
+  _lettEcrituresDeLettre(code).forEach(function(e){ ecrLignes(e).forEach(function(l, li){ if (_lettRacine(l.compte) && _lettGet(e, li) === code) n++; }); });
+  return n;
+}
+function _lettRetirer(code, list) {
+  list.forEach(function(e){
+    if (e.lettrage === code) delete e.lettrage;
+    (Array.isArray(e.lignes) ? e.lignes : []).forEach(function(l){ if (l && l.lettrage === code) { delete l.lettrage; delete l.lettrage_le; } });
+    var reste = (Array.isArray(e.lignes) ? e.lignes : []).filter(function(l){ return l && l.lettrage; })[0];
+    if (reste && !e.lettrage) e.lettrage = reste.lettrage;   /* repère d'écriture pour les vues anciennes */
+  });
+}
+async function _lettPersister(map) {
+  var ids = Object.keys(map);
+  for (var i = 0; i < ids.length; i++) {
+    await dbPut('ecritures', map[ids[i]]);
+    if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', map[ids[i]]);
+  }
+}
+/* Propositions de lettrage (sans rien écrire) : correspondances exactes 1 pour 1, puis reliquat de solde nul, par tiers identifié.
+   Les lignes sans tiers identifié (risque de rapprocher des clients différents) et celles d'un exercice clôturé sont écartées. */
+function _lettPropositions(annee) {
+  var tous = _lettItems(annee, _lettCumul()).filter(function(x){ return !x.lettre; }), nbClos = 0, ouverts = [];
+  tous.forEach(function(x){ if (_lettClos(x)) nbClos++; else ouverts.push(x); });
+  var items = ouverts.filter(function(x){ return !x.sansTiers; }), nbSansTiers = ouverts.length - items.length;
+  var groupes = {}, props = [];
+  items.forEach(function(x){ (groupes[x.rac + '§' + x.tiers] = groupes[x.rac + '§' + x.tiers] || []).push(x); });
+  Object.keys(groupes).forEach(function(k){
+    var g = groupes[k], pris = [];
+    var tri = function(a, b){ return (a.date || '').localeCompare(b.date || ''); };
+    var D = g.filter(function(x){ return x.sens === 'D'; }).sort(tri), C = g.filter(function(x){ return x.sens === 'C'; }).sort(tri);
+    D.forEach(function(d){
+      if (pris.indexOf(d) >= 0) return;
+      var m = C.find(function(c){ return pris.indexOf(c) < 0 && Math.abs(c.mt - d.mt) < 1; });
+      if (!m) return;
+      pris.push(d, m); props.push({ rac: g[0].rac, lignes: [d, m] });
+    });
+    var reste = g.filter(function(x){ return pris.indexOf(x) < 0; });
+    if (reste.length > 1) {
+      var sd = reste.filter(function(x){ return x.sens === 'D'; }).reduce(function(s, x){ return s + x.mt; }, 0);
+      var sc = reste.filter(function(x){ return x.sens === 'C'; }).reduce(function(s, x){ return s + x.mt; }, 0);
+      if (Math.abs(sd - sc) < 1 && sd > 0) props.push({ rac: g[0].rac, lignes: reste });
+    }
+  });
+  return { props: props, nbSansTiers: nbSansTiers, nbClos: nbClos };
+}
+function _lettNotes(P) {
+  return (P.nbSansTiers ? '<div style="color:var(--or);margin-top:4px;">⚠️ ' + P.nbSansTiers + ' ligne(s) sans tiers identifié non lettrée(s) automatiquement : renseignez le tiers de la pièce ou lettrez-les à la main (Postes ouverts › cliquer le poste).</div>' : '')
+    + (P.nbClos ? '<div style="color:var(--blanc-dim);margin-top:4px;">🔒 ' + P.nbClos + ' ligne(s) d\'un exercice clôturé ignorée(s) : le lettrage y est figé.</div>' : '');
+}
+/* Aperçu : rien n'est écrit tant que l'utilisateur ne confirme pas. */
+function lettrageApercu(annee) {
+  var el = document.getElementById('lettrage-result');
+  var P = _lettPropositions(annee);
+  if (!P.props.length) { if (el) el.innerHTML = '<span style="color:var(--blanc-dim);">Aucun rapprochement possible sur ce périmètre.</span>' + _lettNotes(P); return; }
+  var nbL = P.props.reduce(function(s, p){ return s + p.lignes.length; }, 0);
+  var rows = P.props.slice(0, 100).map(function(p){
+    var d = p.lignes.filter(function(x){ return x.sens === 'D'; }).reduce(function(s, x){ return s + x.mt; }, 0);
+    return '<tr><td style="font-family:monospace;font-size:11px;">' + escHtml(p.rac) + '</td><td style="font-size:11.5px;">' + escHtml(_lettTiersAffiche(p.lignes[0])) + '</td><td style="text-align:center;">' + p.lignes.length + '</td><td style="font-size:11px;">' + escHtml(p.lignes.map(function(x){ return x.e.ref || x.e.piece || x.e.id; }).join(' · ').slice(0, 80)) + '</td><td style="text-align:right;">' + fmtF(d) + '</td></tr>';
+  }).join('');
+  if (el) el.innerHTML = '<div style="font-weight:700;color:var(--or);margin-bottom:4px;">Aperçu : ' + P.props.length + ' lettre(s) sur ' + nbL + ' ligne(s). Rien n\'est encore modifié.</div>'
+    + '<div class="table-wrap"><table><thead><tr><th>Compte</th><th>Tiers</th><th>Lignes</th><th>Pièces</th><th style="text-align:right;">Montant</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+    + (P.props.length > 100 ? '<div style="font-size:11px;color:var(--blanc-dim);">… ' + (P.props.length - 100) + ' autre(s) lettre(s) non affichée(s).</div>' : '')
+    + '<div style="margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="lettrageAuto(' + annee + ')">✅ Poser ces ' + P.props.length + ' lettre(s)</button></div>' + _lettNotes(P);
+}
 async function lettrageAuto(annee) {
   if (!exigerDroit('Comptabilite', 'm', 'le lettrage')) return;
   var el = document.getElementById('lettrage-result');
-  var tous = _lettItems(annee, _lettCumul()).filter(function(x){ return !x.lettre; });
-  /* Lignes sans tiers identifié : jamais lettrées automatiquement (risque de rapprocher des clients différents) ; à traiter à la main. */
-  var items = tous.filter(function(x){ return !x.sansTiers; }), nbSansTiers = tous.length - items.length;
-  var groupes = {};
-  items.forEach(function(x){ (groupes[x.rac + '§' + x.tiers] = groupes[x.rac + '§' + x.tiers] || []).push(x); });
-
-  /* La numérotation repart du plus grand numéro DÉJÀ posé : sinon un second lancement réutilise L250001… pour d'autres lignes (lettres fusionnées au FEC). */
-  var pref = 'L' + String(annee).slice(2), idx = 0, nbLignes = 0, touchees = {};
-  (DATA.ecritures || []).forEach(function(e){ ecrLettres(e).forEach(function(v){ if (v.indexOf(pref) === 0 && /^\d+$/.test(v.slice(pref.length))) idx = Math.max(idx, parseInt(v.slice(pref.length), 10)); }); });
-  var idxDebut = idx;
-  function poser(list, code) {
-    list.forEach(function(x){ _lettSet(x.e, x.li, code); x.lettre = code; touchees[x.e.id] = x.e; nbLignes++; });
-  }
-  Object.keys(groupes).forEach(function(k){
-    var g = groupes[k];
-    var D = g.filter(function(x){ return x.sens === 'D'; }).sort(function(a,b){ return (a.date||'').localeCompare(b.date||''); });
-    var C = g.filter(function(x){ return x.sens === 'C'; }).sort(function(a,b){ return (a.date||'').localeCompare(b.date||''); });
-
-    /* 1) Correspondances exactes 1 pour 1 */
-    D.forEach(function(d){
-      if (d.lettre) return;
-      var m = C.find(function(c){ return !c.lettre && Math.abs(c.mt - d.mt) < 1; });
-      if (!m) return;
-      idx++; poser([d, m], 'L' + String(annee).slice(2) + String(idx).padStart(4, '0'));
-    });
-    /* 2) Reliquat de solde nul : le tiers est soldé globalement → une seule lettre */
-    var reste = g.filter(function(x){ return !x.lettre; });
-    if (reste.length > 1) {
-      var sd = reste.filter(function(x){ return x.sens === 'D'; }).reduce(function(s,x){ return s + x.mt; }, 0);
-      var sc = reste.filter(function(x){ return x.sens === 'C'; }).reduce(function(s,x){ return s + x.mt; }, 0);
-      if (Math.abs(sd - sc) < 1 && sd > 0) { idx++; poser(reste, 'L' + String(annee).slice(2) + String(idx).padStart(4, '0')); }
-    }
+  var P = _lettPropositions(annee), idx = _lettProchainIdx(annee), idxDebut = idx, nbLignes = 0, touchees = {};
+  P.props.forEach(function(p){
+    idx++; var code = _lettCode(annee, idx);
+    p.lignes.forEach(function(x){ _lettSet(x.e, x.li, code); x.lettre = code; touchees[x.e.id] = x.e; nbLignes++; });
   });
-
-  var ids = Object.keys(touchees);
-  for (var i = 0; i < ids.length; i++) {
-    await dbPut('ecritures', touchees[ids[i]]);
-    if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', touchees[ids[i]]);
-  }
-  if (el) el.innerHTML = nbLignes
+  await _lettPersister(touchees);
+  if (el) el.innerHTML = (nbLignes
     ? '<span style="color:var(--vert);">✅ ' + nbLignes + ' ligne(s) lettrée(s) — ' + (idx - idxDebut) + ' lettre(s), rapprochées par tiers.</span>'
-    : '<span style="color:var(--blanc-dim);">Aucun rapprochement possible sur ce périmètre.</span>';
-  if (el && nbSansTiers) el.innerHTML += '<div style="color:var(--or);margin-top:4px;">⚠️ ' + nbSansTiers + ' ligne(s) sans tiers identifié non lettrée(s) automatiquement : renseignez le tiers de la pièce ou lettrez-les à la main.</div>';
+    : '<span style="color:var(--blanc-dim);">Aucun rapprochement possible sur ce périmètre.</span>') + _lettNotes(P);
   toast(nbLignes ? 'Lettrage : ' + (idx - idxDebut) + ' lettre(s) posée(s).' : 'Aucun lettrage possible.', nbLignes ? 'success' : 'info');
   if (typeof rafraichirCompta === 'function') try { rafraichirCompta(); } catch(e){}
 }
 
+/* Délettrage en masse : une lettre se retire toujours EN ENTIER (toutes ses lignes, y compris d'un autre exercice), sinon l'autre
+   exercice garde des lignes lettrées dont le total n'est plus nul. Une lettre qui touche un exercice clôturé est conservée. */
 async function delettrageAuto(annee) {
   if (!exigerDroit('Comptabilite', 'm', 'le délettrage')) return;
   if (typeof exerciceEstClos === 'function' && exerciceEstClos(annee + '-12-31')) { toast('🔒 Exercice ' + annee + ' clôturé : le délettrage en masse est impossible (le FEC est figé).', 'error', 8000); return; }
-  if (!confirm('Retirer TOUTES les lettres de l\'exercice ' + annee + ' ?\n\nLes écritures ne sont pas modifiées, seul le rapprochement est annulé.')) return;
-  var items = _lettItems(annee).filter(function(x){ return x.lettre; });
-  var touchees = {};
-  items.forEach(function(x){ _lettSet(x.e, x.li, ''); delete x.e.lettrage; touchees[x.e.id] = x.e; });
-  var ids = Object.keys(touchees);
-  for (var i = 0; i < ids.length; i++) {
-    await dbPut('ecritures', touchees[ids[i]]);
-    if (typeof syncToSupabase === 'function') syncToSupabase('pi_ecritures', touchees[ids[i]]);
-  }
+  if (!confirm('Retirer TOUTES les lettres de l\'exercice ' + annee + ' ?\n\nUne lettre est retirée en entier, même si une de ses lignes est d\'un autre exercice (sauf exercice clôturé : la lettre est alors conservée).\nLes écritures ne sont pas modifiées, seul le rapprochement est annulé.')) return;
+  var codes = [];
+  _lettItems(annee).forEach(function(x){ if (x.lettre && codes.indexOf(x.lettre) < 0) codes.push(x.lettre); });
+  var touchees = {}, nbLignes = 0, gardees = 0;
+  codes.forEach(function(code){
+    var list = _lettEcrituresDeLettre(code);
+    if (list.some(function(e){ return typeof exerciceEstClos === 'function' && exerciceEstClos(ecrDateNorm(e.date), e.division); })) { gardees++; return; }
+    nbLignes += _lettNbLignes(code);
+    _lettRetirer(code, list);
+    list.forEach(function(e){ touchees[e.id] = e; });
+  });
+  await _lettPersister(touchees);
   var el = document.getElementById('lettrage-result');
-  if (el) el.innerHTML = '<span style="color:var(--or);">🔓 ' + items.length + ' ligne(s) délettrée(s).</span>';
-  toast(items.length + ' ligne(s) délettrée(s).', 'info');
+  var msg = nbLignes + ' ligne(s) délettrée(s)' + (gardees ? ' · ' + gardees + ' lettre(s) conservée(s) : une de leurs lignes est dans un exercice clôturé' : '') + '.';
+  if (el) el.innerHTML = '<span style="color:var(--or);">🔓 ' + escHtml(msg) + '</span>';
+  toast(msg, 'info');
+}
+/* Délettrage d'une seule lettre (action utilisateur confirmée). */
+async function delettrerLettre(code, annee) {
+  if (!exigerDroit('Comptabilite', 'm', 'le délettrage')) return;
+  var list = _lettEcrituresDeLettre(code);
+  if (!list.length) { toast('Lettre ' + code + ' introuvable.', 'error'); return; }
+  if (list.some(function(e){ return typeof exerciceEstClos === 'function' && exerciceEstClos(ecrDateNorm(e.date), e.division); })) { toast('🔒 La lettre ' + code + ' touche un exercice clôturé : délettrage impossible (le FEC est figé).', 'error', 8000); return; }
+  var n = _lettNbLignes(code);
+  if (!confirm('Délettrer ' + code + ' (' + n + ' ligne(s)) ?\n\nLes écritures ne sont pas modifiées, seul le rapprochement est annulé.')) return;
+  _lettRetirer(code, list);
+  var m = {}; list.forEach(function(e){ m[e.id] = e; });
+  await _lettPersister(m);
+  toast('Lettre ' + code + ' retirée (' + n + ' ligne(s)).', 'info');
+  lettresPosees(annee);
+}
+/* Lettres posées sur le périmètre, avec délettrage à l'unité. */
+function lettresPosees(annee) {
+  var el = document.getElementById('lettrage-result');
+  var g = {};
+  _lettItems(annee, _lettCumul()).filter(function(x){ return x.lettre; }).forEach(function(x){
+    var o = g[x.lettre] = g[x.lettre] || { code: x.lettre, n: 0, d: 0, nom: _lettTiersAffiche(x), clos: false };
+    o.n++; if (x.sens === 'D') o.d += x.mt; if (_lettClos(x)) o.clos = true;
+  });
+  var list = Object.keys(g).sort().map(function(k){ return g[k]; });
+  if (!list.length) { if (el) el.innerHTML = '<span style="color:var(--blanc-dim);">Aucune lettre posée sur ce périmètre.</span>'; return; }
+  if (el) el.innerHTML = '<div style="font-weight:700;color:var(--or);margin-bottom:4px;">Lettres posées — ' + list.length + '</div>'
+    + '<div class="table-wrap"><table><thead><tr><th>Lettre</th><th>Tiers</th><th style="text-align:center;">Lignes</th><th style="text-align:right;">Montant</th><th></th></tr></thead><tbody>'
+    + list.slice(0, 200).map(function(o){
+      return '<tr><td style="font-family:monospace;">' + escHtml(o.code) + '</td><td style="font-size:11.5px;">' + escHtml(o.nom) + '</td><td style="text-align:center;">' + o.n + '</td><td style="text-align:right;">' + fmtF(o.d) + '</td><td>'
+        + (o.clos ? '<span title="Exercice clôturé">🔒</span>' : '<button class="btn btn-secondary btn-sm btn-icon" title="Délettrer" onclick="delettrerLettre(' + escHtml(JSON.stringify(o.code)) + ',' + annee + ')">🔓</button>') + '</td></tr>';
+    }).join('') + '</tbody></table></div>' + (list.length > 200 ? '<div style="font-size:11px;color:var(--blanc-dim);">200 premières lettres affichées.</div>' : '');
+}
+/* Lettrage manuel : l'utilisateur coche les lignes d'un poste ; le total débit doit égaler le total crédit. */
+function lettSelectionMaj() {
+  var S = window._lettSel, out = document.getElementById('lett-sel-total'); if (!S || !out) return;
+  var d = 0, c = 0, n = 0;
+  [].forEach.call(document.querySelectorAll('#lett-poste-detail input[data-lett-i]'), function(cb){
+    if (!cb.checked) return; var x = S.shown[parseInt(cb.getAttribute('data-lett-i'), 10)]; if (!x) return;
+    n++; if (x.sens === 'D') d += x.mt; else c += x.mt;
+  });
+  var ok = n >= 2 && d > 0 && c > 0 && Math.abs(d - c) < 1;
+  out.innerHTML = n + ' ligne(s) · Débit ' + fmtF(d) + ' · Crédit ' + fmtF(c) + ' · <strong style="color:' + (ok ? 'var(--vert)' : 'var(--rouge)') + ';">' + (ok ? 'équilibré' : 'écart ' + fmtF(Math.abs(d - c)) + ' FCFA') + '</strong>';
+}
+async function lettrerSelection() {
+  if (!exigerDroit('Comptabilite', 'm', 'le lettrage manuel')) return;
+  var S = window._lettSel; if (!S) return;
+  var sel = [];
+  [].forEach.call(document.querySelectorAll('#lett-poste-detail input[data-lett-i]'), function(cb){ if (cb.checked && S.shown[parseInt(cb.getAttribute('data-lett-i'), 10)]) sel.push(S.shown[parseInt(cb.getAttribute('data-lett-i'), 10)]); });
+  if (sel.length < 2) { toast('Cochez au moins 2 lignes (un débit et un crédit).', 'error'); return; }
+  var d = sel.filter(function(x){ return x.sens === 'D'; }).reduce(function(s, x){ return s + x.mt; }, 0);
+  var c = sel.filter(function(x){ return x.sens === 'C'; }).reduce(function(s, x){ return s + x.mt; }, 0);
+  if (!(d > 0 && c > 0)) { toast('Il faut au moins une ligne au débit et une au crédit.', 'error'); return; }
+  if (Math.abs(d - c) >= 1) { toast('Lettrage refusé : débit ' + fmtF(d) + ' ≠ crédit ' + fmtF(c) + ' (écart ' + fmtF(Math.abs(d - c)) + ' FCFA). Une lettre doit solder les lignes.', 'error', 8000); return; }
+  if (sel.some(function(x){ return x.lettre; })) { toast('Une des lignes est déjà lettrée : actualisez la liste.', 'error'); return; }
+  if (sel.some(_lettClos)) { toast('🔒 Une des lignes est dans un exercice clôturé : lettrage impossible (le FEC est figé).', 'error', 8000); return; }
+  var sans = sel[0].tiers === sel[0].compte;
+  if (!confirm('Lettrer ' + sel.length + ' ligne(s) (' + fmtF(d) + ' FCFA) du compte ' + sel[0].compte + ' ?' + (sans ? '\n\nTiers non identifié sur ces pièces : vous attestez qu\'elles concernent le même tiers.' : '') + '\n\nLes écritures ne sont pas modifiées, seul le rapprochement est posé.')) return;
+  var code = _lettCode(S.annee, _lettProchainIdx(S.annee) + 1), m = {};
+  sel.forEach(function(x){ _lettSet(x.e, x.li, code); m[x.e.id] = x.e; });
+  await _lettPersister(m);
+  toast('Lettre ' + code + ' posée sur ' + sel.length + ' ligne(s).', 'success');
+  etatNonLettres(S.annee);
 }
 
 /* Restes à recouvrer / à payer, par tiers — la finalité métier du lettrage */
@@ -85905,16 +86021,21 @@ function _lettCauseSansTiers(x) {
 function lettPosteDetail(k) {
   var L = (window._lettPostes || {})[k], box = document.getElementById('lett-poste-detail');
   if (!L || !box) return;
-  var cause = L.items[0] && L.items[0].tiers === L.items[0].compte ? '<div style="color:var(--or);font-size:12px;margin-bottom:4px;">Cause probable : ' + escHtml(_lettCauseSansTiers(L.items[0])) + ' Renseignez le tiers sur la pièce (Comptabilité › Écritures › modifier).</div>' : '';
-  box.innerHTML = '<div class="card" style="margin-top:10px;padding:10px 12px;"><div style="font-weight:700;margin-bottom:4px;">Compte ' + escHtml(L.compte) + ' · ' + escHtml(L.nom) + ' — ' + L.items.length + ' ligne(s)' + (L.items.length > 50 ? ' (50 premières)' : '') + '</div>' + cause
-    + '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Sens</th><th style="text-align:right;">Montant</th></tr></thead><tbody>'
-    + L.items.slice().sort(function(a,b){ return String(b.date).localeCompare(String(a.date)); }).slice(0, 50).map(function(x){
-      return '<tr><td>' + escHtml(dateShort(x.date)) + '</td><td style="font-family:monospace;font-size:11px;">' + escHtml(x.e.ref || x.e.piece || x.e.id) + '</td><td style="font-size:11.5px;">' + escHtml(x.e.libelle || '') + '</td><td>' + escHtml(x.sens) + '</td><td style="text-align:right;">' + fmtF(x.mt) + '</td></tr>';
-    }).join('') + '</tbody></table></div></div>';
+  var shown = L.items.slice().sort(function(a,b){ return String(b.date).localeCompare(String(a.date)); }).slice(0, 200);
+  window._lettSel = { k: k, annee: window._lettAnnee, shown: shown };
+  var cause = L.items[0] && L.items[0].tiers === L.items[0].compte ? '<div style="color:var(--or);font-size:12px;margin-bottom:4px;">Cause probable : ' + escHtml(_lettCauseSansTiers(L.items[0])) + ' Renseignez le tiers sur la pièce (Comptabilité › Écritures › modifier), ou lettrez à la main les lignes qui se soldent.</div>' : '';
+  box.innerHTML = '<div class="card" style="margin-top:10px;padding:10px 12px;"><div style="font-weight:700;margin-bottom:4px;">Compte ' + escHtml(L.compte) + ' · ' + escHtml(L.nom) + ' — ' + L.items.length + ' ligne(s)' + (L.items.length > 200 ? ' (200 premières)' : '') + '</div>' + cause
+    + '<div class="table-wrap"><table><thead><tr><th></th><th>Date</th><th>Pièce</th><th>Libellé</th><th>Sens</th><th style="text-align:right;">Montant</th></tr></thead><tbody>'
+    + shown.map(function(x, i){
+      return '<tr><td><input type="checkbox" data-lett-i="' + i + '" onchange="lettSelectionMaj()"></td><td>' + escHtml(dateShort(x.date)) + '</td><td style="font-family:monospace;font-size:11px;">' + escHtml(x.e.ref || x.e.piece || x.e.id) + '</td><td style="font-size:11.5px;">' + escHtml(x.e.libelle || '') + '</td><td>' + escHtml(x.sens) + '</td><td style="text-align:right;">' + fmtF(x.mt) + '</td></tr>';
+    }).join('') + '</tbody></table></div>'
+    + '<div style="margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><button class="btn btn-secondary btn-sm" onclick="lettrerSelection()">🔗 Lettrer la sélection</button><span id="lett-sel-total" style="font-size:12px;"></span></div></div>';
+  lettSelectionMaj();
   box.scrollIntoView && box.scrollIntoView({ block: 'nearest' });
 }
 function etatNonLettres(annee) {
   var el = document.getElementById('lettrage-result');
+  window._lettAnnee = annee;
   var items = _lettItems(annee, _lettCumul()).filter(function(x){ return !x.lettre; });
   var seulSans = !!(document.getElementById('lett-sans-tiers') || {}).checked;
   if (!items.length) { if (el) el.innerHTML = '<span style="color:var(--vert);">✅ Aucun poste ouvert : tous les comptes tiers sont soldés.</span>'; return; }
@@ -88421,6 +88542,19 @@ function relevePourCompte(r, compte) {
   var b = String(r.banque), c = String(compte);
   return b.indexOf(c) === 0 || c.indexOf(b) === 0;
 }
+/* Un rapprochement validé fige les pointages de sa période : pour les modifier, le supprimer dans l'historique (= le rouvrir). */
+function _rapprochVerrouille(mois, banque) {
+  return (DATA.rapprochements || []).some(function(p){ return p.periode === mois && (!p.banque || relevePourCompte({ banque: banque }, p.banque)); });
+}
+function _releveVerrouille(r, silencieux) {
+  var v = !!r && _rapprochVerrouille(r.mois, r.banque);
+  if (v && !silencieux) toast('🔒 Rapprochement ' + r.mois + ' validé : supprimez-le dans l\'historique pour modifier ses pointages.', 'error', 7000);
+  return v;
+}
+/* Nature probable d'une ligne de relevé d'après son libellé (frais et commissions bancaires), pour proposer la régularisation. */
+function releveTypeDepuisLibelle(libelle, debit) {
+  return (debit > 0 && /frais|agios?|tenue de compte|cotisation carte|commission (?:bancaire|de (?:mouvement|tenue|virement|change)|sur (?:mouvement|virement|op))|\bcom\.? (?:mvt|virement|tenue)|tva sur (?:frais|com)/i.test(String(libelle || ''))) ? 'frais_banque' : 'divers';
+}
 /* Écritures déjà pointées par une ligne de relevé (une écriture ne se pointe qu'une fois). */
 function ecrituresDejaPointees(sauf) {
   var s = {};
@@ -88433,15 +88567,16 @@ function rapprochAutoScore(){
   if (!exigerDroit('Comptabilite', 'm', 'le rapprochement bancaire')) return;
   var mois=(document.getElementById('rapproch-periode')||{}).value||'';
   var compte=(document.getElementById('rapproch-compte')||{}).value||'';
-  var releves=DATA.releves_bank.filter(function(r){ return !r.rapproche && (!mois||r.mois===mois) && relevePourCompte(r, compte); });
+  if (mois && _rapprochVerrouille(mois, compte)) { toast('🔒 Rapprochement ' + mois + ' validé : supprimez-le dans l\'historique pour le refaire.', 'error', 7000); return; }
+  var releves=DATA.releves_bank.filter(function(r){ return !r.rapproche && (!mois||r.mois===mois) && relevePourCompte(r, compte) && !_releveVerrouille(r, true); });
   var _dejaP = ecrituresDejaPointees();
-  var ecritures=getEcrituresBanque(mois, compte).filter(function(e){ return !e._rapproche && !_dejaP[e.id]; });
-  var pris={}, matched=0;
+  var ecritures=getEcrituresBanque(mois, compte, 10).filter(function(e){ return !e._rapproche && !_dejaP[e.id]; });
+  var pris={}, matched=0, ambigus=0;
   releves.forEach(function(r){
     var montantR=r.credit>0?r.credit:r.debit;
     var rIsDebit=r.debit>0;
     var rDate=new Date(r.date);
-    var best=null, bestScore=0;
+    var best=null, bestScore=0, secondScore=0;
     ecritures.forEach(function(e){
       if(pris[e.id]) return;
       /* Le SENS est obligatoire : relevé crédit (entrée banque) ↔ écriture débit trésorerie ; relevé débit ↔ crédit tréso. */
@@ -88452,15 +88587,16 @@ function rapprochAutoScore(){
       var dd=Math.abs((rDate-new Date(e.date||''))/(864e5));
       if(dd>10) return;
       var score=0;
-      score += diff===0?50:(diff<=100?40:25);
+      score += diff<0.5?50:(diff<=100?40:25);
       score += dd<=1?25:(dd<=3?18:(dd<=5?10:4));
       var refMatch=r.ref&&e.ref&&(String(r.ref).indexOf(e.ref)>=0||String(e.ref).indexOf(r.ref)>=0);
       if(refMatch) score+=25;
-      var sensOk=(rIsDebit && e._tresoIsDebit===false)||(!rIsDebit && e._tresoIsDebit===true);
-      if(sensOk) score+=10;
-      if(score>bestScore){ bestScore=score; best=e; }
+      if(score>bestScore){ secondScore=bestScore; bestScore=score; best=e; }
+      else if(score>secondScore){ secondScore=score; }
     });
-    if(best && bestScore>=55){
+    /* Deux candidats de même score (ex. loyer identique chaque mois) : on ne devine pas, la ligne reste à pointer à la main. */
+    if(best && bestScore>=45 && secondScore===bestScore){ ambigus++; best=null; }
+    if(best && bestScore>=45){
       r.rapproche=true; r.ecriture_id=best.id; best._rapproche=true; pris[best.id]=true; matched++;
       dbPut('releves_bank', r);
       if(typeof syncToSupabase==='function') syncToSupabase('pi_releves_bank', r);
@@ -88470,7 +88606,7 @@ function rapprochAutoScore(){
   if(typeof buildRapprochement==='function') buildRapprochement();
   if(typeof buildRapprochKPIs==='function') buildRapprochKPIs();
   if(typeof renderReleveTable==='function') renderReleveTable();
-  toast('⚡ Rapprochement pondéré : '+matched+' ligne(s) appariée(s).','success');
+  toast('⚡ Rapprochement pondéré : '+matched+' ligne(s) appariée(s).'+(ambigus?' '+ambigus+' ligne(s) ambiguë(s) (candidats à égalité) à pointer avec 🔗.':''),'success');
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -91167,12 +91303,14 @@ function portalImprimerCertificat(dossierId){
 }
 
 async function saveReleveBank() {
+  if (!exigerDroit('Comptabilite', 'c', 'une ligne de relevé bancaire')) return;
   var date = document.getElementById('rb-date').value;
   var mois = document.getElementById('rb-mois').value;
   var credit = parseFloat(document.getElementById('rb-credit').value)||0;
   var debit  = parseFloat(document.getElementById('rb-debit').value)||0;
   if (!date) { toast('La date est obligatoire.','error'); return; }
   if (credit===0 && debit===0) { toast('Saisissez un montant (débit ou crédit).','error'); return; }
+  if (_rapprochVerrouille(mois || date.slice(0,7), document.getElementById('rb-banque').value)) { toast('🔒 Rapprochement ' + (mois || date.slice(0,7)) + ' validé : supprimez-le dans l\'historique pour ajouter des lignes.', 'error', 7000); return; }
 
   var ligne = {
     id: 'rb_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),
@@ -91184,7 +91322,7 @@ async function saveReleveBank() {
     debit:    debit,
     credit:   credit,
     mode:     document.getElementById('rb-mode').value,
-    type_op:  document.getElementById('rb-type').value,
+    type_op:  document.getElementById('rb-type').value || releveTypeDepuisLibelle(document.getElementById('rb-libelle').value, debit),
     rapproche: false,
     ecriture_id: null,
     created_at: new Date().toISOString().slice(0,10),
@@ -91275,23 +91413,30 @@ function renderReleveTable() {
 }
 
 async function deleteReleveLigne(id) {
+  var _rl = (DATA.releves_bank || []).find(function(x){ return x.id === id; });
+  if (_rl && _releveVerrouille(_rl)) return;
+  if (_rl && _rl.rapproche) { toast('Cette ligne est pointée : dépointez-la d\'abord (case « Rapproché »).', 'error', 6000); return; }
   if (await deleteRecord('releves_bank', id) === false) return;
   renderReleveTable(); buildRapprochKPIs();
   toast('Ligne supprimée.','info');
 }
 
 function clearReleveConfirm() {
-  if (!confirm('Vider toutes les lignes du relevé bancaire ? Action irréversible.')) return;
-  DATA.releves_bank = [];
+  if (!exigerDroit('Comptabilite', 's', 'les lignes du relevé bancaire')) return;
+  /* On ne vide que les lignes NON pointées et hors rapprochement validé : un pointage ne disparaît jamais en masse. */
+  var cibles = (DATA.releves_bank || []).filter(function(r){ return !r.rapproche && !_releveVerrouille(r, true); });
+  var gardees = (DATA.releves_bank || []).length - cibles.length;
+  if (!cibles.length) { toast('Aucune ligne à supprimer (les lignes pointées ou d\'un rapprochement validé sont conservées).', 'info'); return; }
+  if (!confirm('Supprimer ' + cibles.length + ' ligne(s) de relevé non pointée(s) ?' + (gardees ? '\n' + gardees + ' ligne(s) pointée(s) ou verrouillée(s) seront conservées.' : '') + '\n\nAction irréversible.')) return;
   (async function(){
-    var all = await dbGetAll('releves_bank');
-    for (var i=0;i<all.length;i++) {
-      if (typeof deleteRecord === 'function') await deleteRecord('releves_bank', all[i].id, { skipIntegrity:true });
-      else await dbDelete('releves_bank',all[i].id);
+    for (var i = 0; i < cibles.length; i++) {
+      if (typeof deleteRecord === 'function') await deleteRecord('releves_bank', cibles[i].id, { skipIntegrity:true });
+      else await dbDelete('releves_bank', cibles[i].id);
     }
+    DATA.releves_bank = (DATA.releves_bank || []).filter(function(r){ return cibles.indexOf(r) < 0; });
+    renderReleveTable(); buildRapprochKPIs();
+    toast(cibles.length + ' ligne(s) supprimée(s).' + (gardees ? ' ' + gardees + ' conservée(s).' : ''), 'info');
   })();
-  renderReleveTable(); buildRapprochKPIs();
-  toast('Relevé vidé.','info');
 }
 
 /* ─── Rapprochement automatique ─────────────────────── */
@@ -91307,10 +91452,19 @@ function _estCompteTresorerie(code){
   return code.charAt(0)==='5';
 }
 
-function getEcrituresBanque(mois, compte) {
+/* Bornes ISO d'un mois « AAAA-MM », élargies de `marge` jours de chaque côté. */
+function _moisBornes(mois, marge) {
+  var p = String(mois).split('-'), y = parseInt(p[0], 10), m = parseInt(p[1], 10), g = marge || 0;
+  return [new Date(Date.UTC(y, m - 1, 1 - g)).toISOString().slice(0, 10), new Date(Date.UTC(y, m, g)).toISOString().slice(0, 10)];
+}
+/* marge (jours) : pour PROPOSER des rapprochements, on regarde aussi les écritures voisines du mois (chèque comptabilisé fin de mois,
+   encaissé début du mois suivant). L'affichage et les soldes restent sur le mois strict. */
+function getEcrituresBanque(mois, compte, marge) {
   var _dvB = ((typeof _comptaDivisionFilter === 'function') ? _comptaDivisionFilter() : ''), _anB = ((document.getElementById('filter-annee-compta') || {}).value) || '';
+  var _bn = (mois && marge) ? _moisBornes(mois, marge) : null;
   return (DATA.ecritures||[]).filter(function(e){
     if (!ecrDansDivision(e, _dvB)) return false;
+    if (_bn) { var d = String(e.date || '').slice(0, 10); return d >= _bn[0] && d <= _bn[1]; }
     if (!mois && _anB && !(e.date||'').startsWith(_anB)) return false;
     return !mois || (e.date||'').startsWith(mois);
   }).map(function(e){
@@ -91336,7 +91490,9 @@ function _tresoInfoEcriture(e, compte) {
   });
   var mD = 0, mC = 0, cpt = '';
   lignesT.forEach(function(l){ cpt = cpt || l.compte; if (l.sens==='D') mD += (parseFloat(l.montant)||0); else mC += (parseFloat(l.montant)||0); });
-  return { has: lignesT.length > 0, montant: mD >= mC ? mD : mC, isDebit: mD >= mC, compte: cpt };
+  /* Mouvement NET : un virement interne 521→522 vu sur « toutes les banques » ne crée ni entrée ni sortie. */
+  var net = mD - mC;
+  return { has: lignesT.length > 0 && Math.abs(net) >= 0.005, montant: Math.abs(net), isDebit: net > 0, compte: cpt };
 }
 
 /* Rafraîchit la vue de rapprochement quand la période ou le compte change
@@ -91386,7 +91542,7 @@ function buildRapprochement() {
   if (tbodyC) {
     var filteredE = ecritures.filter(function(e){
       if (!filtStatut) return true;
-      var isRapp = releves.some(function(r){ return r.ecriture_id===e.id && r.rapproche; });
+      var isRapp = DATA.releves_bank.some(function(r){ return r.ecriture_id===e.id && r.rapproche; });
       if (filtStatut==='rapproche') return isRapp;
       if (filtStatut==='non_rapproche') return !isRapp;
       return true;
@@ -91395,7 +91551,7 @@ function buildRapprochement() {
     tbodyC.innerHTML = filteredE.map(function(e){
       var isDebit = e._tresoIsDebit;
       if(isDebit) totDebitC+=e._tresoMontant; else totCreditC+=e._tresoMontant;
-      var rapproche = releves.some(function(r){ return r.ecriture_id===e.id && r.rapproche; });
+      var rapproche = DATA.releves_bank.some(function(r){ return r.ecriture_id===e.id && r.rapproche; });
       return '<tr>'
         +'<td style="font-size:12px;">'+escHtml(e.date)+'</td>'
         +'<td style="font-family:monospace;font-size:10px;color:var(--or);">'+escHtml(e.ref)+'</td>'
@@ -91434,66 +91590,75 @@ function buildRapprochement() {
   buildSyntheseRapprochement(ecritures, releves, mois);
 }
 
+/* État de rapprochement à fin de mois (méthode standard) :
+   solde relevé + opérations comptabilisées non encore au relevé (encaissements − décaissements en transit)
+   − lignes du relevé non comptabilisées = solde comptable. Le solde comptable est CUMULÉ (tout l'historique), jamais saisi à la main.
+   Reste = écart non justifié (erreur de saisie, opération oubliée, solde initial du relevé faux). */
+function etatRapprochement(mois, compte, soldeInitBank) {
+  var bornes = _moisBornes(mois, 0), debut = bornes[0], fin = bornes[1];
+  var dv = (typeof _comptaDivisionFilter === 'function') ? _comptaDivisionFilter() : '';
+  var releves = (DATA.releves_bank || []).filter(function(r){ return relevePourCompte(r, compte); });
+  var relMois = releves.filter(function(r){ return r.mois === mois; });
+  /* Les opérations antérieures au premier relevé chargé sont déjà dans le solde initial du relevé : on ne les compte pas « en transit ». */
+  var premier = releves.reduce(function(m, r){ var d = String(r.date || '').slice(0, 10); return d && (!m || d < m) ? d : m; }, '');
+  var fenDebut = premier ? _moisBornes(premier.slice(0, 7), 0)[0] : debut;
+  if (premier) fenDebut = new Date(Date.parse(premier) - 10 * 864e5).toISOString().slice(0, 10);
+  var pointees = {};
+  releves.forEach(function(r){ if (r.rapproche && r.ecriture_id && String(r.date || '').slice(0, 10) <= fin) pointees[r.ecriture_id] = true; });
+  var soldeCompta = 0, soldeComptaDebut = 0, transit = 0, nbTransit = 0, mvtD = 0, mvtC = 0;
+  (DATA.ecritures || []).forEach(function(e){
+    if (!ecrDansDivision(e, dv)) return;
+    var d = String(e.date || '').slice(0, 10); if (!d || d > fin) return;
+    var info = _tresoInfoEcriture(e, compte); if (!info.has) return;
+    var net = info.isDebit ? info.montant : -info.montant;
+    soldeCompta += net;
+    if (d < debut) soldeComptaDebut += net; else if (net > 0) mvtD += net; else mvtC += -net;
+    if (!pointees[e.id] && d >= fenDebut) { transit += net; nbTransit++; }
+  });
+  var mvtRel = relMois.reduce(function(s, r){ return s + (r.credit || 0) - (r.debit || 0); }, 0);
+  var relNP = relMois.filter(function(r){ return !r.rapproche; });
+  var relNPnet = relNP.reduce(function(s, r){ return s + (r.credit || 0) - (r.debit || 0); }, 0);
+  var soldeReleve = (soldeInitBank || 0) + mvtRel;
+  var brut = soldeCompta - soldeReleve, justifie = transit - relNPnet;
+  return { soldeCompta: soldeCompta, soldeComptaDebut: soldeComptaDebut, mvtD: mvtD, mvtC: mvtC, soldeReleve: soldeReleve, soldeInitBank: soldeInitBank || 0, mvtRel: mvtRel,
+    transit: transit, nbTransit: nbTransit, relNPnet: relNPnet, nbRelNP: relNP.length, ecartBrut: brut, justifie: justifie, nonJustifie: brut - justifie };
+}
 function buildSyntheseRapprochement(ecritures, releves, mois) {
   var el = document.getElementById('tableau-rapprochement-synthese');
   if (!el) return;
-
-  var soldeinitCompta = parseFloat((document.getElementById('rapproch-solde-initial-compta')||{}).value)||0;
-  var soldeInitBank   = parseFloat((document.getElementById('rapproch-solde-initial-bank')||{}).value)||0;
-
-  var mvtDebitsCompta  = ecritures.filter(function(e){ return e._tresoIsDebit; }).reduce(function(s,e){return s+e._tresoMontant;},0);
-  var mvtCreditsCompta = ecritures.filter(function(e){ return !e._tresoIsDebit; }).reduce(function(s,e){return s+e._tresoMontant;},0);
-  var soldeFinCompta   = soldeinitCompta + mvtDebitsCompta - mvtCreditsCompta;
-
-  var mvtDebitsBank  = releves.reduce(function(s,r){return s+(r.debit||0);},0);
-  var mvtCreditsBank = releves.reduce(function(s,r){return s+(r.credit||0);},0);
-  var soldeFinBank   = soldeInitBank + mvtCreditsBank - mvtDebitsBank;
-
-  var ecart = soldeFinCompta - soldeFinBank;
-
+  var compte = (document.getElementById('rapproch-compte') || {}).value || '';
+  var soldeInitBank = parseFloat((document.getElementById('rapproch-solde-initial-bank') || {}).value) || 0;
+  if (!mois) { el.innerHTML = '<div class="card" style="grid-column:span 2;text-align:center;color:var(--blanc-dim);">Choisissez une période.</div>'; return; }
+  var st = etatRapprochement(mois, compte, soldeInitBank);
+  var inC = document.getElementById('rapproch-solde-initial-compta');
+  if (inC) { inC.value = Math.round(st.soldeComptaDebut); inC.readOnly = true; inC.title = 'Calculé : solde cumulé du compte avant la période (non modifiable).'; }
+  var ok = Math.abs(st.nonJustifie) < 1;
+  var ligne = function(l, v, c){ return '<div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--bord);padding-bottom:5px;"><span style="color:var(--blanc-dim);">' + l + '</span><strong style="color:' + c + ';">' + v + '</strong></div>'; };
   el.innerHTML =
-    '<div class="card" style="border-left:4px solid var(--bleu);">'
-    +'<div class="card-title">📒 Côté Comptabilité (512/571)</div>'
-    +'<div style="display:flex;flex-direction:column;gap:8px;font-size:13px;">'
-    +[
-      ['Solde initial', fmtF(soldeinitCompta)+' FCFA', 'var(--blanc-dim)'],
-      ['+ Entrées (débits 512)', fmtF(mvtDebitsCompta)+' FCFA', 'var(--vert)'],
-      ['− Sorties (crédits 512)', fmtF(mvtCreditsCompta)+' FCFA', 'var(--rouge)'],
-      ['= Solde comptable fin période', fmtF(soldeFinCompta)+' FCFA', 'var(--or)'],
-    ].map(function(r){
-      return '<div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--bord);padding-bottom:5px;">'
-        +'<span style="color:var(--blanc-dim);">'+r[0]+'</span>'
-        +'<strong style="color:'+r[2]+';">'+r[1]+'</strong></div>';
-    }).join('')
-    +'</div></div>'
-
-    +'<div class="card" style="border-left:4px solid var(--vert);">'
-    +'<div class="card-title">🏦 Côté Relevé Bancaire</div>'
-    +'<div style="display:flex;flex-direction:column;gap:8px;font-size:13px;">'
-    +[
-      ['Solde initial relevé', fmtF(soldeInitBank)+' FCFA', 'var(--blanc-dim)'],
-      ['+ Entrées (crédits banque)', fmtF(mvtCreditsBank)+' FCFA', 'var(--vert)'],
-      ['− Sorties (débits banque)', fmtF(mvtDebitsBank)+' FCFA', 'var(--rouge)'],
-      ['= Solde relevé fin période', fmtF(soldeFinBank)+' FCFA', 'var(--or)'],
-    ].map(function(r){
-      return '<div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--bord);padding-bottom:5px;">'
-        +'<span style="color:var(--blanc-dim);">'+r[0]+'</span>'
-        +'<strong style="color:'+r[2]+';">'+r[1]+'</strong></div>';
-    }).join('')
-    +'</div></div>'
-
-    +'<div class="card" style="grid-column:span 2;border:'+(Math.abs(ecart)<1?'2px solid var(--vert)':'2px solid var(--rouge)')+';text-align:center;padding:20px;">'
-    +'<div style="font-size:14px;color:var(--blanc-dim);margin-bottom:8px;">ÉCART (Solde comptable − Solde relevé)</div>'
-    +'<div style="font-size:32px;font-weight:700;color:'+(Math.abs(ecart)<1?'var(--vert)':'var(--rouge)')+';font-family:monospace;">'+fmtF(Math.abs(ecart))+' FCFA</div>'
-    +'<div style="margin-top:8px;font-size:13px;color:'+(Math.abs(ecart)<1?'var(--vert)':'var(--or)')+';">'
-    +(Math.abs(ecart)<1 ? '✅ Rapprochement ÉQUILIBRÉ — Comptes bancaires réconciliés' : '⚠️ Écart à justifier — Vérifiez les opérations en transit, chèques non encaissés, erreurs de saisie')
-    +'</div></div>';
+    '<div class="card" style="border-left:4px solid var(--bleu);"><div class="card-title">📒 Côté Comptabilité (classe 5)</div><div style="display:flex;flex-direction:column;gap:8px;font-size:13px;">'
+    + ligne('Solde au début de période (cumulé)', fmtF(st.soldeComptaDebut) + ' FCFA', 'var(--blanc-dim)')
+    + ligne('+ Entrées (débits du mois)', fmtF(st.mvtD) + ' FCFA', 'var(--vert)')
+    + ligne('− Sorties (crédits du mois)', fmtF(st.mvtC) + ' FCFA', 'var(--rouge)')
+    + ligne('= Solde comptable fin de période', fmtF(st.soldeCompta) + ' FCFA', 'var(--or)') + '</div></div>'
+    + '<div class="card" style="border-left:4px solid var(--vert);"><div class="card-title">🏦 Côté Relevé Bancaire</div><div style="display:flex;flex-direction:column;gap:8px;font-size:13px;">'
+    + ligne('Solde initial du relevé (à saisir)', fmtF(st.soldeInitBank) + ' FCFA', 'var(--blanc-dim)')
+    + ligne('± Mouvements du mois (crédits − débits)', fmtF(st.mvtRel) + ' FCFA', st.mvtRel >= 0 ? 'var(--vert)' : 'var(--rouge)')
+    + ligne('= Solde relevé fin de période', fmtF(st.soldeReleve) + ' FCFA', 'var(--or)') + '</div></div>'
+    + '<div class="card" style="grid-column:span 2;border:2px solid ' + (ok ? 'var(--vert)' : 'var(--rouge)') + ';padding:16px;"><div style="font-size:13px;display:flex;flex-direction:column;gap:6px;">'
+    + ligne('Écart brut (comptable − relevé)', fmtF(st.ecartBrut) + ' FCFA', 'var(--blanc-dim)')
+    + ligne('Justifié : opérations comptabilisées pas encore au relevé (' + st.nbTransit + ')', fmtF(st.transit) + ' FCFA', 'var(--blanc-dim)')
+    + ligne('Justifié : lignes du relevé pas encore comptabilisées (' + st.nbRelNP + ')', fmtF(-st.relNPnet) + ' FCFA', 'var(--blanc-dim)')
+    + '</div><div style="text-align:center;margin-top:10px;font-size:13px;color:var(--blanc-dim);">ÉCART NON JUSTIFIÉ</div>'
+    + '<div style="text-align:center;font-size:30px;font-weight:700;font-family:monospace;color:' + (ok ? 'var(--vert)' : 'var(--rouge)') + ';">' + fmtF(Math.abs(st.nonJustifie)) + ' FCFA</div>'
+    + '<div style="text-align:center;margin-top:6px;font-size:13px;color:' + (ok ? 'var(--vert)' : 'var(--or)') + ';">'
+    + (ok ? '✅ Rapprochement ÉQUILIBRÉ : tout écart est expliqué par des opérations en transit.' : '⚠️ Écart non expliqué : vérifiez le solde initial du relevé, une opération oubliée ou une erreur de montant (onglet Écarts).') + '</div></div>';
 }
 
 function toggleRapprochManuel(type, id, checked) {
   if (!exigerDroit('Comptabilite', 'm', 'le rapprochement bancaire')) { buildRapprochement(); return; }
   if (type==='rel') {
     var r = DATA.releves_bank.find(function(x){return x.id===id;});
+    if (r && _releveVerrouille(r)) { buildRapprochement(); return; }
     if (r) {
       /* On ne peut pas déclarer « rapprochée » une ligne sans l'écriture correspondante : le pointage se fait par le bouton 🔗. */
       if (checked && !r.ecriture_id) { toast('Pour rapprocher cette ligne, liez-la à une écriture avec le bouton 🔗.', 'info'); buildRapprochement(); return; }
@@ -91507,12 +91672,12 @@ function toggleRapprochManuel(type, id, checked) {
 function matchManuel(releveId) {
   if (!exigerDroit('Comptabilite', 'm', 'le rapprochement bancaire')) return;
   var r = DATA.releves_bank.find(function(x){return x.id===releveId;});
-  if (!r) return;
+  if (!r || _releveVerrouille(r)) return;
   var montant = r.credit>0 ? r.credit : r.debit;
   var rIsDebit = r.debit > 0, rDate = new Date(r.date);
   var _dejaP = ecrituresDejaPointees(r.id);
   /* Candidats : même sens (relevé crédit ↔ débit tréso), écriture pas déjà pointée, montant à 2 % près ; le plus proche en montant puis en date. */
-  var matches = getEcrituresBanque(r.mois, r.banque || '').filter(function(e){
+  var matches = getEcrituresBanque(r.mois, r.banque || '', 31).filter(function(e){
     if (_dejaP[e.id]) return false;
     if (!((rIsDebit && e._tresoIsDebit===false)||(!rIsDebit && e._tresoIsDebit===true))) return false;
     return Math.abs(e._tresoMontant - montant) <= montant * 0.02;
@@ -91607,16 +91772,26 @@ async function regulariserEcarts() {
   if (!exigerDroit('Comptabilite', 'c', 'des écritures de frais bancaires')) return;
   var mois = (document.getElementById('rapproch-periode')||{}).value||'';
   var compte = (document.getElementById('rapproch-compte')||{}).value||'';
-  // Régulariser les frais bancaires non comptabilisés (type frais_banque du relevé, côté débit uniquement)
+  /* Frais bancaires non comptabilisés : lignes de relevé au débit, de type frais (saisi ou déduit du libellé), ni pointées ni verrouillées. */
   var frais = DATA.releves_bank.filter(function(r){
-    return !r.rapproche && r.type_op==='frais_banque' && (r.debit||0) > 0 && (!mois||r.mois===mois) && relevePourCompte(r, compte);
+    var type = (r.type_op && r.type_op !== 'divers') ? r.type_op : releveTypeDepuisLibelle(r.libelle, r.debit);
+    return !r.rapproche && type==='frais_banque' && (r.debit||0) > 0 && (!mois||r.mois===mois) && relevePourCompte(r, compte)
+      && !_releveVerrouille(r, true) && !(DATA.ecritures || []).some(function(e){ return e.id === 'ecr_frais_' + r.id; });
   });
-  var count = 0, clos = 0;
-  for (var i=0;i<frais.length;i++) {
-    var f = frais[i];
-    /* Exercice clos : aucune écriture ne peut y être créée. */
-    if (typeof exerciceEstClos === 'function' && exerciceEstClos(f.date)) { clos++; continue; }
-    var cFrais = requireCompteDefaut('frais_bancaires'), cBanque = f.banque||requireCompteDefaut('treso_banque');
+  if (!frais.length) { toast('Aucun frais bancaire à régulariser automatiquement.', 'info'); return; }
+  var cFrais;
+  try { cFrais = requireCompteDefaut('frais_bancaires'); } catch (e) { return; }
+  var clos = frais.filter(function(f){ return typeof exerciceEstClos === 'function' && exerciceEstClos(f.date); });
+  var a_creer = frais.filter(function(f){ return clos.indexOf(f) < 0; });
+  if (!a_creer.length) { toast('🔒 ' + clos.length + ' ligne(s) de frais dans un exercice clôturé : aucune écriture créée.', 'error'); return; }
+  var total = a_creer.reduce(function(s, f){ return s + f.debit; }, 0);
+  if (!confirm('Créer ' + a_creer.length + ' écriture(s) de frais bancaires pour ' + fmtF(total) + ' FCFA ?\n\nDébit ' + cFrais + ' / Crédit compte bancaire du relevé.\n\n'
+    + a_creer.slice(0, 8).map(function(f){ return f.date + '  ' + fmtF(f.debit) + '  ' + String(f.libelle || '').slice(0, 40); }).join('\n') + (a_creer.length > 8 ? '\n… et ' + (a_creer.length - 8) + ' autre(s)' : '')
+    + (clos.length ? '\n\n' + clos.length + ' ligne(s) d\'un exercice clôturé seront ignorées.' : ''))) return;
+  var count = 0;
+  for (var i=0;i<a_creer.length;i++) {
+    var f = a_creer[i];
+    var cBanque = f.banque||requireCompteDefaut('treso_banque');
     var ecr = {
       id: 'ecr_frais_'+f.id,
       ref: 'FRAIS-'+f.date+'-'+String(f.id).slice(-6),
@@ -91641,9 +91816,8 @@ async function regulariserEcarts() {
     if (typeof syncToSupabase==='function') syncToSupabase('pi_releves_bank', f);
     count++;
   }
-  if (count===0) { toast(clos ? ('🔒 ' + clos + ' ligne(s) de frais dans un exercice clôturé : aucune écriture créée.') : 'Aucun frais bancaire à régulariser automatiquement.', clos ? 'error' : 'info'); return; }
   buildRapprochKPIs(); buildEcarts(); renderReleveTable();
-  toast('✅ '+count+' écriture(s) de frais bancaires créée(s) (627 / 512).' + (clos ? ' ' + clos + ' ligne(s) ignorée(s) : exercice clôturé.' : ''),'success');
+  toast('✅ '+count+' écriture(s) de frais bancaires créée(s) (' + cFrais + ' / banque).' + (clos.length ? ' ' + clos.length + ' ligne(s) ignorée(s) : exercice clôturé.' : ''),'success');
 }
 
 async function validerRapprochement() {
@@ -91651,33 +91825,32 @@ async function validerRapprochement() {
   var mois = (document.getElementById('rapproch-periode')||{}).value||'';
   var compte = (document.getElementById('rapproch-compte')||{}).value||'';
   if (!mois) { toast('Sélectionnez une période.','error'); return; }
-
+  var id = 'rapp_' + mois + '_' + compte;
+  if ((DATA.rapprochements || []).some(function(r){ return r.id === id; })) { toast('🔒 Rapprochement ' + mois + ' déjà validé : supprimez-le dans l\'historique pour le refaire.', 'error', 7000); return; }
   var nbRapp  = DATA.releves_bank.filter(function(r){ return r.rapproche && r.mois===mois && relevePourCompte(r, compte); }).length;
   var nbTotal = DATA.releves_bank.filter(function(r){ return r.mois===mois && relevePourCompte(r, compte); }).length;
-  var ecritures = getEcrituresBanque(mois, compte);
-  var soldeCompta = ecritures.reduce(function(s,e){
-    return s + (e._tresoIsDebit ? e._tresoMontant : -e._tresoMontant);
-  },0);
-  var releves = DATA.releves_bank.filter(function(r){return r.mois===mois && relevePourCompte(r, compte);});
-  var soldeReleve = releves.reduce(function(s,r){return s+(r.credit||0)-(r.debit||0);},0);
-
+  var soldeInit = parseFloat((document.getElementById('rapproch-solde-initial-bank')||{}).value) || 0;
+  var st = etatRapprochement(mois, compte, soldeInit);
+  var equilibre = Math.abs(st.nonJustifie) < 1;
+  if (!equilibre && !confirm('Écart NON justifié de ' + fmtF(Math.abs(st.nonJustifie)) + ' FCFA.\n\nArchiver quand même ? Le rapprochement sera marqué « Écart » et ses pointages seront verrouillés (suppression dans l\'historique pour les rouvrir).')) return;
   var rapproch = {
-    id: 'rapp_'+mois+'_'+compte,
+    id: id,
     periode: mois,
     banque: compte,
     date_rapprochement: new Date().toISOString().slice(0,10),
-    solde_compta: soldeCompta,
-    solde_releve: soldeReleve,
-    ecart: soldeCompta - soldeReleve,
+    solde_initial_releve: soldeInit,
+    solde_compta: st.soldeCompta,
+    solde_releve: st.soldeReleve,
+    ecart_brut: st.ecartBrut,
+    justifie: st.justifie,
+    ecart: st.nonJustifie,                 /* écart NON justifié : c'est lui qui décide du statut */
     nb_rapprochees: nbRapp,
     nb_total: nbTotal,
     nb_ecarts: nbTotal - nbRapp,
-    statut: Math.abs(soldeCompta-soldeReleve) < 1 ? 'equilibre' : 'ecart',
+    statut: equilibre ? 'equilibre' : 'ecart',
     created_at: new Date().toISOString().slice(0,10),
   };
-
-  var idx = DATA.rapprochements.findIndex(function(r){return r.id===rapproch.id;});
-  if (idx>=0) DATA.rapprochements[idx]=rapproch; else DATA.rapprochements.push(rapproch);
+  DATA.rapprochements.push(rapproch);
   await dbPut('rapprochements', rapproch);
   if (typeof syncToSupabase==='function') syncToSupabase('pi_rapprochements', rapproch);
 
@@ -91759,7 +91932,7 @@ function importCSVReleve() {
     var startIdx = /date/i.test(lines[0]) ? 1 : 0;
     var existants = {};
     (DATA.releves_bank || []).forEach(function(r){ existants[[r.banque, r.date, r.ref, r.libelle, r.debit || 0, r.credit || 0].join('|')] = true; });
-    var count = 0, ignorees = 0, doublons = 0;
+    var count = 0, ignorees = 0, doublons = 0, verrouilles = 0;
     for (var i=startIdx; i<lines.length; i++) {
       var parts = csvReleveCellules(lines[i], sep);
       if (parts.length < 4) { ignorees++; continue; }
@@ -91768,6 +91941,7 @@ function importCSVReleve() {
       var debit = csvReleveMontant(parts[3]), credit = csvReleveMontant(parts[4]);
       if (credit < 0) { debit = -credit; credit = 0; } else if (debit < 0) { credit = -debit; debit = 0; }   /* montant négatif : sens inversé */
       if (!date || (debit===0&&credit===0)) { ignorees++; continue; }
+      if (_rapprochVerrouille(date.slice(0,7), banque)) { verrouilles++; continue; }
       var cle = [banque, date, ref, libelle, debit, credit].join('|');
       if (existants[cle]) { doublons++; continue; }
       existants[cle] = true;
@@ -91775,7 +91949,7 @@ function importCSVReleve() {
         id:'rb_csv_'+Date.now()+'_'+i,
         banque:banque, mois:date.slice(0,7), date:date,
         ref:ref, libelle:libelle, debit:debit, credit:credit,
-        mode:'virement', type_op:'divers', rapproche:false, ecriture_id:null,
+        mode:'virement', type_op:releveTypeDepuisLibelle(libelle, debit), rapproche:false, ecriture_id:null,
         created_at:new Date().toISOString().slice(0,10),
       };
       DATA.releves_bank.push(ligne);
@@ -91784,7 +91958,7 @@ function importCSVReleve() {
       count++;
     }
     renderReleveTable(); buildRapprochKPIs(); populateRapprochFilters();
-    var detail = (doublons ? ' · ' + doublons + ' doublon(s) ignoré(s)' : '') + (ignorees ? ' · ' + ignorees + ' ligne(s) illisible(s) ignorée(s)' : '');
+    var detail = (doublons ? ' · ' + doublons + ' doublon(s) ignoré(s)' : '') + (ignorees ? ' · ' + ignorees + ' ligne(s) illisible(s) ignorée(s)' : '') + (verrouilles ? ' · ' + verrouilles + ' ligne(s) d\'un rapprochement validé ignorée(s)' : '');
     toast((count ? '✅ ' : '⚠️ ') + count + ' ligne(s) importée(s) depuis le CSV' + detail + '.', count ? 'success' : 'error');
   };
   reader.readAsText(file);
