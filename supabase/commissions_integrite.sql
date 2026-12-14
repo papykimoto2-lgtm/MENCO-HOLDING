@@ -1,5 +1,5 @@
 -- Commissions : garde-fous SERVEUR (validation à l'écriture).
--- NON APPLIQUÉ en production. À tester sur branche Supabase d'abord.
+-- NON APPLIQUÉ en production. Testé sur branche Supabase le 2026-12-14 : 22 cas OK (montant ≤ 0, absent ou texte ; statut inconnu ou absent ; payée sans date ; payée non modifiable ni annulable ; mises à jour neutres ; donnée historique invalide ; suppression non bloquée).
 -- Pourquoi : montant, statut et règlement ne sont contrôlés que dans le navigateur ; un autre poste, une synchronisation
 --            tardive ou un appel direct à l'API les contournent.
 -- Règles (insertion, ou mise à jour qui change montant_comm / statut) :
