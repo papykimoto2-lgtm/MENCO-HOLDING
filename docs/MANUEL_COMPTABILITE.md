@@ -591,3 +591,11 @@ Un bien cédé en interne, cédé à un tiers, en litige ou déjà souscrit n'es
 ## Cession à un partenaire financier
 
 Foncier › Cessions › Nouvelle cession › « Partenaire financier » : choisir la fiche (module Financiers partenaires). Identité (physique ou morale), contact et représentant pré-remplis ; lien `financier_id` conservé sur la cession. Rappel affiché : engagement, versé, cessions déjà conclues.
+
+## Souscripteur : libération d'un lot, suppression, contrôles
+
+- **Retrait d'un lot ou suppression d'un souscripteur** : la vente comptabilisée (produit, reclassement des acomptes, avancement) est supprimée, le lot repasse « disponible » (client, date de vente et de réservation effacés, historique conservé).
+- **Garde de période** : refus si la vente ou un versement est dans une pièce visée ou un exercice clos. Contre-passer d'abord (Comptabilité › Journal), ou résilier pour garder l'historique.
+- **Lot « vendu »** : ne repasse pas « réservé » si sa vente est visée ou en exercice clos.
+- **Contrôles à l'enregistrement** : apport ≤ montant total, durée 1–600 mois, date de souscription non future ; disponibilité des lots (cédé, litige) et date de souscription manquante signalées.
+- **Tiers de la vente** : pour une souscription multi-lots, chaque lot est rattaché à son souscripteur.
