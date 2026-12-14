@@ -1,5 +1,5 @@
 -- Versements : garde-fous SERVEUR (validation à l'écriture), doublonnent les contrôles du navigateur.
--- NON APPLIQUÉ en production. Testé sur branche Supabase le 2026-12-14 : 23 cas OK (montant ≤ 0 ou texte, date future/format/hors bornes/inexistante, type, client inconnu ou absent, exercice clos, ref en double, mises à jour neutres, donnée historique invalide, suppression non bloquée, droits anon/authenticated).
+-- APPLIQUÉ en production le 2026-12-14 (migration versements_integrite). Testé sur branche Supabase le 2026-12-14 : 23 cas OK (montant ≤ 0 ou texte, date future/format/hors bornes/inexistante, type, client inconnu ou absent, exercice clos, ref en double, mises à jour neutres, donnée historique invalide, suppression non bloquée, droits anon/authenticated).
 -- Pourquoi : savePaiement() contrôle montant, date et exercice côté navigateur uniquement. Un autre poste, une
 --            synchronisation tardive ou un appel direct à l'API contournent tout.
 -- Règles (insertion, ou mise à jour qui change montant / date / client / type) :
@@ -13,6 +13,7 @@
 -- Numérotation (V11) : l'index unique pi_versements_ref_unique (ref) existe déjà en production — rien à ajouter.
 -- Contrôle préalable (production, 2026-12-14) : 671 versements, 0 montant ≤ 0, 0 date future/invalide, 0 client orphelin, 0 sans type.
 -- Prérequis : tables pi_versements, pi_clients, pi_params. Idempotent. Aucune donnée modifiée à l'installation.
+-- Vérifié en production : 1 fonction, anon/authenticated sans droit d'exécution, 5 triggers sur pi_versements, 671 versements inchangés.
 -- Retour arrière : drop trigger zz_chk_versement on public.pi_versements; drop function public.chk_versement();
 
 create or replace function public.chk_versement() returns trigger
