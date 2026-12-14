@@ -418,6 +418,23 @@ Avec ≥ 2 divisions, chaque entité a sa séquence continue : `JL-2026-D1-00001
 - Le compte **451 Groupe et associés** (seul compte de liaison du plan interne) est surveillé par défaut. Comptes de détail fournis : **4511** (société mère / holding), **4512** (filiales et sociétés apparentées) ; **585** Virements de fonds (transit). Intérêts : **661** (charge), **761** (produit). Un plan comptable déjà figé par import « remplacer » ne reçoit pas ces comptes : les créer au Paramétrage. Comptes à valider avec l'expert-comptable.
 - Non traité : élimination des marges internes (stocks, cessions d'immobilisations), à saisir en élimination manuelle.
 
+### Cession interne d'une parcelle en stock (Menko SARL → Menko Building)
+
+Fonction serveur `passer_cession_interne_parcelle` (`supabase/intragroupe_cession_parcelle.sql`, **non appliquée** : à jouer sur une copie). Deux pièces miroir en brouillard, atomiques, même `intra_id` que le registre intragroupe.
+
+| Pièce | Écritures |
+|---|---|
+| Cédant (Menko SARL) | D liaison TTC / C **7013** produit HT / C TVA collectée ; D **6031** / C stock **3111** (coût de revient sorti) |
+| Acquéreur (Menko Building) | D **6013** achat HT / D TVA déductible / C liaison TTC ; D stock **3111** / C **6031** (entrée au prix de cession) |
+
+- Le terrain reste **en stock** chez l'acquéreur (promoteur-constructeur) : jamais en classe 22.
+- Prix de marché exigé (parties liées). Prix sous le coût de revient : alerte « justifier le prix ».
+- Refus : divisions identiques, coût de revient absent, compte de la mauvaise classe (stock 3x, variation 603x, produit 70x, achat 60x), TVA sans comptes, date future.
+- **Marge interne** (prix − coût) tracée sur les deux pièces (`intra_marge`) ; vue `v_intragroupe_marge_stock` : à **éliminer en consolidation** tant que le stock n'est pas vendu hors groupe.
+- Contrôle : `v_intragroupe_reciprocite` doit rester vide.
+- Non couvert : droits de mutation et frais de conservation foncière (D7 de la note expert-comptable), encours de construction chez Menko Building (34/734).
+- Comptes (liaison 451x vs 4112/4012, 7013/6013) : à valider avec l'expert-comptable.
+
 ### Versements, frais de souscription et ventes (règles métier)
 
 | Situation | Écriture |
