@@ -553,24 +553,17 @@ Les régularisations saisies avant cette version n'ont pas de division : elles a
 
 ## Parcelle acquise par convention : contrepartie en nature
 
-Les propriétaires cèdent au promoteur une partie de la parcelle (des lots) en échange de la viabilisation de leur part et/ou de lots remis en retour. C'est un échange : le promoteur n'acquiert pas à prix zéro.
+Les propriétaires cèdent des lots au promoteur (l'opérateur reçoit des lots et n'en remet pas) en échange de la viabilisation de leur part. C'est un échange : le promoteur n'acquiert pas à prix zéro.
 
-**Coût d'acquisition des lots reçus** = valeur de ce que le promoteur donne (juste valeur) + prix en numéraire + frais directs (mutation, bornage, notaire).
+**Coût d'acquisition des lots reçus** = valeur de la contrepartie (viabilisation due) + prix en numéraire + frais directs (mutation, bornage, notaire).
 
 | Saisie (Foncier › Parcelle › Financier) | Valeur |
 |---|---|
-| Viabilisation due aux propriétaires | Coût des travaux promis en échange des lots cédés |
-| Lots remis aux propriétaires | Juste valeur (prix de marché), si le promoteur leur en remet en échange |
+| Viabilisation due aux propriétaires | Coût estimé des travaux promis ; à défaut, juste valeur des lots reçus |
 | Justificatif | Obligatoire : convention, expertise ou prix de marché |
 
 **Écriture d'acquisition** (stock ou immobilisation) : débit stock / achat (ou 22) pour le coût total ; crédit contrepartie acquisition pour la part en numéraire ; crédit **contrepartie en nature** (Paramètres › Comptes par défaut, compte 4xx : dette envers les propriétaires) pour la part en nature. Sans compte dédié : repli sur la contrepartie acquisition.
 
-**Exécution de la contrepartie** (fiche parcelle › Financier › « ➕ Constater l'exécution ») : chaque exécution solde le compte 4xx dédié, en brouillon, jusqu'à épuisement du dû.
+**Exécution** (fiche parcelle › Financier › « ➕ Constater l'exécution ») : viabilisation réalisée = D 4xx contrepartie en nature / C 706 (compte « Produit de la viabilisation », Paramètres). Brouillons ; montant ≤ reste dû ; exercice clos ou pièce visée refusés ; annulation (✕) supprime le règlement et son écriture. TVA sur l'échange (livraison à soi-même) : à valider avec l'expert-comptable.
 
-| Exécution | Écriture |
-|---|---|
-| Viabilisation réalisée | D 4xx contrepartie en nature / C 706 (compte « Produit de la viabilisation », Paramètres) |
-| Lots remis (stock) | D 4xx / C 701x produit de cession ; D 603x / C 31xx au coût de revient des lots (vide : égal au montant, marge nulle) |
-| Lots remis (immobilisation) | D 4xx / C 82 ; D 81 / C 22 |
-
-Garde-fous : montant ≤ reste dû, date requise, exercice clos ou pièce visée refusés. Annulation (✕) : supprime le règlement et son écriture. TVA sur l'échange (livraison à soi-même) : à valider avec l'expert-comptable.
+**Surface reçue par l'opérateur** (fiche parcelle › Identification) : pour une parcelle de convention, part cédée par les propriétaires (≤ superficie totale). Vide : surface totale. Elle sert de base au prorata du coût de revient (cession à un tiers, cession interne à une division) et à la surface disponible à la cession.
