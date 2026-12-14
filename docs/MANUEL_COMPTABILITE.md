@@ -565,4 +565,12 @@ Les propriétaires cèdent au promoteur une partie de la parcelle (des lots) en 
 
 **Écriture d'acquisition** (stock ou immobilisation) : débit stock / achat (ou 22) pour le coût total ; crédit contrepartie acquisition pour la part en numéraire ; crédit **contrepartie en nature** (Paramètres › Comptes par défaut, compte 4xx : dette envers les propriétaires) pour la part en nature. Sans compte dédié : repli sur la contrepartie acquisition.
 
-**Exécution de la contrepartie** : la viabilisation réalisée et les lots remis soldent le compte de contrepartie en nature (non automatisé). TVA sur l'échange (livraison à soi-même) : à valider avec l'expert-comptable.
+**Exécution de la contrepartie** (fiche parcelle › Financier › « ➕ Constater l'exécution ») : chaque exécution solde le compte 4xx dédié, en brouillon, jusqu'à épuisement du dû.
+
+| Exécution | Écriture |
+|---|---|
+| Viabilisation réalisée | D 4xx contrepartie en nature / C 706 (compte « Produit de la viabilisation », Paramètres) |
+| Lots remis (stock) | D 4xx / C 701x produit de cession ; D 603x / C 31xx au coût de revient des lots (vide : égal au montant, marge nulle) |
+| Lots remis (immobilisation) | D 4xx / C 82 ; D 81 / C 22 |
+
+Garde-fous : montant ≤ reste dû, date requise, exercice clos ou pièce visée refusés. Annulation (✕) : supprime le règlement et son écriture. TVA sur l'échange (livraison à soi-même) : à valider avec l'expert-comptable.
