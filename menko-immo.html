@@ -39597,9 +39597,33 @@ async function supprimerEcritureVersement(versementId) {
      C 332  (stock terrains)
    Idempotent (id ecr_vente_terrain_<lotId>).
    ══════════════════════════════════════════════════════════════════ */
+/* Prix de vente retenu pour un lot : le montant du CONTRAT du souscripteur (client.montant_total), réparti entre ses lots au prorata
+   des prix catalogue (dernier lot = reste, pour que la somme égale exactement le contrat). Sans contrat chiffré : prix catalogue.
+   Même convention TTC/HT que le prix catalogue du lot (drapeaux terrain_prix_ttc / logement_prix_ttc). */
+function fonPrixVenteLot(lot) {
+  var cat = parseFloat(lot && lot.prix) || 0;
+  var cli = fonClientDuLot(lot);
+  var total = cli ? (parseFloat(cli.montant_total) || 0) : 0;
+  if (!(total > 0)) return { prix: cat, source: 'catalogue', catalogue: cat };
+  var lots = _lotIdsDeClient(cli).map(function (id) { return (DATA.lots || []).find(function (l) { return l.id === id; }); }).filter(Boolean);
+  if (lots.length <= 1) return { prix: total, source: 'contrat', catalogue: cat };
+  var somme = lots.reduce(function (a, l) { return a + (parseFloat(l.prix) || 0); }, 0), reparti = 0, mine = 0;
+  lots.forEach(function (l, i) {
+    var part = (i === lots.length - 1) ? total - reparti : Math.round(somme > 0 ? total * (parseFloat(l.prix) || 0) / somme : total / lots.length);
+    reparti += part; if (l.id === lot.id) mine = part;
+  });
+  return { prix: mine, source: 'contrat', catalogue: cat };
+}
+/* Vente déjà portée par une pièce visée ou un exercice clos : on ne la réécrit pas (l'écart éventuel est signalé). */
+function fonVenteVerrouillee(ecrId, montantNouveau) {
+  var ex = (DATA.ecritures || []).find(function (e) { return e.id === ecrId; });
+  if (!ex || !ecrsVerrouillees([ex])) return null;
+  if (Math.round(montantNouveau) !== Math.round(parseFloat(ex.montant) || 0)) toast('Vente ' + (ex.ref || ecrId) + ' verrouillée (visa ou exercice clos) : écart de ' + fmtF(Math.round(montantNouveau - (parseFloat(ex.montant) || 0))) + ' F avec le contrat. Contre-passez-la pour la corriger.', 'error', 9000);
+  return ex;
+}
 async function comptabiliserVenteTerrain(lot) {
   if (!lot || lot.nature !== 'terrain') return null;
-  var prix = parseFloat(lot.prix) || 0;
+  var _pv = fonPrixVenteLot(lot), prix = _pv.prix;
   if (prix <= 0) return null;
   var cd = (DATA.params && DATA.params.comptes_defaut) || {};
   var cClient  = requireCompteDefaut('client_lots');
@@ -39647,8 +39671,10 @@ async function comptabiliserVenteTerrain(lot) {
     journal: 'VE',
     division: (prog && prog.division_id) || '',
     _auto: 'vente_terrain',
+    prix_source: _pv.source, prix_catalogue: _pv.catalogue,
     created_at: today()
   };
+  var _verT = fonVenteVerrouillee(ecr.id, ttc); if (_verT) return _verT;
   var idx = DATA.ecritures.findIndex(function(e){ return e.id === ecr.id; });
   if (idx >= 0) DATA.ecritures[idx] = ecr; else DATA.ecritures.push(ecr);
   await dbPut('ecritures', ecr);
@@ -39758,7 +39784,7 @@ async function avancementConstater(progId) {
 
 async function comptabiliserVenteLogement(lot) {
   if (!lot || lot.nature === 'terrain') return null;
-  var prix = parseFloat(lot.prix) || 0;
+  var _pv = fonPrixVenteLot(lot), prix = _pv.prix;
   if (prix <= 0) return null;
   var cClient  = requireCompteDefaut('client_lots');
   var cProduit = requireCompteDefaut('vente_lot_produit');
@@ -39809,8 +39835,10 @@ async function comptabiliserVenteLogement(lot) {
     division: (prog && prog.division_id) || '',
     _auto: 'vente_logement',
     methode_produit: avanc ? 'avancement' : 'vente', ht_vente: htL, lot_id: lot.id,
+    prix_source: _pv.source, prix_catalogue: _pv.catalogue,
     created_at: today()
   };
+  var _verL = fonVenteVerrouillee(ecr.id, ttcL); if (_verL) return _verL;
   var idx = DATA.ecritures.findIndex(function(e){ return e.id === ecr.id; });
   if (idx >= 0) DATA.ecritures[idx] = ecr; else DATA.ecritures.push(ecr);
   await dbPut('ecritures', ecr);
