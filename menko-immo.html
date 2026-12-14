@@ -35904,6 +35904,14 @@ async function saveClient() {
   if (_aTel.valide && tel !== (_exTel.tel || '')) tel = _aTel.stockage;
   if (tel2 && _aTel2.valide && tel2 !== (_exTel.tel2 || '')) tel2 = _aTel2.stockage;
 
+  /* KYC : pièce d'identité obligatoire à la création ; en modification, seulement si on la renseigne ; jamais deux fiches avec la même pièce. */
+  var _pNum = ((document.getElementById('c-piece-num') || {}).value || '').trim();
+  var _exPiece = APP.editingId ? (DATA.clients.find(function(x){ return x.id === APP.editingId; }) || {}) : {};
+  if (!APP.editingId && !_pNum) { toast('⚠️ Numéro de pièce d\'identité obligatoire (KYC).', 'error'); return; }
+  if (_pNum && _cdNormPiece(_pNum) !== _cdNormPiece(_exPiece.piece_num)) {
+    var _dupP = DATA.clients.find(function(x){ return x.id !== APP.editingId && _cdNormPiece(x.piece_num) === _cdNormPiece(_pNum); });
+    if (_dupP) { toast('⚠️ Cette pièce est déjà enregistrée pour ' + ((_dupP.prenoms || '') + ' ' + (_dupP.nom || '')).trim() + ' (dossier ' + (_dupP.dossier || '—') + ').', 'error', 9000); return; }
+  }
   // ── Validation : commercial OU apporteur obligatoire ──────────────────────
   var commId = document.getElementById('c-commercial') ? document.getElementById('c-commercial').value : '';
   var apId   = document.getElementById('c-apporteur')  ? document.getElementById('c-apporteur').value  : '';
@@ -36737,7 +36745,11 @@ async function deleteClient(id) {
     var _vDel = fonVerrouLiberation(_lotIdsDeClient(cli), DATA.versements.filter(function(v){ return v.client_id === id; }).map(function(v){ return v.id; }));
     if (_vDel) { alert('Suppression impossible : ' + _vDel + '.\nContre-passez les écritures du souscripteur (Comptabilité › Journal) ; ou résiliez-le pour conserver l\'historique.'); return; }
   }
-  if (!confirm('Supprimer ce souscripteur et tous ses versements ?')) return;
+  /* Les écritures des versements ne s'effacent pas avec la fiche : intangibilité comptable (SYSCOHADA) et piste d'audit. */
+  var _nbVrsCli = DATA.versements.filter(function(v){ return v.client_id === id; }).length;
+  if (_nbVrsCli) { alert('Suppression impossible : ' + _nbVrsCli + ' versement(s) comptabilisé(s) pour ce souscripteur.\n\nSupprimez ou contre-passez d\'abord chaque versement (Paiements), ou résiliez le souscripteur pour conserver l\'historique.'); return; }
+  if ((DATA.commissions || []).some(function(cm){ return cm.client_id === id && cm.statut === 'payee'; })) { alert('Suppression impossible : une commission déjà payée est rattachée à ce souscripteur.\nRésiliez-le pour conserver l\'historique.'); return; }
+  if (!confirm('Supprimer ce souscripteur ?')) return;
   await logAudit('clients', id, 'delete', cli || null, null);
 
   /* [FIX] Ne libérait que cli.lot_id (le lot "principal") — depuis le
@@ -93470,14 +93482,7 @@ var SESSION_SOUSCRIPTEUR = null;
 var SESSION_APPORTEUR = null;
 
 /* ─── Migration : mot de passe par défaut ───────────── */
-function migrerClientsAvecMotDePasse() {
-  DATA.clients.forEach(function(c) {
-    if (!c.mot_de_passe) {
-      var tel = (c.tel || '').replace(/\D/g, '').slice(-6);
-      c.mot_de_passe = tel.length === 6 ? tel : 'client123';
-    }
-  });
-}
+function migrerClientsAvecMotDePasse() { /* redéfinie plus bas : plus aucun code en clair n'est créé */ }
 
 /* ─── Session persistante ────────────────────────────── */
 function verifierSessionSouscripteur() {
@@ -116508,19 +116513,18 @@ async function _sousVerifyToken(token) {
 (function() {
   var _origMigrer = migrerClientsAvecMotDePasse;
   migrerClientsAvecMotDePasse = function() {
+    /* Un code d'accès ne se génère QUE par genererCodeAcces (haché, communiqué au souscripteur).
+       Aucun code en clair n'est plus créé ; ceux qui subsistent à côté d'un hash sont purgés. */
     DATA.clients.forEach(function(c) {
-      if (!c.mot_de_passe && !c.code_acces) {
-        /* Générer un code fort aléatoire au lieu des 6 derniers chiffres du tél */
-        var arr = new Uint32Array(1);
-        crypto.getRandomValues(arr);
-        c.mot_de_passe = String(10000000 + (arr[0] % 90000000)); /* 8 chiffres */
-      }
-      /* Supprimer les mots de passe trop faibles déjà stockés */
-      if (c.mot_de_passe === 'client123') {
-        crypto.getRandomValues(new Uint32Array(1));
-        var arr2 = new Uint32Array(1);
-        crypto.getRandomValues(arr2);
-        c.mot_de_passe = String(10000000 + (arr2[0] % 90000000));
+      var clair = c.mot_de_passe || c.code_acces;
+      if (clair && c.code_acces_hash && c.code_acces_salt) {
+        delete c.mot_de_passe; delete c.code_acces;
+        c._modifie = new Date().toISOString();
+        dbPut('clients', c);
+        if (typeof syncToSupabase === 'function') syncToSupabase('pi_clients', c);
+      } else if (c.mot_de_passe === 'client123') {
+        delete c.mot_de_passe;
+        c._modifie = new Date().toISOString();
         dbPut('clients', c);
         if (typeof syncToSupabase === 'function') syncToSupabase('pi_clients', c);
       }

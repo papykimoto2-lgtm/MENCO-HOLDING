@@ -639,3 +639,10 @@ La vente (D 4111 / C produit, + TVA le cas échéant) est constatée au **montan
 - Dernier administrateur actif : ni supprimé, ni désactivé, ni rétrogradé (application et serveur).
 - `derniere_connexion` renseignée à chaque connexion.
 - Serveur (`supabase/users_integrite.sql`) : un non-administrateur ne peut ni créer, ni supprimer, ni modifier rôle/statut/identifiant ; mot de passe et PIN modifiables par leur seul titulaire. Limite : tant que la politique `pi_users_open_rollback` existe, la clé publique reste exposée en lecture.
+
+## Souscripteurs : contrôles
+
+- Codes d'accès portail : jamais stockés en clair. Seul `genererCodeAcces` en crée un (haché). Les codes en clair restés à côté d'un hash sont purgés au démarrage.
+- Suppression d'un souscripteur refusée s'il a des versements ou une commission payée : supprimer d'abord chaque versement (Paiements) ou résilier.
+- Création : numéro de pièce d'identité obligatoire (KYC) ; une même pièce ne peut figurer sur deux fiches.
+- Serveur (`supabase/clients_integrite.sql`) : nom obligatoire, montant total et apport ≥ 0, apport ≤ montant total.
