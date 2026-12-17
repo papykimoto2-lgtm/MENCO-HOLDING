@@ -9,6 +9,8 @@
 --       sortie_parcelle_immobilisation      : D 81x ; C 22x
 --       sortie_parcelle_stock               : D 603x ; C 3x
 --       contrepartie_nature_viab            : D 4x ; C 70x
+--       depreciation_parcelle_immobilisation: D 69x ; C 29x       reprise_depreciation_parcelle_immobilisation: D 29x ; C 79x
+--       depreciation_parcelle_stock         : D 69x ; C 39x       reprise_depreciation_parcelle_stock         : D 39x ; C 79x
 --       annul_sortie_parcelle               : contre-passation (classes non contrôlées)
 --     Règles communes : parcelle_id existant ; lignes D/C, montants > 0 ; D = C (tolérance < 1 F) ;
 --     mode de l'écriture = traitement_compta de la parcelle (acquisition, à la création) ;
@@ -37,7 +39,7 @@ declare
   acq numeric; deja numeric; nb int;
   ok_d boolean; ok_c boolean;
 begin
-  if auto !~ '^(acquisition_parcelle_(immobilisation|stock)|sortie_parcelle_(immobilisation|stock)|annul_sortie_parcelle|contrepartie_nature_viab)$' then
+  if auto !~ '^((reprise_)?depreciation_parcelle_(immobilisation|stock)|acquisition_parcelle_(immobilisation|stock)|sortie_parcelle_(immobilisation|stock)|annul_sortie_parcelle|contrepartie_nature_viab)$' then
     return new;
   end if;
   if coalesce(new.data->>'journal','') in ('CLO','AN') then return new; end if;
@@ -79,6 +81,18 @@ begin
     elsif auto = 'sortie_parcelle_stock' then
       if sens = 'D' and cpt !~ '^603' then ok_d := false; end if;
       if sens = 'C' and cpt !~ '^3' then ok_c := false; end if;
+    elsif auto = 'depreciation_parcelle_immobilisation' then
+      if sens = 'D' and cpt !~ '^69' then ok_d := false; end if;
+      if sens = 'C' and cpt !~ '^29' then ok_c := false; end if;
+    elsif auto = 'depreciation_parcelle_stock' then
+      if sens = 'D' and cpt !~ '^69' then ok_d := false; end if;
+      if sens = 'C' and cpt !~ '^39' then ok_c := false; end if;
+    elsif auto = 'reprise_depreciation_parcelle_immobilisation' then
+      if sens = 'D' and cpt !~ '^29' then ok_d := false; end if;
+      if sens = 'C' and cpt !~ '^79' then ok_c := false; end if;
+    elsif auto = 'reprise_depreciation_parcelle_stock' then
+      if sens = 'D' and cpt !~ '^39' then ok_d := false; end if;
+      if sens = 'C' and cpt !~ '^79' then ok_c := false; end if;
     elsif auto = 'contrepartie_nature_viab' then
       if sens = 'D' and cpt !~ '^4' then ok_d := false; end if;
       if sens = 'C' and cpt !~ '^70' then ok_c := false; end if;

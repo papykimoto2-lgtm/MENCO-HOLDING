@@ -50,6 +50,13 @@ begin
   perform pg_temp.verifie('contrepartie : produit hors classe 70 refusé', pg_temp.ins('c2', pg_temp.e('contrepartie_nature_viab','P1', jsonb_build_array(pg_temp.l('4711','D',100), pg_temp.l('758','C',100)), 100)));
   update public.pi_ecritures set data = data || '{"valide_le":"2026-12-02"}' where id = 's1';
   perform pg_temp.verifie('mise à jour neutre (visa) acceptée', true);
+  perform pg_temp.verifie('dépréciation immobilisation conforme (D 6913 / C 2921)', not pg_temp.ins('d1', pg_temp.e('depreciation_parcelle_immobilisation','P1', jsonb_build_array(pg_temp.l('6913','D',50), pg_temp.l('2921','C',50)), 50)));
+  perform pg_temp.verifie('dépréciation immobilisation : 39 au lieu de 29 refusé', pg_temp.ins('d2', pg_temp.e('depreciation_parcelle_immobilisation','P1', jsonb_build_array(pg_temp.l('6913','D',50), pg_temp.l('3911','C',50)), 50)));
+  perform pg_temp.verifie('dépréciation stock conforme (D 6914 / C 3911)', not pg_temp.ins('d3', pg_temp.e('depreciation_parcelle_stock','P2', jsonb_build_array(pg_temp.l('6914','D',50), pg_temp.l('3911','C',50)), 50)));
+  perform pg_temp.verifie('dotation hors classe 69 refusée', pg_temp.ins('d4', pg_temp.e('depreciation_parcelle_stock','P2', jsonb_build_array(pg_temp.l('601','D',50), pg_temp.l('3911','C',50)), 50)));
+  perform pg_temp.verifie('reprise conforme (D 2921 / C 7913)', not pg_temp.ins('d5', pg_temp.e('reprise_depreciation_parcelle_immobilisation','P1', jsonb_build_array(pg_temp.l('2921','D',20), pg_temp.l('7913','C',20)), 20)));
+  perform pg_temp.verifie('reprise : produit hors classe 79 refusé', pg_temp.ins('d6', pg_temp.e('reprise_depreciation_parcelle_immobilisation','P1', jsonb_build_array(pg_temp.l('2921','D',20), pg_temp.l('758','C',20)), 20)));
+  perform pg_temp.verifie('dépréciation sur parcelle en stock avec mode immobilisation refusée', pg_temp.ins('d7', pg_temp.e('depreciation_parcelle_immobilisation','P2', jsonb_build_array(pg_temp.l('6913','D',50), pg_temp.l('2921','C',50)), 50)));
   perform pg_temp.verifie('journal AN exempté', not pg_temp.ins('an1', pg_temp.e('acquisition_parcelle_immobilisation','PX','[]'::jsonb) || '{"journal":"AN"}'));
 end $$;
 
@@ -57,7 +64,7 @@ end $$;
 grant usage on schema auth to authenticated; grant execute on function auth.jwt() to authenticated;
 insert into public.pi_charges_fonciers values ('c1','{}');
 create schema if not exists t_rls; grant usage on schema t_rls to public;
-create function t_rls.comme(p_role text, p_sql text) returns text language plpgsql as $$
+create or replace function t_rls.comme(p_role text, p_sql text) returns text language plpgsql as $$
 declare n int;
 begin
   perform set_config('app.jwt', case when p_role = '' then '{}' else jsonb_build_object('app_role', p_role)::text end, false);
