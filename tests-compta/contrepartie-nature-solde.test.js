@@ -22,7 +22,7 @@ test('viabilisation : D 4711 / C 706, règlement partiel puis solde, refus au-de
       const e1 = DATA.ecritures[0];
       const trop = await fonContrepRegler(p, { type: 'viab', date: '2026-07-01', montant: 9000000 });
       const b = await fonContrepRegler(p, { type: 'viab', date: '2026-09-30', montant: 8000000 });
-      return { aOk: a.ok, reste1: a.reste, L1: L(e1), brouillon: !e1.valide_le, trop: trop.erreur, bOk: b.ok, reste2: b.reste, n: DATA.ecritures.length, nr: p.contrep_reglements.length };
+      return { aOk: a.ok, reste1: a.reste, L1: L(e1), brouillon: !e1.valide_le, trop: trop.erreur, bOk: b.ok, reste2: b.reste, n: DATA.ecritures.length, nr: fonContrepRegs(p).length };
     });
     assert.ok(r.aOk); assert.equal(r.reste1, 8000000); assert.deepEqual(r.L1, ['4711D12000000', '706C12000000']); assert.ok(r.brouillon);
     assert.match(r.trop, /supérieur au reste/); assert.ok(r.bOk); assert.equal(r.reste2, 0); assert.equal(r.n, 2); assert.equal(r.nr, 2);
@@ -40,7 +40,7 @@ test('refus : sans contrepartie, sans compte ; annulation supprime écriture et 
       const nocpt = await fonContrepRegler(p, { type: 'viab', date: '2026-06-30', montant: 1000 });
       DATA.params.comptes_defaut.terrain_contrepartie_nature = '4711';
       const ok = await fonContrepRegler(p, { type: 'viab', date: '2026-06-30', montant: 4000000 });
-      const id = p.contrep_reglements[0].id, avant = DATA.ecritures.length;
+      const id = fonContrepRegs(p)[0].id, avant = DATA.ecritures.length;
       const an = await fonContrepAnnuler(p, id);
       return { sans: sans.erreur, nocpt: nocpt.erreur, ok: ok.ok, avant: avant, apres: DATA.ecritures.length, an: an.ok, reste: fonContrepEtat(p).reste };
     });
