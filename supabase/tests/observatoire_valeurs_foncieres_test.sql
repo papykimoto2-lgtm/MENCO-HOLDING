@@ -44,7 +44,7 @@ end$$;
 insert into public.pi_evaluations_foncieres(id,data) values
 ('TEST-ONVF-EVAL', jsonb_build_object('parcelle_id','TEST-PARCELLE','date_evaluation',current_date::text));
 
-do $
+do $$
 declare bloque boolean := false;
 begin
   begin
@@ -53,7 +53,7 @@ begin
     bloque := true;
   end;
   if not bloque then raise exception 'Une évaluation existante doit être immuable'; end if;
-end$;
+end$$;
 
 reset role;
 rollback;
