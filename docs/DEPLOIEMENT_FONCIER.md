@@ -7,7 +7,10 @@ Ordre strict : **SQL, puis code, puis paramétrage**. Sauvegarde Supabase (PITR 
 - [ ] CI verte sur le dernier commit de la branche.
 - [ ] Aucun exercice en cours de clôture (les gardes refusent les écritures incohérentes : repérer les anomalies avant).
 
-## 1. Base Supabase (SQL Editor, dans cet ordre)
+## 1. Base Supabase
+**Option rapide : un seul fichier** `supabase/migration_foncier_pr402.sql` (les 4 scripts ci-dessous dans l'ordre, une transaction, rejouable). Les contrôles ci-dessous s'appliquent dans les deux cas.
+
+### Détail, fichier par fichier (SQL Editor, dans cet ordre)
 | # | Fichier | Rôle | Retour arrière |
 |---|---|---|---|
 | 1 | `supabase/foncier_contreparties.sql` | table `pi_contreparties_fonciers` + migration de `contrep_reglements` | en fin de fichier |
