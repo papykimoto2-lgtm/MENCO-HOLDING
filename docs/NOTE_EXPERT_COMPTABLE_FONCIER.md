@@ -15,7 +15,7 @@
 | Transfert de propriété | **Aucun droit d'enregistrement ni de mutation constaté** |
 | Taux fiscaux (enregistrement 4 %, conservation 0,4 %) | Saisis au poste et mémorisés sur le navigateur ; pas de paramétrage partagé par année |
 
-## Les 8 décisions
+## Les décisions (D1 à D15)
 
 ### D1 — Indemnités de purge des droits coutumiers
 Compensation financière versée aux ayants droit et à la chefferie (protocole de purge signé, parfois réitéré chez le notaire).
@@ -70,6 +70,21 @@ L'ERP constate au 31/12 le stock final des travaux en cours par programme (D 34x
 - **Questions** : incorporer le terrain à l'encours ? frais financiers (67) incorporés ? quelles charges exclure (64, 65, 69) ? sortie des lots au coût bâti ou au coût de revient complet ?
 - **Plan par défaut non conforme** : l'ERP utilise 331 (produits en cours), 341 (produits finis), 361 et 712 (variation), alors que le SYSCOHADA révisé place les produits en cours en 34, les produits finis en 36 et la variation des stocks de biens produits en 73 (71 = subventions). Aligner le plan et les écritures d'entrée de stock des lots fonciers ?
 
+## Décisions complémentaires — valeur vénale, apport, transfert (constat du 17/12/2026)
+
+### D13 — Dépréciation des terrains à la clôture (valeur vénale publiée par l'État)
+L'ERP compare, par parcelle et au 31/12, la valeur nette comptable à la valeur vénale du barème (commune / zone / année, saisi par l'utilisateur ; aucun barème préchargé). Un terrain reste à son coût : **jamais de réévaluation au-dessus du coût**. Si valeur vénale < valeur nette : dotation D 6913 / C 2921 (immobilisation) ou C 3911 (stock) ; si elle remonte : reprise D 29x|39x / C 7913, plafonnée aux dotations passées. Écritures en brouillon à viser, proposées à la clôture, jamais automatiques.
+- **Questions** : (a) les sous-comptes 2921, 3911, 6913, 7913 conviennent-ils ? (b) seuil de constatation (toute baisse, ou seulement une dépréciation « durable » / supérieure à x %) ? (c) le stock de terrains relève-t-il du 39x ou de 31x/33x/38x selon votre plan ? (d) la valeur vénale d'un barème d'État suffit-elle comme valeur d'inventaire, ou faut-il une expertise ? (e) faut-il reprendre la dépréciation à la date de cession (comme codé : à la sortie du terrain) ?
+- **Informations à annexer** : plus-values latentes (valeur vénale > coût) : mention en annexe, non comptabilisée. Souhaitez-vous un état dédié ?
+
+### D14 — Apport d'un terrain au capital d'une société
+Apport en nature de la totalité de la surface restante. **Chez l'apporteur** : reprise de dépréciation éventuelle (D 29x|39x / C 79x) ; sortie à la valeur nette (immobilisation : D 81x / C 22x ; stock : D 603x / C 3x) ; titres reçus à la valeur d'apport (D 26x / C 82x pour une immobilisation, C 70x pour un stock) ; plus-value = valeur d'apport − valeur nette. **Chez la société bénéficiaire** (si division du groupe) : D 22x (ou 60x + 3x / C 603x pour un stock) ; C 101x capital nominal ; C 1052 prime d'apport (écart). Rapport du commissaire aux apports obligatoire (référence exigée) ; capital nominal ≤ valeur d'apport.
+- **Questions** : (a) comptes 26x (titres), 101x (capital) et 1052 (prime) ; (b) produit de l'apport en 82x/70x ou autre compte de plus-value ; (c) apport d'un terrain en stock chez le bénéficiaire : stock ou immobilisation ? (d) droits d'enregistrement de l'apport et fiscalité de la plus-value (report, exonération éventuelle) : non traités ; (e) élimination des titres / du capital en consolidation : saisie manuelle pour l'instant ; (f) capital souscrit non libéré (109/ 1013) : à gérer ?
+
+### D15 — Transfert d'un terrain entre stock et immobilisation
+Changement de destination au **coût d'acquisition**, sans réévaluation ni effet sur le résultat. Stock → immobilisation : D 22x + D 603x / C 3x + C 72x (production immobilisée). Immobilisation → stock : D 3x + D 81x / C 22x + C 603x. Impossible si une cession, une sortie, un apport ou une dépréciation non reprise existe sur la parcelle.
+- **Questions** : (a) ce schéma (via 72x et 81x/603x) est-il conforme à votre pratique pour un reclassement interne ? (b) compte 72x à utiliser (721, 722…) ; (c) un terrain déjà partiellement cédé peut-il être reclassé pour le solde (non permis aujourd'hui) ? (d) incidence fiscale du changement de destination (TVA, plus-value latente) ?
+
 ## Ce que l'ERP fera selon vos réponses
 
 | Décision | Livraison côté ERP |
@@ -80,6 +95,9 @@ L'ERP constate au 31/12 le stock final des travaux en cours par programme (D 34x
 | D6 | Un compte de contrepartie par situation (paramètre « Comptes par défaut ») |
 | D7 | Constat éventuel des droits au transfert |
 | D8 | Paramétrage fiscal partagé par année, historisé |
+| D13 | Seuil et comptes de dépréciation, état des plus-values latentes en annexe |
+| D14 | Comptes et traitement du produit d'apport, éventuel module de consolidation des titres |
+| D15 | Schéma de reclassement, éventuel transfert partiel |
 
 Aucune écriture n'est passée tant que les comptes ne sont pas paramétrés : l'ERP bloque plutôt que d'imputer « au hasard ».
 
@@ -98,5 +116,9 @@ Aucune écriture n'est passée tant que les comptes ne sont pas paramétrés : l
 | D9 Régularisation des versements | | | | |
 | D10 Produit des ventes de lots | | | | |
 | D11 Contrôle analytique / bilan | | | | |
+| D12 Encours et plan des stocks | | | | |
+| D13 Dépréciation / valeur vénale | | | | |
+| D14 Apport au capital | | | | |
+| D15 Transfert stock ↔ immobilisation | | | | |
 
 *Document de travail interne : données stratégiques, ne pas diffuser en dehors de l'expert-comptable.*
