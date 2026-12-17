@@ -74,6 +74,17 @@ begin
   perform pg_temp.verifie('apport sur parcelle inconnue refusé', pg_temp.ins('ap9', pg_temp.e('apport_titres','PX', jsonb_build_array(pg_temp.l('2611','D',10), pg_temp.l('822','C',10)), 10)));
 end $$;
 
+-- Transfert stock ↔ immobilisation.
+do $$
+begin
+  perform pg_temp.verifie('transfert stock→immo conforme (sur parcelle immobilisée : pas de contrôle de mode)', not pg_temp.ins('tr1', pg_temp.e('transfert_stk_immo','P1', jsonb_build_array(pg_temp.l('221','D',1000), pg_temp.l('6031','D',1000), pg_temp.l('335','C',1000), pg_temp.l('722','C',1000)), 2000)));
+  perform pg_temp.verifie('transfert stock→immo : produit hors 72 refusé', pg_temp.ins('tr2', pg_temp.e('transfert_stk_immo','P1', jsonb_build_array(pg_temp.l('221','D',1000), pg_temp.l('6031','D',1000), pg_temp.l('335','C',1000), pg_temp.l('758','C',1000)), 2000)));
+  perform pg_temp.verifie('transfert stock→immo déséquilibré refusé', pg_temp.ins('tr3', pg_temp.e('transfert_stk_immo','P1', jsonb_build_array(pg_temp.l('221','D',1000), pg_temp.l('335','C',900)), 1000)));
+  perform pg_temp.verifie('transfert immo→stock conforme', not pg_temp.ins('tr4', pg_temp.e('transfert_immo_stk','P2', jsonb_build_array(pg_temp.l('335','D',1000), pg_temp.l('812','D',1000), pg_temp.l('221','C',1000), pg_temp.l('6031','C',1000)), 2000)));
+  perform pg_temp.verifie('transfert immo→stock : débit hors 3/81 refusé', pg_temp.ins('tr5', pg_temp.e('transfert_immo_stk','P2', jsonb_build_array(pg_temp.l('601','D',1000), pg_temp.l('221','C',1000)), 1000)));
+  perform pg_temp.verifie('transfert sur parcelle inconnue refusé', pg_temp.ins('tr6', pg_temp.e('transfert_immo_stk','PX', jsonb_build_array(pg_temp.l('335','D',10), pg_temp.l('221','C',10)), 10)));
+end $$;
+
 -- RLS : bascule de rôle + jeton simulé.
 grant usage on schema auth to authenticated; grant execute on function auth.jwt() to authenticated;
 insert into public.pi_charges_fonciers values ('c1','{}');

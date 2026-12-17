@@ -12,6 +12,7 @@
 --       depreciation_parcelle_immobilisation: D 69x ; C 29x       reprise_depreciation_parcelle_immobilisation: D 29x ; C 79x
 --       depreciation_parcelle_stock         : D 69x ; C 39x       reprise_depreciation_parcelle_stock         : D 39x ; C 79x
 --       apport_titres                       : D 26x ; C 82x ou 70x   apport_reception_immo : D 22x ; C 101x/105x   apport_reception_stk : D 60x et 3x ; C 101x/105x et 603x
+--       transfert_stk_immo : D 22x et 603x ; C 3x et 72x     transfert_immo_stk : D 3x et 81x ; C 22x et 603x   (changement de destination, hors sorties)
 --       annul_sortie_parcelle               : contre-passation (classes non contrôlées)
 --     Règles communes : parcelle_id existant ; lignes D/C, montants > 0 ; D = C (tolérance < 1 F) ;
 --     mode de l'écriture = traitement_compta de la parcelle (acquisition, à la création) ;
@@ -40,7 +41,7 @@ declare
   acq numeric; deja numeric; nb int;
   ok_d boolean; ok_c boolean;
 begin
-  if auto !~ '^(apport_titres|apport_reception_immo|apport_reception_stk|(reprise_)?depreciation_parcelle_(immobilisation|stock)|acquisition_parcelle_(immobilisation|stock)|sortie_parcelle_(immobilisation|stock)|annul_sortie_parcelle|contrepartie_nature_viab)$' then
+  if auto !~ '^(transfert_stk_immo|transfert_immo_stk|apport_titres|apport_reception_immo|apport_reception_stk|(reprise_)?depreciation_parcelle_(immobilisation|stock)|acquisition_parcelle_(immobilisation|stock)|sortie_parcelle_(immobilisation|stock)|annul_sortie_parcelle|contrepartie_nature_viab)$' then
     return new;
   end if;
   if coalesce(new.data->>'journal','') in ('CLO','AN') then return new; end if;
@@ -97,6 +98,12 @@ begin
     elsif auto = 'apport_titres' then
       if sens = 'D' and cpt !~ '^26' then ok_d := false; end if;
       if sens = 'C' and cpt !~ '^(82|70)' then ok_c := false; end if;
+    elsif auto = 'transfert_stk_immo' then
+      if sens = 'D' and cpt !~ '^(22|603)' then ok_d := false; end if;
+      if sens = 'C' and cpt !~ '^(3|72)' then ok_c := false; end if;
+    elsif auto = 'transfert_immo_stk' then
+      if sens = 'D' and cpt !~ '^(3|81)' then ok_d := false; end if;
+      if sens = 'C' and cpt !~ '^(22|603)' then ok_c := false; end if;
     elsif auto = 'apport_reception_immo' then
       if sens = 'D' and cpt !~ '^22' then ok_d := false; end if;
       if sens = 'C' and cpt !~ '^10[15]' then ok_c := false; end if;
