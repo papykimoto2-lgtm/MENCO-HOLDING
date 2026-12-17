@@ -100889,6 +100889,15 @@ async function saveParcelle() {
   var _cnat = (parseFloat(document.getElementById('parc-contrep-viab').value) || 0), _cjus = document.getElementById('parc-contrep-justif').value.trim();
   if (_cnat > 0 && !_cjus) { toast('Contrepartie en nature : justificatif de la valeur obligatoire (convention, expertise ou prix de marché).', 'error', 6000); return; }
   var existing = APP.editingId ? DATA.parcelles.find(function(x){return x.id===APP.editingId;}) : null;
+  /* Le traitement comptable (immobilisation / stock) ne change plus dès qu'une cession active ou une sortie comptabilisée existe : les écritures de sortie (81/22 ou 603/3) deviendraient incohérentes. */
+  if (existing) {
+    var _nvTrait = (document.getElementById('parc-traitement-compta')||{}).value || '';
+    if (fonTraitementCompta(existing) !== _nvTrait && fonTraitementCompta(existing)) {
+      var _aSortie = (DATA.ecritures||[]).some(function(e){ return e.parcelle_id === existing.id && /^sortie_parcelle_/.test(e._auto||''); })
+        || (DATA.cessions_foncieres||[]).some(function(x){ return x.source_key === 'parcelle:' + existing.id && fonCessionActive(x); });
+      if (_aSortie) { toast('Traitement comptable non modifiable : cession ou sortie déjà comptabilisée. Contre-passez la sortie (résiliation de la cession) puis recommencez.', 'error', 9000); return; }
+    }
+  }
   var p = {
     id: APP.editingId || uid(),
     ref: ref, regime: regime, traitement_compta: (document.getElementById('parc-traitement-compta')||{}).value || '', date_acquisition: (document.getElementById('parc-date-acquisition')||{}).value || '', localisation: document.getElementById('parc-localisation').value.trim(),
@@ -137345,7 +137354,19 @@ async function comptabiliserSortieCessionParcelle(c) {
   var opStk = p && p.operation_id ? (DATA.af_operations || []).find(function (x) { return x.id === p.operation_id; }) : null;
   if (!mode || (opStk && opStk.cout_revient_unitaire > 0)) { await _fonRetirerEcriture(id); return 0; }   /* opération à coût de revient unitaire : sortie déjà gérée par cesGenererEcriture */
   var sup = fonSuperficieStock(p), cedee = parseFloat(c.superficie) || 0, cout = fonCoutAcquisition(p).total;
-  var montant = (sup > 0 && cedee > 0 && cout > 0) ? Math.round(cout * Math.min(1, cedee / sup)) : 0;
+  /* Sorties déjà passées pour les AUTRES cessions (nettes des annulations) et surface cédée cumulée :
+     la dernière cession solde exactement le coût (pas de résidu d'arrondi) ; le cumul ne dépasse jamais le coût. */
+  var _dejaSorti = (DATA.ecritures || []).reduce(function (s, e) {
+    if (e.parcelle_id !== p.id || e.cession_id === c.id) return s;
+    var m = parseFloat(e.montant) || 0;
+    return s + (/^sortie_parcelle_/.test(e._auto || '') ? m : e._auto === 'annul_sortie_parcelle' ? -m : 0);
+  }, 0);
+  var _supAutres = (DATA.cessions_foncieres || []).reduce(function (s, x) {
+    return s + (x.id !== c.id && x.source_key === 'parcelle:' + p.id && fonCessionActive(x) ? (parseFloat(x.superficie) || 0) : 0);
+  }, 0);
+  var _actives = (DATA.cessions_foncieres || []).filter(function (x) { return x.source_key === 'parcelle:' + p.id && fonCessionActive(x); }), _derniere = _actives[_actives.length - 1];
+  var _reste = Math.max(0, cout - _dejaSorti), montant = 0;
+  if (sup > 0 && cedee > 0 && cout > 0) montant = (_derniere && _derniere.id === c.id && _supAutres + cedee >= sup - 0.005) ? _reste : Math.round(cout * Math.min(1, cedee / sup));
   if (montant <= 0) { await _fonRetirerEcriture(id); return 0; }
   var d, k, lib = 'Sortie de parcelle ' + (p.ref || p.id) + ' (' + cedee + ' m² sur ' + sup + ') — ' + (c.acquereur || '');
   if (mode === 'immobilisation') { d = fonCompteConforme('cession_vnc'); k = fonCompteConforme('parcelle_immo'); }
@@ -138147,6 +138168,7 @@ async function cesSave() {
   if (src.indexOf('parcelle:') === 0) {
     var _vp = (DATA.parcelles||[]).find(function(x){ return x.id === src.slice(9); });
     var _reste = _vp ? fonParcelleResteCessible(_vp, c && c.source_key === src ? c.id : null) : Infinity;
+    if (_vp && fonTraitementCompta(_vp) && fonSuperficieStock(_vp) > 0 && !(_vSup > 0)) { toast('Superficie cédée obligatoire : la parcelle est comptabilisée (immobilisation ou stock), la sortie se calcule au prorata de la surface.', 'error', 8000); return; }
     if (_vSup > 0 && _vSup > _reste + 0.005) { toast('Surface cédée ' + _vSup + ' m² supérieure à la surface disponible (' + _reste + ' m²) : cessions antérieures et cessions intragroupe déduites.', 'error', 9000); return; }
     if (_reste !== Infinity && _reste <= 0 && !(c && c.source_key === src)) { toast('Parcelle entièrement cédée : aucune surface disponible.', 'error'); return; }
   } else if (src.indexOf('lot:') === 0 || src.indexOf('ilot:') === 0) {
