@@ -41,14 +41,19 @@ begin
   end if;
 end$$;
 
-do $$
+insert into public.pi_evaluations_foncieres(id,data) values
+('TEST-ONVF-EVAL', jsonb_build_object('parcelle_id','TEST-PARCELLE','date_evaluation',current_date::text));
+
+do $
+declare bloque boolean := false;
 begin
   begin
-    update public.pi_evaluations_foncieres set data = '{}'::jsonb where id = 'TEST-NONEXISTANT';
-  exception when others then
-    raise exception 'Test append-only inattendu : %', sqlerrm;
+    update public.pi_evaluations_foncieres set data = '{}'::jsonb where id = 'TEST-ONVF-EVAL';
+  exception when insufficient_privilege then
+    bloque := true;
   end;
-end$$;
+  if not bloque then raise exception 'Une évaluation existante doit être immuable'; end if;
+end$;
 
 reset role;
 rollback;
