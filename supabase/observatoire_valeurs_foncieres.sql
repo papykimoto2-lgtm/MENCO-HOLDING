@@ -79,9 +79,9 @@ alter table public.pi_observations_marche_foncier
     coalesce(data ->> 'nature_observation','') in ('transaction_actee','offre_annoncee','expertise','adjudication')
     and length(trim(coalesce(data ->> 'code_zone',''))) > 0
     and coalesce(data ->> 'statut_verification','') in ('a_verifier','verifie','rejete')
-    and (data ->> 'surface_m2')::numeric > 0
-    and (data ->> 'prix_total_fcfa')::numeric > 0
-    and (data ->> 'prix_m2_fcfa')::numeric > 0
+    and coalesce(data ->> 'surface_m2','') <> '' and (data ->> 'surface_m2')::numeric > 0
+    and coalesce(data ->> 'prix_total_fcfa','') <> '' and (data ->> 'prix_total_fcfa')::numeric > 0
+    and coalesce(data ->> 'prix_m2_fcfa','') <> '' and (data ->> 'prix_m2_fcfa')::numeric > 0
     and coalesce(data ->> 'date_observation','') ~ '^\\d{4}-\\d{2}-\\d{2}$'
   );
 create index if not exists pi_omf_zone_date on public.pi_observations_marche_foncier
