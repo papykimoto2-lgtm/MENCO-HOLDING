@@ -1,0 +1,62 @@
+# Liste de déploiement — foncier (PR #402)
+
+Ordre strict : **SQL, puis code, puis paramétrage**. Sauvegarde Supabase (PITR ou dump) avant l'étape 2.
+
+## 0. Prérequis
+- [ ] `foncier_connect.sql` et `foncier_connect_complement.sql` déjà appliqués (fonction `pi_foncier_touch`, tables `pi_parcelles`, `pi_ecritures`).
+- [ ] CI verte sur le dernier commit de la branche.
+- [ ] Aucun exercice en cours de clôture (les gardes refusent les écritures incohérentes : repérer les anomalies avant).
+
+## 1. Base Supabase (SQL Editor, dans cet ordre)
+| # | Fichier | Rôle | Retour arrière |
+|---|---|---|---|
+| 1 | `supabase/foncier_contreparties.sql` | table `pi_contreparties_fonciers` + migration de `contrep_reglements` | en fin de fichier |
+| 2 | `supabase/foncier_valeurs_venales.sql` | table `pi_valeurs_venales_fonciers` (barème) | en fin de fichier |
+| 3 | `supabase/foncier_apports_capital.sql` | table `pi_apports_capital_fonciers` | en fin de fichier |
+| 4 | `supabase/foncier_garde_serveur.sql` | garde `chk_ecriture_foncier` + RLS par rôle | en fin de fichier |
+
+- [ ] Le fichier 4 passe **en dernier** : il remplace les politiques `*_staff` de toutes les tables `*_fonciers` (dont les 3 nouvelles) par lecture / écriture / suppression selon le rôle.
+- [ ] Contrôle : `select * from foncier_acces_roles;` (admin, manager, comptable en écriture ; commercial en lecture ; caissière et commissaire sans accès). Ajouter les rôles personnalisés devant écrire : `insert into foncier_acces_roles(role, ecriture) values ('mon_role', true);`
+- [ ] Contrôle : `select tgname from pg_trigger where tgrelid = 'public.pi_ecritures'::regclass and tgname = 't_chk_ecriture_foncier';`
+- [ ] Contrôle : aucun droit `anon` sur les 3 nouvelles tables (les scripts affichent le résultat en fin d'exécution).
+- [ ] Test (base de test, jamais en production) : `psql -f supabase/tests/foncier_garde_serveur_test.sql` et `foncier_apports_capital_test.sql` ; tout doit afficher « ok ».
+
+## 2. Code (un seul déploiement Vercel, fichiers livrés ensemble)
+- [ ] `menko-immo.html` (store v183, boutons, paramètres de comptes)
+- [ ] `foncier-compta.js`, `foncier-valeurs-venales.js`, `foncier-depreciation.js`, `foncier-apport.js`, `foncier-transfert.js` (ordre de chargement géré par le HTML)
+- [ ] CSP inchangée (`script-src 'self'`) : aucun réglage Vercel.
+- [ ] Service worker : `menko-immo.html` n'est pas en cache ; recharger les postes (Ctrl+F5). IndexedDB passe en version 183 automatiquement.
+- [ ] Ne jamais livrer le HTML seul : les fonctions `fon*` sont dans les `.js`.
+
+## 3. Paramétrage (Paramètres › Comptes par défaut) — avant toute écriture
+Sans compte paramétré, l'ERP bloque plutôt que d'imputer au hasard.
+- [ ] Dépréciation : `deprec_terrain_immo` (29x), `deprec_terrain_stock` (39x), `deprec_dotation` (69x), `deprec_reprise` (79x)
+- [ ] Apport : `apport_titres` (26x), `apport_capital` (101x), `apport_prime` (1052)
+- [ ] Transfert : `transfert_production_immo` (72x)
+- [ ] Déjà requis : terrain immobilisé (22x), terrain stock (3x), variation (603x), VNC cessions (81x), produits de cession (82x / 70x)
+- [ ] Les comptes proposés sont indicatifs : à confirmer avec l'expert-comptable (`docs/NOTE_EXPERT_COMPTABLE_FONCIER.md`, D13 à D15).
+
+## 4. Données
+- [ ] Barème des valeurs vénales : saisir ou importer (📈 Valeurs vénales). **Aucun barème d'État n'est préchargé** : source officielle à fournir.
+- [ ] Renseigner `zone_venale` sur chaque parcelle concernée.
+- [ ] Parcelles sans écriture d'acquisition : repérées par le badge « ⚠ compta » ; relancer la comptabilisation.
+- [ ] Migration contreparties : vérifier `select count(*) from pi_contreparties_fonciers;` égal au nombre de règlements existants.
+
+## 5. Recette (production, après déploiement)
+- [ ] Parcelle d'essai en stock : transfert → immobilisation, puis annulation (🔁 Stock ↔ immo).
+- [ ] Dépréciation : barème bas puis « 📉 Dépréciation » en aperçu, sans comptabiliser.
+- [ ] Apport : formulaire ouvert, aperçu plus-value / prime cohérent (🏛 Apport en capital), sans comptabiliser.
+- [ ] Rôle commercial : lecture seule ; rôle caissière : pas d'accès aux tables foncières.
+- [ ] Console navigateur : aucune erreur `fon* is not defined`.
+- [ ] Écriture refusée par la base : message clair affiché ; l'écriture locale est retirée.
+
+## 6. Retour arrière
+1. Code : redéployer le déploiement Vercel précédent (les stores IndexedDB ajoutés restent inertes).
+2. Garde : bloc « RETOUR ARRIÈRE » de `foncier_garde_serveur.sql`.
+3. Tables : `drop table` indiqué en fin de chaque fichier SQL (perte des apports, barèmes et règlements saisis depuis).
+Écritures déjà passées : ne pas supprimer, passer des contre-passations.
+
+## 7. Points ouverts avant usage en production comptable
+- Validation de l'expert-comptable : D13 (dépréciation), D14 (apport), D15 (transfert).
+- Fiscalité de l'apport, consolidation des titres : traitées hors ERP.
+- Tests PGlite (19) non exécutés : dépendance absente en CI.
