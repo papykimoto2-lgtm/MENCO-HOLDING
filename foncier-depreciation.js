@@ -62,7 +62,7 @@ async function fonDepComptabiliser(p, annee) {
   var prog = (DATA.programmes || []).find(function (g) { return g.id === p.programme_id; });
   var res = await _fonPoserEcriture(id, { ref: 'DEP-' + (p.ref || p.id) + '-' + annee, date: annee + '-12-31', piece: 'DEP-' + annee, libelle: lib, lignes: lignes,
     compte_debit: lignes[0].compte, compte_credit: lignes[1].compte, montant: montant, division: (prog && prog.division_id) || '', type: 'actif', journal: 'OD',
-    _auto: (x.sens === 'reprise' ? 'reprise_' : '') + 'depreciation_parcelle_' + x.mode, parcelle_id: p.id, exercice: annee, created_at: today() });
+    _auto: (x.sens === 'reprise' ? 'reprise_' : '') + 'depreciation_parcelle_' + x.mode, parcelle_id: p.id, exercice: annee, vv_id: x.vv ? x.vv.id : '', vv_version: x.vv ? (parseInt(x.vv.version, 10) || 1) : 0, vv_acte: x.vv ? (x.vv.source || x.vv.reference || '') : '', created_at: today() });
   if (res.verrou) return { ok: false, verrou: res.verrou };
   return { ok: true, ecriture: res.ecriture, sens: x.sens, montant: montant };
 }

@@ -7,7 +7,10 @@ Ordre strict : **SQL, puis code, puis paramétrage**. Sauvegarde Supabase (PITR 
 - [ ] CI verte sur le dernier commit de la branche.
 - [ ] Aucun exercice en cours de clôture (les gardes refusent les écritures incohérentes : repérer les anomalies avant).
 
-## 1. Base Supabase (SQL Editor, dans cet ordre)
+## 1. Base Supabase
+**Option rapide : un seul fichier** `supabase/migration_foncier_pr402.sql` (les 4 scripts ci-dessous dans l'ordre, une transaction, rejouable). Les contrôles ci-dessous s'appliquent dans les deux cas.
+
+### Détail, fichier par fichier (SQL Editor, dans cet ordre)
 | # | Fichier | Rôle | Retour arrière |
 |---|---|---|---|
 | 1 | `supabase/foncier_contreparties.sql` | table `pi_contreparties_fonciers` + migration de `contrep_reglements` | en fin de fichier |
@@ -19,6 +22,7 @@ Ordre strict : **SQL, puis code, puis paramétrage**. Sauvegarde Supabase (PITR 
 - [ ] Contrôle : `select * from foncier_acces_roles;` (admin, manager, comptable en écriture ; commercial en lecture ; caissière et commissaire sans accès). Ajouter les rôles personnalisés devant écrire : `insert into foncier_acces_roles(role, ecriture) values ('mon_role', true);`
 - [ ] Contrôle : `select tgname from pg_trigger where tgrelid = 'public.pi_ecritures'::regclass and tgname = 't_chk_ecriture_foncier';`
 - [ ] Contrôle : aucun droit `anon` sur les 3 nouvelles tables (les scripts affichent le résultat en fin d'exécution).
+- [ ] Barème versionné : jamais écrasé ni supprimé (corriger = nouvelle version avec motif ; annuler = motif obligatoire). Test : `psql -f supabase/tests/foncier_valeurs_venales_test.sql`.
 - [ ] Test (base de test, jamais en production) : `psql -f supabase/tests/foncier_garde_serveur_test.sql` et `foncier_apports_capital_test.sql` ; tout doit afficher « ok ».
 
 ## 2. Code (un seul déploiement Vercel, fichiers livrés ensemble)
@@ -37,7 +41,7 @@ Sans compte paramétré, l'ERP bloque plutôt que d'imputer au hasard.
 - [ ] Les comptes proposés sont indicatifs : à confirmer avec l'expert-comptable (`docs/NOTE_EXPERT_COMPTABLE_FONCIER.md`, D13 à D15).
 
 ## 4. Données
-- [ ] Barème des valeurs vénales : saisir ou importer (📈 Valeurs vénales). **Aucun barème d'État n'est préchargé** : source officielle à fournir.
+- [ ] Barème des valeurs vénales : saisir ou importer (📈 Valeurs vénales), **avec l'acte officiel obligatoire** sur chaque ligne ; import : commune ; zone ; année ; valeur ; acte ; date d'effet (facultative). **Aucun barème d'État n'est préchargé** : source officielle à fournir.
 - [ ] Renseigner `zone_venale` sur chaque parcelle concernée.
 - [ ] Parcelles sans écriture d'acquisition : repérées par le badge « ⚠ compta » ; relancer la comptabilisation.
 - [ ] Migration contreparties : vérifier `select count(*) from pi_contreparties_fonciers;` égal au nombre de règlements existants.
