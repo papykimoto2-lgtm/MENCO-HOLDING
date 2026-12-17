@@ -60,6 +60,20 @@ begin
   perform pg_temp.verifie('journal AN exempté', not pg_temp.ins('an1', pg_temp.e('acquisition_parcelle_immobilisation','PX','[]'::jsonb) || '{"journal":"AN"}'));
 end $$;
 
+-- Apport au capital : classes de comptes des trois familles.
+do $$
+begin
+  perform pg_temp.verifie('apport titres conforme (D 26 / C 82)', not pg_temp.ins('ap1', pg_temp.e('apport_titres','P1', jsonb_build_array(pg_temp.l('2611','D',1500), pg_temp.l('822','C',1500)), 1500)));
+  perform pg_temp.verifie('apport titres : débit hors classe 26 refusé', pg_temp.ins('ap2', pg_temp.e('apport_titres','P1', jsonb_build_array(pg_temp.l('271','D',1500), pg_temp.l('822','C',1500)), 1500)));
+  perform pg_temp.verifie('apport titres : produit hors 82/70 refusé', pg_temp.ins('ap3', pg_temp.e('apport_titres','P1', jsonb_build_array(pg_temp.l('2611','D',1500), pg_temp.l('758','C',1500)), 1500)));
+  perform pg_temp.verifie('réception immo conforme (D 22 / C 1013 + 1052)', not pg_temp.ins('ap4', pg_temp.e('apport_reception_immo','P1', jsonb_build_array(pg_temp.l('221','D',1500), pg_temp.l('1013','C',1200), pg_temp.l('1052','C',300)), 1500)));
+  perform pg_temp.verifie('réception immo : capital hors 101/105 refusé', pg_temp.ins('ap5', pg_temp.e('apport_reception_immo','P1', jsonb_build_array(pg_temp.l('221','D',1500), pg_temp.l('111','C',1500)), 1500)));
+  perform pg_temp.verifie('réception immo déséquilibrée refusée', pg_temp.ins('ap6', pg_temp.e('apport_reception_immo','P1', jsonb_build_array(pg_temp.l('221','D',1500), pg_temp.l('1013','C',1200)), 1500)));
+  perform pg_temp.verifie('réception stock conforme', not pg_temp.ins('ap7', pg_temp.e('apport_reception_stk','P2', jsonb_build_array(pg_temp.l('601','D',1000), pg_temp.l('335','D',1000), pg_temp.l('1013','C',2000)), 2000)));
+  perform pg_temp.verifie('réception stock : débit hors 60/3 refusé', pg_temp.ins('ap8', pg_temp.e('apport_reception_stk','P2', jsonb_build_array(pg_temp.l('221','D',1000), pg_temp.l('1013','C',1000)), 1000)));
+  perform pg_temp.verifie('apport sur parcelle inconnue refusé', pg_temp.ins('ap9', pg_temp.e('apport_titres','PX', jsonb_build_array(pg_temp.l('2611','D',10), pg_temp.l('822','C',10)), 10)));
+end $$;
+
 -- RLS : bascule de rôle + jeton simulé.
 grant usage on schema auth to authenticated; grant execute on function auth.jwt() to authenticated;
 insert into public.pi_charges_fonciers values ('c1','{}');

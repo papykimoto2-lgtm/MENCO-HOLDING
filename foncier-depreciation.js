@@ -9,10 +9,10 @@
 
 var FON_DEP_AUTO = /^(reprise_)?depreciation_parcelle_(immobilisation|stock)$/;
 function fonDepIdEcriture(pid, annee) { return 'ecr_deprec_' + pid + '_' + annee; }
-/* Dépréciation cumulée constatée avant l'exercice (dotations − reprises, hors pièce de l'exercice). */
+/* Dépréciation cumulée constatée à la clôture (dotations − reprises dont celles d'un apport ou d'une cession, hors la pièce de clôture de l'exercice). */
 function fonDepExistante(pid, annee) {
   return (DATA.ecritures || []).reduce(function (s, e) {
-    if (e.parcelle_id !== pid || !FON_DEP_AUTO.test(e._auto || '') || String(e.date || '').slice(0, 4) >= String(annee)) return s;
+    if (e.parcelle_id !== pid || !FON_DEP_AUTO.test(e._auto || '') || String(e.date || '') > annee + '-12-31' || e.id === fonDepIdEcriture(pid, annee)) return s;
     var m = parseFloat(e.montant) || 0; return s + (/^reprise_/.test(e._auto) ? -m : m);
   }, 0);
 }
@@ -30,6 +30,8 @@ function fonDepCalculer(p, annee) {
   var cedee = (DATA.cessions_foncieres || []).reduce(function (s, c) {
     return s + (c.source_key === 'parcelle:' + p.id && fonCessionActive(c) && String(c.date || '') <= fin ? (parseFloat(c.superficie) || 0) : 0);
   }, 0);
+  var ap = (typeof fonApportDeParcelle === 'function') ? fonApportDeParcelle(p.id) : null;
+  if (ap && String(ap.date || '') <= fin) cedee = fonSuperficieStock(p);   /* terrain apporté au capital : plus rien à déprécier */
   var surface = Math.max(0, fonSuperficieStock(p) - cedee), vnc = Math.max(0, cout - sortis);
   var vv = fonVvTrouver(p.commune, p.zone_venale, annee), m2 = vv ? parseFloat(vv.valeur_m2) || 0 : 0;
   Object.assign(r, { cout: cout, sortis: sortis, vnc: vnc, surface: surface, vv: vv, m2: m2, existante: Math.round(fonDepExistante(p.id, annee)) });
