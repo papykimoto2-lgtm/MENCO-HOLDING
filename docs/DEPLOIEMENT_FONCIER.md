@@ -27,7 +27,8 @@ Ordre strict : **SQL, puis code, puis paramétrage**. Sauvegarde Supabase (PITR 
 
 ## 2. Code (un seul déploiement Vercel, fichiers livrés ensemble)
 - [ ] `menko-immo.html` (store v183, boutons, paramètres de comptes)
-- [ ] `foncier-compta.js`, `foncier-valeurs-venales.js`, `foncier-depreciation.js`, `foncier-apport.js`, `foncier-transfert.js` (ordre de chargement géré par le HTML)
+- [ ] `foncier-compta.js`, `foncier-valeurs-venales.js`, `foncier-depreciation.js`, `foncier-apport.js`, `foncier-transfert.js`, `foncier-onvf-pont.js` (ordre de chargement géré par le HTML)
+- [ ] Pont ONVF : exécuter `supabase/observatoire_pont_erp.sql` après `observatoire_correctifs.sql` (lecture seule, aucune écriture serveur dans le barème ERP)
 - [ ] CSP inchangée (`script-src 'self'`) : aucun réglage Vercel.
 - [ ] Service worker : `menko-immo.html` n'est pas en cache ; recharger les postes (Ctrl+F5). IndexedDB passe en version 183 automatiquement.
 - [ ] Ne jamais livrer le HTML seul : les fonctions `fon*` sont dans les `.js`.
