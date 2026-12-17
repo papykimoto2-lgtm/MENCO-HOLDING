@@ -100794,7 +100794,7 @@ function renderParcelles() {
     var progNom = p.programme_id ? ((DATA.programmes.find(function(x){ return x.id===p.programme_id; })||{}).nom||'—') : '—';
     var coutTot = (p.prix_acq||0)+(p.frais_mutation||0)+(p.frais_bornage||0)+(p.frais_notaire||0);
     return '<tr>'
-      + '<td style="font-weight:700;color:var(--or);">' + escHtml(p.ref||'') + '</td>'
+      + '<td style="font-weight:700;color:var(--or);">' + escHtml(p.ref||'') + (p.compta_erreur ? ' <span title="' + escHtml('Non comptabilisée : ' + (p.compta_erreur.cause || '')) + '" style="color:#e55;cursor:help;">⚠ compta</span>' : '') + '</td>'
       + '<td>' + escHtml(p.localisation||'—') + '</td>'
       + '<td>' + escHtml(p.commune||'—') + '</td>'
       + '<td style="font-weight:600;">' + fmtF(p.superficie||0) + '</td>'
@@ -100975,9 +100975,17 @@ async function saveParcelle() {
       if (!_droitC) toast("Parcelle enregistrée ; écriture d'acquisition non générée (droit Comptabilité requis).", 'warning', 6000);
       else { var _ra = await comptabiliserAcquisitionParcelle(p);
         if (_ra.verrou) toast("Écriture d'acquisition non modifiée : " + _ra.verrou + '. Passez une écriture corrective.', 'warning', 7000);
-        else if (_ra.ecriture) toast('Acquisition comptabilisée (' + _ra.ecriture.ref + ').', 'success'); }
+        else if (_ra.ecriture) toast('Acquisition comptabilisée (' + _ra.ecriture.ref + ').', 'success');
+        if (!_ra.verrou && p.compta_erreur) { delete p.compta_erreur; await dbPut('parcelles', p); if (typeof syncToSupabase === 'function') syncToSupabase('pi_parcelles', p); } }
     }
-  } catch (_eA) { if (!/COMPTE_(DEFAUT_MANQUANT|NON_CONFORME)/.test(String(_eA && _eA.message))) console.error(_eA); }
+  } catch (_eA) {
+    /* Parcelle enregistrée mais NON comptabilisée : on le marque (champ compta_erreur), on l'écrit dans le journal d'actions et on alerte. */
+    var _msg = String(_eA && _eA.message || _eA), _cause = /COMPTE_NON_CONFORME/.test(_msg) ? 'compte non conforme (' + _msg.split(':')[1] + ')' : /COMPTE_DEFAUT_MANQUANT/.test(_msg) ? 'compte par défaut non paramétré' : 'erreur : ' + _msg;
+    p.compta_erreur = { date: today(), cause: _cause };
+    try { await dbPut('parcelles', p); if (typeof syncToSupabase === 'function') syncToSupabase('pi_parcelles', p); logAction('FONCIER_ACQUISITION_NON_COMPTABILISEE', (p.ref || p.id) + ' — ' + _cause); } catch (_e2) { console.error(_e2); }
+    toast('⛔ Parcelle ' + (p.ref || '') + ' enregistrée SANS écriture d\'acquisition : ' + _cause + '. Corrigez Paramètres › Comptes par défaut, puis réenregistrez ou lancez le rattrapage.', 'error', 12000);
+    if (!/COMPTE_(DEFAUT_MANQUANT|NON_CONFORME)/.test(_msg)) console.error(_eA);
+  }
 
   /* Synchronisation temps réel vers Acquisition & Aménagement Foncier si une
      opération est liée (filiation parcelle → opération). */
@@ -137212,6 +137220,14 @@ function fonSuperficieStock(p) {
   var tot = parseFloat(p && p.superficie) || 0, rec = parseFloat(p && p.superficie_recue) || 0;
   return rec > 0 ? (tot > 0 ? Math.min(rec, tot) : rec) : tot;
 }
+/* Date d'écriture au format AAAA-MM-JJ : accepte une date ou un horodatage ISO ; valeur invalide → repli, jamais d'heure collée. */
+function fonDateEcriture() {
+  for (var i = 0; i < arguments.length; i++) {
+    var v = String(arguments[i] || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v))) return v;
+  }
+  return today();
+}
 function fonTraitementCompta(p) { return p && (p.traitement_compta === 'immobilisation' || p.traitement_compta === 'stock') ? p.traitement_compta : ''; }
 function fonCoutAcquisition(p) {
   var N = function (v) { return parseFloat(v) || 0; };
@@ -137268,7 +137284,7 @@ async function comptabiliserAcquisitionParcelle(p) {
     cptDeb = cStock; cptCred = cout.total - cout.nature > 0 ? cContre : cNat;
   }
   var prog = (DATA.programmes || []).find(function (x) { return x.id === p.programme_id; });
-  var res = await _fonPoserEcriture(id, { ref: 'ACQ-' + (p.ref || p.id), date: p.date_acquisition || p.created_at || today(), piece: 'ACQ-' + (p.ref || ''), libelle: lib, lignes: lignes,
+  var res = await _fonPoserEcriture(id, { ref: 'ACQ-' + (p.ref || p.id), date: fonDateEcriture(p.date_acquisition, p.created_at), piece: 'ACQ-' + (p.ref || ''), libelle: lib, lignes: lignes,
     compte_debit: cptDeb, compte_credit: cptCred, montant: cout.total, division: (prog && prog.division_id) || '', type: 'actif', journal: 'OD', _auto: 'acquisition_parcelle_' + mode, parcelle_id: p.id, created_at: today() });
   if (res.verrou) return { ok: false, verrou: res.verrou, ecriture: res.ecriture || null };
   return { ok: true, ecriture: res.ecriture };
@@ -137371,7 +137387,7 @@ async function comptabiliserSortieCessionParcelle(c) {
   var d, k, lib = 'Sortie de parcelle ' + (p.ref || p.id) + ' (' + cedee + ' m² sur ' + sup + ') — ' + (c.acquereur || '');
   if (mode === 'immobilisation') { d = fonCompteConforme('cession_vnc'); k = fonCompteConforme('parcelle_immo'); }
   else { d = fonCompteConforme('terrain_variation'); k = fonCompteConforme('terrain_stock'); }
-  var res = await _fonPoserEcriture(id, { ref: 'SORT-' + (c.dossier || c.id), date: c.date || today(), piece: 'CESSION', libelle: lib,
+  var res = await _fonPoserEcriture(id, { ref: 'SORT-' + (c.dossier || c.id), date: fonDateEcriture(c.date), piece: 'CESSION', libelle: lib,
     lignes: [_fonLigne(d, 'D', montant, lib), _fonLigne(k, 'C', montant, lib)], compte_debit: d, compte_credit: k, montant: montant, type: 'actif', journal: 'OD',
     _auto: 'sortie_parcelle_' + mode, cession_id: c.id, parcelle_id: p.id, source: 'cession_fonciere', created_at: today() });
   if (res.verrou) toast('Sortie de parcelle non modifiée : ' + res.verrou + '. Passez une écriture corrective.', 'warning', 7000);
@@ -137392,7 +137408,7 @@ async function backfillAcquisitionsParcelles() {
   if (!cibles.length) { toast('Aucune acquisition de parcelle à comptabiliser.', 'success'); return; }
   if (!confirm(cibles.length + " acquisition(s) de parcelle à comptabiliser (immobilisation ou stock, selon le traitement choisi). Continuer ?")) return;
   var n = 0, ko = 0;
-  for (var i = 0; i < cibles.length; i++) { try { var r = await comptabiliserAcquisitionParcelle(cibles[i]); if (r.ok && r.ecriture) n++; else ko++; } catch (e) { ko++; break; } }
+  for (var i = 0; i < cibles.length; i++) { try { var r = await comptabiliserAcquisitionParcelle(cibles[i]); if (r.ok && r.ecriture) { n++; if (cibles[i].compta_erreur) { delete cibles[i].compta_erreur; await dbPut('parcelles', cibles[i]); if (typeof syncToSupabase === 'function') syncToSupabase('pi_parcelles', cibles[i]); } } else ko++; } catch (e) { ko++; break; } }
   if (typeof buildBalance === 'function') buildBalance();
   toast(n + ' acquisition(s) comptabilisée(s)' + (ko ? ' · ' + ko + ' non traitée(s) (compte non paramétré ou période verrouillée)' : '') + '.', ko ? 'warning' : 'success');
 }
