@@ -96,3 +96,30 @@ test('écran : bouton dans Foncier, onglets, boutons selon statut, aucune inject
     assert.match(r.est, /Données insuffisantes/);
   } finally { await app.fermer(); }
 });
+
+test('import CSV : analyse sans écriture, doublons écartés, import toujours en brouillon, modèle vide', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(async function () {
+      const csv = '\ufeffcode;zone;nature;commune;valeur;acte;version;date_source;debut\r\n'
+        + 'Z1;"Centre; ville";urbaine;Grand-Lahou;"25 000";DGI;2024-09-23;2024-09-23;2025-01-01\r\n'
+        + 'Z2;Port;urbaine;Grand-Lahou;12000;DGI;2024-09-23;2024-09-23;2025-01-01\r\n'
+        + 'Z1;Centre bis;urbaine;Grand-Lahou;26000;DGI;2024-09-23;2024-09-23;2025-01-01\r\n'
+        + 'Z3;Gare;lune;Grand-Lahou;0;DGI;2024-09-23;2024-09-23;2025-01-01\r\n'
+        + 'Z4;Nord;urbaine;Dabou;9000;DGI;2024-09-23;2024-09-23;2025-01-01\r\n';
+      const p = fonOnvfParserCsv(csv);
+      const existants = [{ data: { code_zone: 'Z4', date_debut: '2025-01-01', version_source: '2024-09-23' } }];
+      const A = fonOnvfAnalyserImport(p.lignes, existants);
+      const appels = []; const orig = fonOnvfCreer; window.fonOnvfCreer = function (c, d) { appels.push([c, d]); return Promise.resolve([{}]); };
+      const imp = await fonOnvfImporterRef(A); window.fonOnvfCreer = orig;
+      return { n: p.lignes.length, zone0: p.lignes[0].nom_zone, val0: p.lignes[0].valeur_dgi_m2,
+        etats: A.map(function (a) { return a.erreurs.length ? 'invalide' : (a.doublon || 'valide'); }), imp: imp.importees, statuts: appels.map(function (x) { return x[1].statut + ':' + x[1].code_zone; }),
+        sansCol: fonOnvfParserCsv('a;b\r\n1;2').erreur, vide: fonOnvfParserCsv('').erreur, modele: fonOnvfModeleCsv().replace('\ufeff', '').trim().split(';').length,
+        tab: fonOnvfParserCsv('code_zone\tvaleur_dgi_m2\r\nZ9\t100').lignes[0].code_zone };
+    });
+    assert.equal(r.n, 5); assert.equal(r.zone0, 'Centre; ville'); assert.equal(r.val0, '25 000');
+    assert.deepEqual(r.etats, ['valide', 'valide', 'répété dans le fichier', 'invalide', 'déjà au référentiel']);
+    assert.equal(r.imp, 2); assert.deepEqual(r.statuts, ['brouillon:Z1', 'brouillon:Z2']);
+    assert.match(r.sansCol, /Colonnes obligatoires/); assert.match(r.vide, /vide/); assert.equal(r.modele, 16); assert.equal(r.tab, 'Z9');
+  } finally { await app.fermer(); }
+});
