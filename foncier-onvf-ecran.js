@@ -91,6 +91,86 @@ function fonOnvfSupprimer(cle, id) { return fonOnvfAppel('DELETE', FON_ONVF_TABL
 function fonOnvfEstimer(code, surface) { return fonOnvfAppel('POST', 'rpc/fc_valeur_fonciere_zone', { p_code_zone: code, p_surface_m2: surface }); }
 
 /* ── Interface ── */
+/* ── Import CSV du référentiel : TOUJOURS en brouillon, jamais publié ; chaque ligne passe les mêmes contrôles que la saisie ; doublons écartés ── */
+var FON_ONVF_CSV_COLS = ['code_zone', 'nom_zone', 'nature_zone', 'commune', 'localite', 'district', 'region', 'valeur_dgi_m2', 'unite', 'source', 'source_code', 'version_source', 'date_source', 'date_debut', 'date_fin', 'justificatif'];
+var FON_ONVF_CSV_MAX = 500;
+function fonOnvfModeleCsv() { return '\ufeff' + FON_ONVF_CSV_COLS.join(';') + '\r\n'; }
+/* Parseur CSV (séparateur ; , ou tabulation, guillemets, BOM). Retourne { lignes: [objets], erreur }. */
+function fonOnvfParserCsv(texte) {
+  var t = String(texte == null ? '' : texte).replace(/^\ufeff/, '');
+  if (t.length > 2000000) return { lignes: [], erreur: 'Fichier trop volumineux (2 Mo maximum).' };
+  var prem = t.split(/\r?\n/)[0] || '', sep = [';', '\t', ','].map(function (c) { return [c, prem.split(c).length]; }).sort(function (a, b) { return b[1] - a[1]; })[0][0];
+  var rows = [], row = [], cur = '', q = false, i, c;
+  for (i = 0; i < t.length; i++) {
+    c = t.charAt(i);
+    if (q) { if (c === '"') { if (t.charAt(i + 1) === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t.charAt(i + 1) === '\n') i++; row.push(cur); cur = ''; if (row.some(function (x) { return x.trim() !== ''; })) rows.push(row); row = []; }
+    else cur += c;
+  }
+  row.push(cur); if (row.some(function (x) { return x.trim() !== ''; })) rows.push(row);
+  if (!rows.length) return { lignes: [], erreur: 'Fichier vide.' };
+  var norm = function (x) { return String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''); };
+  var alias = { zone: 'nom_zone', nom: 'nom_zone', code: 'code_zone', nature: 'nature_zone', valeur: 'valeur_dgi_m2', valeur_dgi: 'valeur_dgi_m2', valeur_m2: 'valeur_dgi_m2', prix_m2: 'valeur_dgi_m2', version: 'version_source', acte: 'source', debut: 'date_debut', fin: 'date_fin' };
+  var ent = rows[0].map(function (h) { var n = norm(h); return alias[n] || n; });
+  if (ent.indexOf('code_zone') < 0 || ent.indexOf('valeur_dgi_m2') < 0) return { lignes: [], erreur: 'Colonnes obligatoires absentes : code_zone et valeur_dgi_m2 (voir le modèle).' };
+  if (rows.length - 1 > FON_ONVF_CSV_MAX) return { lignes: [], erreur: 'Trop de lignes (' + (rows.length - 1) + ') : ' + FON_ONVF_CSV_MAX + ' au maximum par import.' };
+  return { lignes: rows.slice(1).map(function (r) { var o = {}; ent.forEach(function (h, k) { if (FON_ONVF_CSV_COLS.indexOf(h) >= 0) o[h] = (r[k] || '').trim(); }); return o; }) };
+}
+/* Analyse sans écriture : valide / invalide / doublon (dans le fichier ou déjà au référentiel : même zone, même début, même version de source). */
+function fonOnvfAnalyserImport(lignes, existants) {
+  var cle = function (d) { return [d.code_zone, d.date_debut || '', d.version_source || ''].join('|').toLowerCase(); }, vus = {};
+  (existants || []).forEach(function (l) { vus[cle(l.data || {})] = 'déjà au référentiel'; });
+  return (lignes || []).map(function (f, i) {
+    var r = fonOnvfConstruireRef(f, 'brouillon'), k = cle(r.data), dbl = r.erreurs.length ? '' : vus[k];
+    if (!r.erreurs.length && !dbl) vus[k] = 'répété dans le fichier';
+    return { n: i + 2, data: r.data, erreurs: r.erreurs, doublon: dbl || '' };
+  });
+}
+async function fonOnvfImporterRef(analyse) {
+  var ok = 0, ko = [];
+  for (var i = 0; i < analyse.length; i++) {
+    var a = analyse[i]; if (a.erreurs.length || a.doublon) continue;
+    try { await fonOnvfCreer('ref', a.data); ok++; } catch (e) { ko.push('ligne ' + a.n + ' : ' + e.message); if (ko.length >= 3) break; }
+  }
+  return { importees: ok, echecs: ko };
+}
+var _fonOnvfImp = null;
+function fonOnvfModeleTelecharger() {
+  var b = new Blob([fonOnvfModeleCsv()], { type: 'text/csv;charset=utf-8' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = 'modele_referentiel_onvf.csv'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function fonOnvfImportFichier(input) {
+  var f = input.files && input.files[0]; if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function () {
+    var p = fonOnvfParserCsv(rd.result);
+    _fonOnvfImp = p.erreur ? { erreur: p.erreur } : { analyse: fonOnvfAnalyserImport(p.lignes, _fonOnvfUi.lignes.ref) };
+    fonOnvfEcranRendre();
+  };
+  rd.readAsText(f, 'utf-8');
+}
+function fonOnvfImportUI() {
+  var I = _fonOnvfImp, E = escHtml;
+  var base = '<div style="border:1px dashed var(--bordure,#999);border-radius:6px;padding:8px;margin:8px 0;"><b style="font-size:12px;">📥 Import CSV (brouillons)</b> '
+    + '<button class="btn btn-secondary btn-sm" onclick="fonOnvfModeleTelecharger()">Modèle</button> <input type="file" accept=".csv,text/csv" onchange="fonOnvfImportFichier(this)" style="font-size:11px;">'
+    + '<div style="font-size:11px;color:var(--blanc-dim);margin-top:4px;">Toutes les lignes entrent en <b>brouillon</b> : la vérification et la publication restent celles d\'un validateur. Aucune valeur n\'est publiée par l\'import.</div>';
+  if (!I) return base + '</div>';
+  if (I.erreur) return base + '<div style="color:#b00;font-size:12px;margin-top:6px;">⛔ ' + E(I.erreur) + '</div></div>';
+  var A = I.analyse, bon = A.filter(function (a) { return !a.erreurs.length && !a.doublon; }).length, bad = A.filter(function (a) { return a.erreurs.length; }), dbl = A.filter(function (a) { return a.doublon; });
+  return base + '<div style="font-size:12px;margin-top:6px;">' + A.length + ' ligne(s) : <b>' + bon + ' valide(s)</b>, ' + bad.length + ' invalide(s), ' + dbl.length + ' doublon(s).</div>'
+    + (bad.length ? '<div style="font-size:11px;color:#b00;max-height:90px;overflow:auto;">' + bad.slice(0, 10).map(function (a) { return 'Ligne ' + a.n + ' : ' + E(a.erreurs.slice(0, 2).join(' ')); }).join('<br>') + (bad.length > 10 ? '<br>…' : '') + '</div>' : '')
+    + (dbl.length ? '<div style="font-size:11px;color:var(--blanc-dim);">Doublons ignorés : ' + dbl.slice(0, 10).map(function (a) { return 'ligne ' + a.n + ' (' + E(a.doublon) + ')'; }).join(', ') + '</div>' : '')
+    + (bon ? '<div style="margin-top:6px;"><button class="btn btn-primary btn-sm" onclick="fonOnvfImportConfirmer()">Importer ' + bon + ' ligne(s) en brouillon</button> <button class="btn btn-secondary btn-sm" onclick="_fonOnvfImp=null;fonOnvfEcranRendre()">Annuler</button></div>' : '') + '</div>';
+}
+async function fonOnvfImportConfirmer() {
+  if (!exigerDroit('Foncier', 'c', 'le référentiel foncier') || !_fonOnvfImp || !_fonOnvfImp.analyse) return;
+  var r = await fonOnvfImporterRef(_fonOnvfImp.analyse); _fonOnvfImp = null;
+  if (typeof toast === 'function') toast(r.importees + ' ligne(s) importée(s) en brouillon.' + (r.echecs.length ? ' Arrêt : ' + r.echecs.join(' · ') : ''), r.echecs.length ? 'error' : 'success', 9000);
+  await fonOnvfEcranCharger();
+}
+
 var _fonOnvfUi = { onglet: 'ref', lignes: { ref: [], obs: [], par: [] }, edit: null, charge: false, msg: '', estim: null };
 function fonOnvfEcranOuvrir() {
   var el = document.getElementById('modal-onvf-ecran');
@@ -121,6 +201,7 @@ function fonOnvfEcranRendre() {
       + _fonOnvfChamp('Acte / source *', 'onvf-r-source', dd.source) + _fonOnvfChamp('Code source', 'onvf-r-scode', dd.source_code) + _fonOnvfChamp('Version de la source *', 'onvf-r-vsrc', dd.version_source) + _fonOnvfChamp('Date de la source *', 'onvf-r-dsrc', dd.date_source, 'type="date"')
       + _fonOnvfChamp('Début de validité *', 'onvf-r-debut', dd.date_debut, 'type="date"') + _fonOnvfChamp('Fin de validité', 'onvf-r-fin', dd.date_fin, 'type="date"') + _fonOnvfChamp('Justificatif (lien, référence du document)', 'onvf-r-just', dd.justificatif) + '</div>'
       + '<div style="margin:6px 0 12px;"><button class="btn btn-secondary btn-sm" onclick="fonOnvfRefSauver(\'brouillon\')">Enregistrer en brouillon</button> <button class="btn btn-primary btn-sm" onclick="fonOnvfRefSauver(\'a_verifier\')">Soumettre à vérification</button>' + (ed ? ' <button class="btn btn-secondary btn-sm" onclick="_fonOnvfUi.edit=null;fonOnvfEcranRendre()">Annuler la modification</button>' : '') + '</div>'
+      + fonOnvfImportUI()
       + '<div style="max-height:260px;overflow:auto;"><table style="width:100%;font-size:12px;"><thead><tr><th style="text-align:left;">Zone</th><th style="text-align:left;">Commune</th><th style="text-align:right;">FCFA/m²</th><th>Source</th><th>Statut</th><th>Saisi par</th><th></th></tr></thead><tbody>'
       + (U.lignes.ref.length ? U.lignes.ref.map(function (l) { var x = l.data, st = x.statut; return '<tr><td>' + E(x.code_zone || '') + ' — ' + E(x.nom_zone || '') + '</td><td>' + E(x.commune || '') + '</td><td style="text-align:right;">' + (x.valeur_dgi_m2 ? F(x.valeur_dgi_m2) : '—') + (x.unite === 'ha' ? ' /ha' : '') + '</td><td>' + E(x.version_source || '') + '</td><td style="text-align:center;">' + _fonOnvfPuce(st) + '</td><td>' + E(x.saisi_par || '') + '</td><td style="white-space:nowrap;">' + fonOnvfBoutons('ref', l) + '</td></tr>'; }).join('') : '<tr><td colspan="7" style="color:var(--blanc-dim);">Aucun barème dans le référentiel.</td></tr>')
       + '</tbody></table></div>';
