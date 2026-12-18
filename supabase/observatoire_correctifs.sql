@@ -28,7 +28,7 @@ language sql stable set search_path = '' as $$
 $$;
 create or replace function public.observatoire_valideur() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce((select a.validation from public.foncier_acces_roles a where a.role = nullif(auth.jwt() ->> 'app_role', '')), false)
+  select coalesce((select a.validation from public.foncier_acces_roles a where a.role = public.app_role()), false)
 $$;
 revoke all on function public.observatoire_identite() from public, anon;
 revoke all on function public.observatoire_valideur() from public, anon;

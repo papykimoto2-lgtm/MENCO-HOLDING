@@ -45,7 +45,7 @@ create policy pi_parametres_onvf_ecriture on public.pi_parametres_onvf for inser
 -- décision du comité obligatoire (hors amorçage SQL), auteur posé par le serveur, aucune modification, aucune suppression.
 create or replace function public.pi_parametres_onvf_garde() returns trigger
 language plpgsql set search_path = public, pg_temp as $$
-declare prec jsonb; me text := public.observatoire_identite(); jeton boolean := nullif(auth.jwt() ->> 'app_role', '') is not null;
+declare prec jsonb; me text := public.observatoire_identite(); jeton boolean := public.app_role() is not null;
 begin
   if TG_OP <> 'INSERT' then raise exception 'Paramètre versionné : aucune modification ni suppression, publier une nouvelle version' using errcode = '23514'; end if;
   perform pg_advisory_xact_lock(hashtext('pi_parametres_onvf'));
@@ -106,7 +106,7 @@ declare
   v_med0 numeric;
   v_total integer := 0;
 begin
-  if coalesce(auth.jwt() ->> 'app_role','') = '' then
+  if public.app_role() is null then
     return jsonb_build_object('erreur','acces_personnel_requis');
   end if;
   if coalesce(trim(p_code_zone),'') = '' or p_surface_m2 is null or p_surface_m2 <= 0 then

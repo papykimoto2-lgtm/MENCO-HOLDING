@@ -139,7 +139,7 @@ declare
   v_ref jsonb;
   v_min_date date := current_date - interval '24 months';
 begin
-  if coalesce(auth.jwt() ->> 'app_role','') = '' then
+  if public.app_role() is null then
     return jsonb_build_object('erreur','acces_personnel_requis');
   end if;
   if coalesce(trim(p_code_zone),'') = '' or p_surface_m2 is null or p_surface_m2 <= 0 then
