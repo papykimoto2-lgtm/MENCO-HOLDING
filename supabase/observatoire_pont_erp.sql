@@ -19,7 +19,7 @@ declare
   y integer;
   d0 date; d1 date; a0 integer; a1 integer;
 begin
-  if nullif(auth.jwt() ->> 'app_role', '') is null or not public.foncier_acces('lecture') then
+  if public.app_role() is null or not public.foncier_acces('lecture') then
     return jsonb_build_object('erreur', 'acces_personnel_requis');
   end if;
   if p_annee is not null and (p_annee < 1990 or p_annee > 2099) then

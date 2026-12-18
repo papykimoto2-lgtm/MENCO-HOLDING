@@ -176,7 +176,7 @@ on conflict (role) do nothing;
 
 create or replace function public.foncier_acces(p_droit text) returns boolean
 language sql stable security definer set search_path = public as $$
-  with r as (select nullif(auth.jwt() ->> 'app_role', '') as role)
+  with r as (select public.app_role() as role)
   select case
     when (select role from r) is null then false
     else case p_droit
