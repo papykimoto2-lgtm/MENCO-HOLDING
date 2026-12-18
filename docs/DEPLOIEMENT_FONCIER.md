@@ -34,6 +34,7 @@ Ordre strict : **SQL, puis code, puis paramétrage**. Sauvegarde Supabase (PITR 
 - [ ] Seuil v2 : dossier de décision `docs/ONVF_SEUIL_V2_DOSSIER_COMITE.md` ; publication par un validateur dans l'écran ONVF, avec référence du procès-verbal. Rien à exécuter en SQL.
 - [x] Rapprochement flou des noms de zone (pont ONVF → ERP) : suggestion seulement, rattachement explicite par le personnel, aucun SQL à exécuter.
 - [ ] Saisie du référentiel : `docs/GUIDE_SAISIE_REFERENTIEL_ONVF.md` ; import CSV en brouillon depuis l'écran ONVF (modèle : `docs/MODELE_IMPORT_REFERENTIEL_ONVF.csv`). Valeurs DGI réelles et source vérifiée à fournir. Aucun SQL à exécuter.
+- [ ] Extraction du manuel DGI : `tools/extraire_manuel_dgi.py` + `docs/GUIDE_EXTRACTION_MANUEL_DGI.md`. PDF officiel à fournir ; calibrage sur 2-3 pages avant import massif. Aucun SQL.
 - [ ] Écran ONVF : `foncier-onvf-ecran.js` (bouton « 🌍 Observatoire (ONVF) » dans Foncier). Appels directs au serveur (hors synchro locale) : exige les SQL ONVF exécutés et une session du personnel ; les droits (rôle, validateur ≠ saisisseur) sont ceux du serveur.
 - [ ] CSP inchangée (`script-src 'self'`) : aucun réglage Vercel.
 - [ ] Service worker : `menko-immo.html` n'est pas en cache ; recharger les postes (Ctrl+F5). IndexedDB passe en version 183 automatiquement.
