@@ -68,3 +68,41 @@ test('lecture serveur : erreurs claires, aucune écriture sur lecture', async ()
     assert.match(r.acces, /Droit de lecture/); assert.match(r.mauvais, /invalide/); assert.equal(r.n, 0);
   } finally { await app.fermer(); }
 });
+
+test('rapprochement flou : suggestion seulement, chiffres et commune verrouillés, rattachement explicite', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(async function () {
+      const sc = fonOnvfScoreZone;
+      const scores = {
+        romain: sc('Riviera II', 'Riviera 2'), accent: sc('Cité des Arts', 'Cite Arts'), faute: sc('Riviera Palmeraie', 'Riviera Palmeraye'),
+        chiffre: sc('Riviera 2', 'Riviera 3'), long: sc('Riviera', 'Riviera Golf'), vide: sc('', 'Centre')
+      };
+      DATA.valeurs_venales_fonciers = [];
+      await fonVvEnregistrer({ commune: 'Cocody', zone: 'Riviera Palmeraie', annee: 2025, valeur_m2: 80000, source: 'Saisie manuelle' });
+      await fonVvEnregistrer({ commune: 'Yopougon', zone: 'Riviera Palmeraye', annee: 2025, valeur_m2: 1, source: 'autre commune' });
+      const L = [{ onvf_id: 'Z1', commune: 'Cocody', zone: 'Riviera Palmeraye', annee: 2025, valeur_m2: 90000, source: 'DGI', reference: 'ONVF:Z1:v1', date_effet: '2025-01-01' }];
+      const cl = fonOnvfClasser(L, fonVvActives());
+      const proches = cl[0].proches.map(function (p) { return p.ex.zone + '|' + p.ex.commune; });
+      const etat = cl[0].etat;
+      // sans rattachement : nouvelle zone, aucune version ajoutée à l'existante
+      await fonOnvfAppliquer(cl, ['Z1|2025'], '');
+      const sansRatt = DATA.valeurs_venales_fonciers.filter(function (x) { return x.commune === 'Cocody'; }).map(function (x) { return x.zone; }).sort();
+      // avec rattachement explicite : nouvelle version de la zone existante, motif obligatoire
+      DATA.valeurs_venales_fonciers = [];
+      await fonVvEnregistrer({ commune: 'Cocody', zone: 'Riviera Palmeraie', annee: 2025, valeur_m2: 80000, source: 'Saisie manuelle' });
+      const cl2 = fonOnvfClasser(L, fonVvActives()); cl2[0].rattache = 0;
+      const sansMotif = await fonOnvfAppliquer(cl2, ['Z1|2025'], '');
+      const ok = await fonOnvfAppliquer(cl2, ['Z1|2025'], 'Alignement');
+      const vers = DATA.valeurs_venales_fonciers.filter(function (x) { return x.commune === 'Cocody'; }).map(function (x) { return x.zone + ':' + x.version; }).sort();
+      return { scores, proches, etat, sansRatt, sansMotif: !!sansMotif.erreur, versions: ok.versions, vers };
+    });
+    assert.equal(r.scores.romain, 1); assert.ok(r.scores.accent >= 0.85); assert.ok(r.scores.faute >= 0.85);
+    assert.equal(r.scores.chiffre, 0); assert.ok(r.scores.long < 0.85); assert.equal(r.scores.vide, 0);
+    assert.deepEqual(r.proches, ['Riviera Palmeraie|Cocody']);
+    assert.equal(r.etat, 'nouveau');
+    assert.deepEqual(r.sansRatt, ['Riviera Palmeraie', 'Riviera Palmeraye']);
+    assert.equal(r.sansMotif, true); assert.equal(r.versions, 1);
+    assert.deepEqual(r.vers, ['Riviera Palmeraie:1', 'Riviera Palmeraie:2']);
+  } finally { await app.fermer(); }
+});

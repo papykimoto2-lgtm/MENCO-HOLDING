@@ -7,13 +7,48 @@
 /* Classe chaque ligne du référentiel par rapport aux versions EN VIGUEUR de l'ERP (clé commune + zone + année).
    nouveau = absent de l'ERP ; identique = même valeur ; difference = valeur différente (nouvelle version, motif obligatoire) ;
    difference_locale = valeur différente d'une saisie manuelle (non issue du référentiel) : décision explicite requise. */
+/* ── Rapprochement flou des noms de zone : SUGGESTION seulement, jamais appliqué seul ──
+   Normalisation : accents, casse, ponctuation, chiffres romains → arabes, mots vides et abréviations courantes.
+   Garde-fous : même commune (exacte après normalisation), mêmes chiffres (« Riviera 2 » ≠ « Riviera 3 »), score ≥ seuil sur les mots triés.
+   Un nom plus long ou plus court (« Riviera » / « Riviera Golf ») n'est JAMAIS rapproché : ce sont des zones distinctes. */
+var FON_ONVF_SEUIL_ZONE = 0.85;
+function fonOnvfNormZone(s) {
+  var rom = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' }, vide = { de: 1, du: 1, des: 1, la: 1, le: 1, les: 1, d: 1, l: 1, et: 1, a: 1, au: 1, aux: 1 },
+      abr = { quartier: 'qt', qtier: 'qt', quart: 'qt', avenue: 'av', boulevard: 'bd', residence: 'res', village: 'vil', extension: 'ext', zone: 'zn' };
+  var t = String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  return t.filter(function (w) { return !vide[w]; }).map(function (w) { return rom[w] || abr[w] || w; }).sort();
+}
+function fonOnvfDist(a, b) {
+  var m = a.length, n = b.length, d = [], i, j;
+  for (i = 0; i <= m; i++) { d[i] = [i]; }
+  for (j = 1; j <= n; j++) { d[0][j] = j; }
+  for (i = 1; i <= m; i++) for (j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+  return d[m][n];
+}
+/* Score 0..1 ; 0 si les chiffres diffèrent ou si un nom est vide. */
+function fonOnvfScoreZone(a, b) {
+  var ta = fonOnvfNormZone(a), tb = fonOnvfNormZone(b);
+  if (!ta.length || !tb.length) return 0;
+  var na = ta.filter(function (w) { return /^\d+$/.test(w); }).join(','), nb = tb.filter(function (w) { return /^\d+$/.test(w); }).join(',');
+  if (na !== nb) return 0;
+  var sa = ta.join(' '), sb = tb.join(' '), mx = Math.max(sa.length, sb.length);
+  return mx ? Math.round((1 - fonOnvfDist(sa, sb) / mx) * 100) / 100 : 0;
+}
+/* Zones de l'ERP (même commune, même année, nom différent) qui ressemblent à la zone du référentiel. */
+function fonOnvfProches(l, actives) {
+  var cn = fonVvNorm(l.commune), zn = fonVvNorm(l.zone), an = parseInt(l.annee, 10), vus = {};
+  return (actives || []).map(function (r) { return { ex: r, score: fonVvNorm(r.commune) === cn && parseInt(r.annee, 10) === an && fonVvNorm(r.zone) !== zn ? fonOnvfScoreZone(l.zone, r.zone) : 0 }; })
+    .filter(function (x) { if (x.score < FON_ONVF_SEUIL_ZONE || vus[fonVvNorm(x.ex.zone)]) return false; vus[fonVvNorm(x.ex.zone)] = 1; return true; })
+    .sort(function (a, b) { return b.score - a.score; }).slice(0, 3);
+}
+
 function fonOnvfClasser(lignes, actives) {
   var out = [];
   (lignes || []).forEach(function (l) {
     var an = parseInt(l.annee, 10), m2 = parseFloat(l.valeur_m2);
     if (!l.commune || !l.zone || !(an >= 1900 && an <= 2099) || !(m2 > 0)) { out.push({ l: l, etat: 'invalide' }); return; }
     var ex = (actives || []).filter(function (r) { return fonVvMemeCle(r, l.commune, l.zone, an); })[0];
-    if (!ex) { out.push({ l: l, etat: 'nouveau' }); return; }
+    if (!ex) { out.push({ l: l, etat: 'nouveau', proches: fonOnvfProches(l, actives) }); return; }
     if (parseFloat(ex.valeur_m2) === m2) { out.push({ l: l, etat: 'identique', ex: ex }); return; }
     out.push({ l: l, etat: /^ONVF:/.test(String(ex.reference || '')) ? 'difference' : 'difference_locale', ex: ex });
   });
@@ -22,14 +57,16 @@ function fonOnvfClasser(lignes, actives) {
 /* Applique les lignes choisies. Aucune ligne n'est écrite si le motif manque pour une différence. */
 async function fonOnvfAppliquer(classees, ids, motif) {
   var sel = (classees || []).filter(function (c) { return ids.indexOf(c.l.onvf_id + '|' + c.l.annee) >= 0 && c.etat !== 'identique' && c.etat !== 'invalide'; });
+  /* Rattachement explicite (choix du personnel) : la zone de l'ERP garde son orthographe, la ligne devient une nouvelle version de cette zone. */
+  sel = sel.map(function (c) { var p = c.rattache != null && c.proches ? c.proches[c.rattache] : null; return p ? { l: c.l, etat: 'difference_locale', ex: p.ex, rattache_a: p.ex.zone } : c; });
   if (!sel.length) return { erreur: 'Aucune ligne à appliquer.' };
   motif = String(motif || '').trim();
   if (sel.some(function (c) { return c.ex; }) && !motif) return { erreur: 'Motif obligatoire pour une nouvelle version d\'un barème existant.' };
   var ajoutes = 0, versions = 0;
   for (var i = 0; i < sel.length; i++) {
     var c = sel[i], l = c.l;
-    var r = await fonVvEnregistrer({ commune: l.commune, zone: l.zone, annee: l.annee, valeur_m2: l.valeur_m2, source: l.source, reference: l.reference, date_effet: l.date_effet,
-      motif: c.ex ? motif + ' (' + l.reference + ')' : '' });
+    var r = await fonVvEnregistrer({ commune: c.ex && c.rattache_a ? c.ex.commune : l.commune, zone: c.rattache_a || l.zone, annee: l.annee, valeur_m2: l.valeur_m2, source: l.source, reference: l.reference, date_effet: l.date_effet,
+      motif: c.ex ? motif + ' (' + l.reference + (c.rattache_a ? ', rattachée depuis « ' + l.zone + ' »' : '') + ')' : '' });
     if (r.erreur && /Identique/.test(r.erreur)) continue;
     if (r.erreur) return { erreur: r.erreur, ajoutes: ajoutes, versions: versions };
     if (c.ex) versions++; else ajoutes++;
@@ -67,8 +104,8 @@ function fonOnvfRendre(msg) {
   var el = document.getElementById('modal-onvf'); if (!el) return;
   var E = escHtml, C = _fonOnvf.classees, lib = { nouveau: 'Nouveau', identique: 'Identique', difference: 'Valeur différente (ONVF précédent)', difference_locale: 'Valeur différente de votre saisie', invalide: 'Invalide' };
   var lignes = C.map(function (c, i) { var l = c.l, act = c.etat !== 'identique' && c.etat !== 'invalide', id = l.onvf_id + '|' + l.annee;
-    return '<tr><td>' + (act ? '<input type="checkbox" class="onvf-sel" value="' + E(id) + '"' + (c.etat === 'nouveau' ? ' checked' : '') + '>' : '') + '</td><td>' + E(l.commune) + '</td><td>' + E(l.zone) + '</td><td style="text-align:center;">' + E(l.annee) + '</td>'
-      + '<td style="text-align:right;">' + fmtF(l.valeur_m2) + '</td><td style="text-align:right;">' + (c.ex ? fmtF(c.ex.valeur_m2) : '—') + '</td><td>' + lib[c.etat] + '</td><td style="font-size:11px;color:var(--blanc-dim);">' + E(l.reference) + '</td></tr>'; }).join('');
+    return '<tr><td>' + (act ? '<input type="checkbox" class="onvf-sel" value="' + E(id) + '"' + (c.etat === 'nouveau' && !(c.proches && c.proches.length) ? ' checked' : '') + '>' : '') + '</td><td>' + E(l.commune) + '</td><td>' + E(l.zone) + '</td><td style="text-align:center;">' + E(l.annee) + '</td>'
+      + '<td style="text-align:right;">' + fmtF(l.valeur_m2) + '</td><td style="text-align:right;">' + (c.ex ? fmtF(c.ex.valeur_m2) : '—') + '</td><td>' + lib[c.etat] + fonOnvfProchesUI(c, i) + '</td><td style="font-size:11px;color:var(--blanc-dim);">' + E(l.reference) + '</td></tr>'; }).join('');
   el.innerHTML = '<div class="modal" style="max-width:980px;"><div class="modal-header"><h3>🌍 Barème du référentiel national</h3><button class="btn btn-secondary btn-icon" onclick="closeModal(\'modal-onvf\')">✕</button></div><div class="modal-body">'
     + '<div style="font-size:11.5px;color:var(--blanc-dim);margin-bottom:8px;">Le référentiel <b>propose</b>, vous <b>décidez</b> : rien n\'est appliqué sans votre sélection. Chaque ligne appliquée crée une version tracée (référence ONVF) ; l\'ancienne reste consultable. Barème administratif publié uniquement, jamais de valeur de marché.</div>'
     + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;"><label style="font-size:12px;">Année</label><input class="form-control" id="onvf-annee" type="number" style="width:90px;" value="' + E(_fonOnvf.annee || new Date().getFullYear()) + '"><button class="btn btn-secondary btn-sm" onclick="fonOnvfActualiser()">Lire le référentiel</button></div>'
@@ -79,6 +116,15 @@ function fonOnvfRendre(msg) {
     + (_fonOnvf.exclus.length ? '<div style="font-size:11px;color:var(--blanc-dim);margin-top:8px;">' + _fonOnvf.exclus.length + ' entrée(s) non transférables (unité autre que m², commune absente…) : à traiter dans le référentiel.</div>' : '')
     + '</div></div>';
 }
+/* Suggestion de rapprochement : choix explicite par ligne, rien n'est présélectionné. */
+function fonOnvfProchesUI(c, i) {
+  if (!c.proches || !c.proches.length) return '';
+  var E = escHtml;
+  return '<div style="font-size:11px;color:#c60;margin-top:3px;">⚠ Ressemble à une zone existante :</div><select class="form-control" style="font-size:11px;padding:2px;" onchange="fonOnvfRattacher(' + i + ',this.value)">'
+    + '<option value="">Créer comme nouvelle zone</option>'
+    + c.proches.map(function (p, k) { return '<option value="' + k + '"' + (c.rattache === k ? ' selected' : '') + '>Rattacher à « ' + E(p.ex.zone) + ' » (' + Math.round(p.score * 100) + ' %)</option>'; }).join('') + '</select>';
+}
+function fonOnvfRattacher(i, v) { var c = _fonOnvf.classees[i]; if (c) c.rattache = v === '' ? null : parseInt(v, 10); }
 async function fonOnvfAppliquerUI() {
   if (!exigerDroit('Foncier', 'c', 'des valeurs vénales')) return;
   var ids = Array.prototype.map.call(document.querySelectorAll('#modal-onvf .onvf-sel:checked'), function (x) { return x.value; });
