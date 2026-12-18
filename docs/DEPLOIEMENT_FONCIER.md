@@ -30,6 +30,7 @@ Ordre strict : **SQL, puis code, puis paramétrage**. Sauvegarde Supabase (PITR 
 - [ ] `foncier-compta.js`, `foncier-valeurs-venales.js`, `foncier-depreciation.js`, `foncier-apport.js`, `foncier-transfert.js`, `foncier-onvf-pont.js` (ordre de chargement géré par le HTML)
 - [ ] Pont ONVF : exécuter `supabase/observatoire_pont_erp.sql` après `observatoire_correctifs.sql` (lecture seule, aucune écriture serveur dans le barème ERP)
 - [ ] Seuil de comparables versionné : exécuter `supabase/observatoire_parametres.sql` après le pont. Version 1 provisoire (3 transactions, 24 mois, sans filtre) ; le comité publie la version 2 (cible du cahier : 5 / 24 mois / ±15 %) avec référence de décision.
+- [ ] Repli hiérarchique de zone : exécuter `supabase/observatoire_repli_zone.sql` après le seuil. Inactif par défaut (`repli_max_niveau` = 0) ; le comité l'active (1 localité, 2 commune, 3 district) en publiant une nouvelle version du paramètre avec référence de décision.
 - [ ] CSP inchangée (`script-src 'self'`) : aucun réglage Vercel.
 - [ ] Service worker : `menko-immo.html` n'est pas en cache ; recharger les postes (Ctrl+F5). IndexedDB passe en version 183 automatiquement.
 - [ ] Ne jamais livrer le HTML seul : les fonctions `fon*` sont dans les `.js`.
