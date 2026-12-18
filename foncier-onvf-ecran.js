@@ -171,7 +171,41 @@ async function fonOnvfImportConfirmer() {
   await fonOnvfEcranCharger();
 }
 
-var _fonOnvfUi = { onglet: 'ref', lignes: { ref: [], obs: [], par: [] }, edit: null, charge: false, msg: '', estim: null };
+/* ── Tableau de bord : un seul appel serveur (onvf_tableau_de_bord), agrégats calculés dans PostgreSQL ── */
+async function fonOnvfTableauBord() {
+  try { var t = await fonOnvfAppel('POST', 'rpc/onvf_tableau_de_bord', {}); }
+  catch (e) { if (/404|introuvable|not found|absente/i.test(e.message)) throw new Error('Fonction serveur absente : exécuter supabase/observatoire_tableau_bord.sql.'); throw e; }
+  if (t && t.erreur) throw new Error(t.erreur === 'acces_personnel_requis' ? 'Droit de lecture foncier requis.' : String(t.erreur));
+  if (!t || !t.referentiel || !t.observations || !Array.isArray(t.zones)) throw new Error('Réponse du serveur invalide.');
+  return t;
+}
+function fonOnvfTdbRendre(t) {
+  var E = escHtml, R = t.referentiel, O = t.observations, Z = t.zones_resume, P = t.parametres || {};
+  var tuile = function (v, l, c) { return '<div style="flex:1;min-width:130px;border:1px solid var(--bordure,#444);border-radius:8px;padding:8px 10px;"><div style="font-size:22px;font-weight:700;' + (c ? 'color:' + c + ';' : '') + '">' + E(v) + '</div><div style="font-size:11px;color:var(--blanc-dim);">' + l + '</div></div>'; };
+  var couleur = { critique: '#c0392b', attention: '#d98c00', info: '#2b7bd6' }, icone = { critique: '⛔', attention: '⚠', info: 'ℹ' };
+  var al = (t.alertes || []).slice().sort(function (a, b) { return ['critique', 'attention', 'info'].indexOf(a.niveau) - ['critique', 'attention', 'info'].indexOf(b.niveau); });
+  var etat = { pret: ['Prête', '#2e9e5b'], partiel: ['Partielle', '#d98c00'], aucun: ['Sans comparables', '#888'] };
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;">'
+    + tuile(R.publies, 'barèmes publiés', '#2e9e5b') + tuile(R.zones_publiees, 'zones publiées') + tuile(R.communes_publiees, 'communes couvertes')
+    + tuile(O.transactions_retenues, 'transactions retenues (' + E(O.periode_mois) + ' mois)') + tuile(Z.pretes + ' / ' + Z.total, 'zones estimables (seuil ' + E(Z.seuil) + ')', Z.pretes ? '#2e9e5b' : '#888') + '</div>'
+    + (al.length ? '<div style="margin:8px 0;">' + al.map(function (a) { return '<div style="font-size:12px;padding:4px 8px;margin-bottom:3px;border-left:4px solid ' + (couleur[a.niveau] || '#888') + ';background:rgba(128,128,128,.08);">' + (icone[a.niveau] || '') + ' <b>' + E(a.n) + '</b> · ' + E(a.message) + '</div>'; }).join('') + '</div>'
+      : '<div style="font-size:12px;color:#2e9e5b;margin:8px 0;">✔ Aucune alerte.</div>')
+    + '<div style="font-size:11.5px;color:var(--blanc-dim);margin:6px 0;">Seuil en vigueur : v' + E(P.version) + ' · ' + E(P.min_observations) + ' observations · ' + E(P.periode_mois) + ' mois' + (P.ecart_max_pct ? ' · ±' + E(P.ecart_max_pct) + ' %' : '') + (P.repli_max_niveau ? ' · repli niveau ' + E(P.repli_max_niveau) : '') + ' · décision : ' + E(P.reference_decision || '—') + '</div>'
+    + '<div style="font-size:12px;margin:6px 0;"><b>Zones</b> — ' + E(Z.pretes) + ' prête(s), ' + E(Z.partielles) + ' partielle(s), ' + E(Z.sans_comparables) + ' sans comparables' + (Z.tronque ? ' · liste limitée à 200' : '') + '</div>'
+    + '<div style="max-height:260px;overflow:auto;"><table style="width:100%;font-size:12px;"><thead><tr><th style="text-align:left;">Zone</th><th style="text-align:left;">Commune</th><th>Comparables</th><th>Manque</th><th>Réf. DGI</th><th>État</th></tr></thead><tbody>'
+    + (t.zones.length ? t.zones.map(function (z) { var e = etat[z.etat] || ['?', '#888'], pc = Math.min(100, Math.round(100 * z.comparables / Math.max(1, Z.seuil)));
+      return '<tr><td>' + E(z.code_zone) + (z.nom_zone ? ' — ' + E(z.nom_zone) : '') + '</td><td>' + E(z.commune || '') + '</td><td style="text-align:center;">' + E(z.comparables) + ' / ' + E(Z.seuil)
+        + '<div style="height:4px;background:rgba(128,128,128,.25);border-radius:2px;"><div style="height:4px;width:' + pc + '%;background:' + e[1] + ';border-radius:2px;"></div></div></td><td style="text-align:center;">' + (z.manque || '—') + '</td><td style="text-align:center;">' + (z.reference_dgi ? '✔' : '—')
+        + '</td><td style="text-align:center;color:' + e[1] + ';">' + e[0] + '</td></tr>'; }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--blanc-dim);">Aucune zone.</td></tr>')
+    + '</tbody></table></div><div style="font-size:10.5px;color:var(--blanc-dim);margin-top:6px;">Généré le ' + E(t.genere_le || '') + '. Transactions actées vérifiées de la période du seuil ; le filtre d\'écart s\'applique à l\'estimation, pas ici.</div>';
+}
+async function fonOnvfTdbCharger() {
+  _fonOnvfUi.tdb = null; _fonOnvfUi.tdbMsg = '⏳ Calcul du tableau de bord…'; fonOnvfEcranRendre();
+  try { _fonOnvfUi.tdb = await fonOnvfTableauBord(); _fonOnvfUi.tdbMsg = ''; } catch (e) { _fonOnvfUi.tdbMsg = '⛔ ' + e.message; }
+  fonOnvfEcranRendre();
+}
+
+var _fonOnvfUi = { onglet: 'ref', lignes: { ref: [], obs: [], par: [] }, edit: null, charge: false, msg: '', estim: null, tdb: null, tdbMsg: '' };
 function fonOnvfEcranOuvrir() {
   var el = document.getElementById('modal-onvf-ecran');
   if (!el) { el = document.createElement('div'); el.className = 'modal-overlay'; el.id = 'modal-onvf-ecran'; document.body.appendChild(el); }
@@ -181,9 +215,10 @@ async function fonOnvfEcranCharger() {
   _fonOnvfUi.msg = '⏳ Lecture du serveur…'; fonOnvfEcranRendre();
   try { for (var k in FON_ONVF_TABLES) _fonOnvfUi.lignes[k] = await fonOnvfListe(k); _fonOnvfUi.msg = ''; _fonOnvfUi.charge = true; }
   catch (e) { _fonOnvfUi.msg = '⛔ ' + e.message; }
+  if (_fonOnvfUi.onglet === 'tdb') { fonOnvfTdbCharger(); return; }
   fonOnvfEcranRendre();
 }
-function fonOnvfOnglet(o) { _fonOnvfUi.onglet = o; _fonOnvfUi.edit = null; fonOnvfEcranRendre(); }
+function fonOnvfOnglet(o) { _fonOnvfUi.onglet = o; _fonOnvfUi.edit = null; if (o === 'tdb') { fonOnvfTdbCharger(); return; } fonOnvfEcranRendre(); }
 function _fonOnvfChamp(l, id, v, ex) { return '<div class="form-group"><label style="font-size:11px;">' + l + '</label><input class="form-control" id="' + id + '" value="' + escHtml(v == null ? '' : v) + '" ' + (ex || '') + '></div>'; }
 function _fonOnvfSel(l, id, opts, v) { return '<div class="form-group"><label style="font-size:11px;">' + l + '</label><select class="form-control" id="' + id + '">' + opts.map(function (o) { return '<option value="' + escHtml(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + escHtml(o[1]) + '</option>'; }).join('') + '</select></div>'; }
 function _fonOnvfPuce(s) { var c = { publie: '#2e9e5b', verifie: '#2b7bd6', a_verifier: '#d98c00', brouillon: '#888', expire: '#888', rejete: '#d33' }[s] || '#888'; return '<span style="font-size:10.5px;padding:1px 7px;border-radius:9px;background:' + c + '22;color:' + c + ';font-weight:700;">' + (FON_ONVF_LIBELLES[s] || s) + '</span>'; }
@@ -205,6 +240,8 @@ function fonOnvfEcranRendre() {
       + '<div style="max-height:260px;overflow:auto;"><table style="width:100%;font-size:12px;"><thead><tr><th style="text-align:left;">Zone</th><th style="text-align:left;">Commune</th><th style="text-align:right;">FCFA/m²</th><th>Source</th><th>Statut</th><th>Saisi par</th><th></th></tr></thead><tbody>'
       + (U.lignes.ref.length ? U.lignes.ref.map(function (l) { var x = l.data, st = x.statut; return '<tr><td>' + E(x.code_zone || '') + ' — ' + E(x.nom_zone || '') + '</td><td>' + E(x.commune || '') + '</td><td style="text-align:right;">' + (x.valeur_dgi_m2 ? F(x.valeur_dgi_m2) : '—') + (x.unite === 'ha' ? ' /ha' : '') + '</td><td>' + E(x.version_source || '') + '</td><td style="text-align:center;">' + _fonOnvfPuce(st) + '</td><td>' + E(x.saisi_par || '') + '</td><td style="white-space:nowrap;">' + fonOnvfBoutons('ref', l) + '</td></tr>'; }).join('') : '<tr><td colspan="7" style="color:var(--blanc-dim);">Aucun barème dans le référentiel.</td></tr>')
       + '</tbody></table></div>';
+  } else if (o === 'tdb') {
+    corps = U.tdb ? fonOnvfTdbRendre(U.tdb) : (U.tdbMsg ? '<div style="font-size:12px;margin:8px 0;">' + E(U.tdbMsg) + '</div>' : '');
   } else if (o === 'obs') {
     var eo = U.edit && U.edit.cle === 'obs' ? U.edit.ligne : null, od = eo ? eo.data : {};
     corps = '<div style="font-size:11.5px;color:var(--blanc-dim);margin:6px 0;">Observations de marché. <b>Aucune donnée personnelle</b> (ni nom, ni téléphone, ni adresse précise). Le prix au m² est calculé : total ÷ surface. Seules les transactions actées <b>vérifiées</b> servent aux comparables. Justificatif et source obligatoires pour être vérifiée ; le validateur est différent du saisisseur.</div>'
@@ -235,7 +272,7 @@ function fonOnvfEcranRendre() {
         + (r.avertissement ? '<br><i>' + E(r.avertissement) + '</i>' : '') + '</div>' : '');
   }
   el.innerHTML = '<div class="modal" style="max-width:1080px;"><div class="modal-header"><h3>🌍 Observatoire des valeurs foncières (ONVF)</h3><button class="btn btn-secondary btn-icon" onclick="closeModal(\'modal-onvf-ecran\')">✕</button></div><div class="modal-body">'
-    + '<div style="margin-bottom:8px;">' + onglet('ref', 'Référentiel (barème)') + onglet('obs', 'Observations de marché') + onglet('par', 'Seuil de comparables') + onglet('est', 'Estimer une zone')
+    + '<div style="margin-bottom:8px;">' + onglet('tdb', '📊 Tableau de bord') + onglet('ref', 'Référentiel (barème)') + onglet('obs', 'Observations de marché') + onglet('par', 'Seuil de comparables') + onglet('est', 'Estimer une zone')
     + '<button class="btn btn-secondary btn-sm" onclick="fonOnvfEcranCharger()" title="Relire le serveur">↻ Actualiser</button> <button class="btn btn-secondary btn-sm" onclick="fonOnvfOuvrir()" title="Comparer au barème de l\'ERP">Comparer à l\'ERP</button></div>'
     + (U.msg ? '<div style="font-size:12px;margin:6px 0;">' + E(U.msg) + '</div>' : '') + corps + '</div></div>';
 }
