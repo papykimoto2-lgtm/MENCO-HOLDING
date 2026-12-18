@@ -123,3 +123,32 @@ test('import CSV : analyse sans écriture, doublons écartés, import toujours e
     assert.match(r.sansCol, /Colonnes obligatoires/); assert.match(r.vide, /vide/); assert.equal(r.modele, 16); assert.equal(r.tab, 'Z9');
   } finally { await app.fermer(); }
 });
+
+test('tableau de bord : un appel serveur, tuiles, alertes, zones, aucune injection, erreurs lisibles', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(async function () {
+      SB.url = 'https://x.test'; SB.key = 'anon'; window.sbAuth = function () { return 'jwt'; };
+      const T = { genere_le: '2026-12-18T10:00:00Z', referentiel: { total: 4, par_statut: { publie: 2 }, zones_publiees: 2, communes_publiees: 2, publies: 2, expirent_90j: 1, perimes: 1, en_attente_publication: 1, en_attente_verification: 1 },
+        observations: { total: 6, par_statut: {}, transactions_retenues: 4, verifiees_trop_anciennes: 1, a_verifier: 1, periode_mois: 24 },
+        parametres: { version: 1, min_observations: 3, periode_mois: 24, ecart_max_pct: null, repli_max_niveau: 0, reference_decision: 'provisoire' },
+        zones_resume: { total: 2, pretes: 1, partielles: 1, sans_comparables: 0, sans_donnees: 1, seuil: 3, tronque: false },
+        zones: [{ code_zone: 'ZE', nom_zone: '<img src=x onerror="window.__xss=1">', commune: 'Dabou', comparables: 1, manque: 2, reference_dgi: false, etat: 'partiel' }, { code_zone: 'ZA', nom_zone: 'Centre', commune: 'Grand-Lahou', comparables: 3, manque: 0, reference_dgi: true, etat: 'pret' }],
+        alertes: [{ code: 'seuil_provisoire', niveau: 'info', n: 1, message: 'Seuil de comparables provisoire' }, { code: 'bareme_perime', niveau: 'critique', n: 1, message: 'Barème périmé' }] };
+      const appels = []; let mode = 'ok';
+      window.fetch = function (u, o) { appels.push(u); if (/onvf_tableau_de_bord/.test(u)) return Promise.resolve(mode === '404' ? { status: 404, ok: false, json: function () { return Promise.resolve({}); } } : { status: 200, ok: true, json: function () { return Promise.resolve(mode === 'refus' ? { erreur: 'acces_personnel_requis' } : T); } });
+        return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve([]); } }); };
+      fonOnvfEcranOuvrir(); await new Promise(function (r) { setTimeout(r, 200); });
+      const m = document.getElementById('modal-onvf-ecran'); appels.length = 0;
+      fonOnvfOnglet('tdb'); await new Promise(function (r) { setTimeout(r, 200); });
+      const ok = { txt: m.innerText, nb: appels.filter(function (u) { return /onvf_tableau_de_bord/.test(u); }).length, img: !!m.querySelector('img'), ordre: m.innerText.indexOf('Barème périmé') < m.innerText.indexOf('Seuil de comparables provisoire') };
+      mode = '404'; fonOnvfOnglet('tdb'); await new Promise(function (r) { setTimeout(r, 200); }); const e404 = m.innerText;
+      mode = 'refus'; fonOnvfOnglet('tdb'); await new Promise(function (r) { setTimeout(r, 200); }); const eRefus = m.innerText;
+      return { ok: ok, e404: e404, eRefus: eRefus, xss: window.__xss || 0, onglet: /Tableau de bord/.test(m.innerText) };
+    });
+    assert.equal(r.xss, 0); assert.equal(r.ok.img, false); assert.equal(r.ok.nb, 1); assert.equal(r.onglet, true);
+    assert.match(r.ok.txt, /barèmes publiés/); assert.match(r.ok.txt, /1 \/ 2/); assert.match(r.ok.txt, /Partielle/); assert.match(r.ok.txt, /Prête/); assert.match(r.ok.txt, /décision : provisoire/);
+    assert.equal(r.ok.ordre, true);
+    assert.match(r.e404, /observatoire_tableau_bord\.sql/); assert.match(r.eRefus, /Droit de lecture foncier requis/);
+  } finally { await app.fermer(); }
+});
