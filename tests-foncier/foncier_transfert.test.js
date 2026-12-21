@@ -108,3 +108,20 @@ test('écran : formulaire et historique', async () => {
     assert.match(r.avant, /stock → immobilisation/); assert.equal(r.mode, 'immobilisation'); assert.match(r.apres, /Transferts enregistrés \(1\)/);
   } finally { await app.fermer(); }
 });
+
+test('modal : parcelles exclues listées avec motif, sans rien modifier', async () => {
+  const app = await ouvrirApp();
+  try {
+    await amorcer(app.page, 'stock');
+    const r = await app.page.evaluate(function () {
+      DATA.parcelles.push({ id: 'pc2', ref: 'SANS-TRAIT' }, { id: 'pc3', ref: 'SANS-ACQ', traitement_compta: 'stock' }, { id: 'pc4', ref: 'FUSION', fusionnee_dans: 'pc1', traitement_compta: 'stock' });
+      var avant = JSON.stringify(DATA.parcelles) + DATA.ecritures.length;
+      fonTrOuvrir();
+      var m = document.getElementById('modal-transfert'), opts = Array.prototype.map.call(m.querySelectorAll('#tr-parc option'), function (o) { return o.value; });
+      return { opts: opts, txt: m.textContent, inchange: avant === JSON.stringify(DATA.parcelles) + DATA.ecritures.length, mot: fonTrExclues().map(function (x) { return x[0].id; }) };
+    });
+    assert.deepEqual(r.opts, ['', 'pc1']); assert.deepEqual(r.mot, ['pc2', 'pc3', 'pc4']);
+    assert.match(r.txt, /3 parcelle\(s\) non proposée\(s\)/); assert.match(r.txt, /Traitement comptable non défini/); assert.match(r.txt, /Acquisition non comptabilisée/); assert.match(r.txt, /Fusionnée/);
+    assert.equal(r.inchange, true);
+  } finally { await app.fermer(); }
+});
