@@ -69,9 +69,19 @@ function fonTrOuvrir() {
   el.classList.add('open'); fonTrRendre();
 }
 function fonTrForm() { var g = function (i) { return (document.getElementById(i) || {}).value || ''; }; return { parcelle_id: g('tr-parc'), date: g('tr-date') || today(), motif: g('tr-motif'), vers: '' }; }
+/* Motif d'exclusion de la liste, ou '' si la parcelle est transférable. Lecture seule : aucune donnée modifiée. */
+function fonTrMotifExclusion(p) {
+  if (p.fusionnee_dans) return 'Fusionnée dans une autre parcelle';
+  if (p.decoupee_dans) return 'Découpée (remplacée par ses lots)';
+  if (!fonTraitementCompta(p)) return 'Traitement comptable non défini (stock ou immobilisation) : fiche parcelle → Modifier';
+  if (fonTrCout(p) <= 0) return 'Acquisition non comptabilisée : comptabilisez-la depuis la fiche parcelle';
+  return '';
+}
+function fonTrExclues() { return (DATA.parcelles || []).map(function (p) { return [p, fonTrMotifExclusion(p)]; }).filter(function (x) { return x[1]; }); }
+function fonTrOuvrirFiche(id) { closeModal('modal-transfert'); if (typeof openParcelle === 'function') openParcelle(id); }
 function fonTrRendre() {
   var el = document.getElementById('modal-transfert'); if (!el) return;
-  var E = escHtml, keep = fonTrForm(), parcs = (DATA.parcelles || []).filter(function (p) { return !p.fusionnee_dans && !p.decoupee_dans && fonTraitementCompta(p) && fonTrCout(p) > 0; });
+  var E = escHtml, keep = fonTrForm(), parcs = (DATA.parcelles || []).filter(function (p) { return !fonTrMotifExclusion(p); }), exc = fonTrExclues();
   var p = parcs.filter(function (x) { return x.id === keep.parcelle_id; })[0], vers = p ? (fonTraitementCompta(p) === 'stock' ? 'immobilisation' : 'stock') : '', err = p ? fonTrControler(p, { date: keep.date, vers: vers }) : '';
   var hist = []; parcs.forEach(function (x) { (x.transferts_compta || []).forEach(function (t) { if (t.statut !== 'annule') hist.push([x, t]); }); });
   el.innerHTML = '<div class="modal" style="max-width:860px;"><div class="modal-header"><h3>🔁 Transfert stock ↔ immobilisation</h3><button class="btn btn-secondary btn-icon" onclick="closeModal(\'modal-transfert\')">✕</button></div><div class="modal-body">'
@@ -81,6 +91,9 @@ function fonTrRendre() {
     + '<div class="form-group"><label style="font-size:11px;">Motif (décision, PV)</label><input class="form-control" id="tr-motif" value="' + E(keep.motif) + '"></div></div>'
     + (p ? '<div style="margin:10px 0;font-size:12px;border:1px solid var(--bord);border-radius:6px;padding:8px;">' + E(fonTraitementCompta(p)) + ' → <b>' + E(vers) + '</b> · valeur transférée <b>' + fmtF(fonTrCout(p)) + '</b>' + (err ? '<br><span style="color:#e55;">⛔ ' + E(err) + '</span>' : '') + '</div>' : '')
     + '<button class="btn btn-primary btn-sm"' + (p && !err ? '' : ' disabled') + ' onclick="fonTrEnregistrerUI()">Comptabiliser le transfert</button>'
+    + (exc.length ? '<details style="margin-top:14px;border:1px solid var(--bord);border-radius:6px;padding:8px;"' + (parcs.length ? '' : ' open') + '><summary style="cursor:pointer;font-size:12px;font-weight:700;">' + exc.length + ' parcelle(s) non proposée(s) — motifs</summary><table style="width:100%;font-size:12px;margin-top:6px;"><tbody>'
+      + exc.map(function (x) { return '<tr><td style="padding:3px 4px;white-space:nowrap;">' + E(x[0].ref || x[0].id) + '</td><td style="padding:3px 4px;color:var(--blanc-dim);">' + E(x[1]) + '</td><td style="text-align:right;"><button class="btn btn-secondary btn-sm" onclick="fonTrOuvrirFiche(\'' + E(x[0].id) + '\')">Ouvrir</button></td></tr>'; }).join('')
+      + '</tbody></table></details>' : '')
     + '<div style="font-size:12px;font-weight:700;margin:16px 0 4px;">Transferts enregistrés (' + hist.length + ')</div><table style="width:100%;font-size:12px;"><tbody>'
     + (hist.length ? hist.map(function (h) { return '<tr><td>' + E(h[1].date) + '</td><td>' + E(h[0].ref || h[0].id) + '</td><td>' + E(h[1].de + ' → ' + h[1].vers) + '</td><td style="text-align:right;">' + fmtF(h[1].montant) + '</td><td><button class="btn btn-secondary btn-sm" onclick="fonTrAnnulerUI(\'' + E(h[0].id) + '\')">Annuler le dernier</button></td></tr>'; }).join('') : '<tr><td style="color:var(--blanc-dim);padding:6px;">Aucun transfert.</td></tr>')
     + '</tbody></table></div></div>';
