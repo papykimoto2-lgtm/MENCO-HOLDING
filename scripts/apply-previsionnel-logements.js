@@ -13,7 +13,7 @@ function patchFunction(src, name, before, after) {
   const body = src.slice(start, end + 2);
   return src.slice(0, start) + once(body, before, after, name) + src.slice(end + 2);
 }
-const formUi = String.raw\`          <div class="form-section-title" style="font-size:13px;color:var(--blanc-dim);">Ventes de logements bâtis</div>
+const formUi = String.raw`          <div class="form-section-title" style="font-size:13px;color:var(--blanc-dim);">Ventes de logements bâtis</div>
           <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;">
             <div class="form-group"><label>Unités commerciales bâties vendues / an (villa ou immeuble)</label><input type="number" min="0" class="form-control" id="prev-logements-an" oninput="prevRender()" value="0"></div>
             <div class="form-group"><label>Unités bâties disponibles (plafond, 0 = illimité)</label><input type="number" min="0" class="form-control" id="prev-logements-max" oninput="prevRender()" value="0"></div>
@@ -21,8 +21,8 @@ const formUi = String.raw\`          <div class="form-section-title" style="font
           <div style="font-size:11px;color:var(--blanc-dim);margin:4px 0 8px;">La clé de répartition répartit les ventes entre les typologies. Une villa compte comme une unité commerciale ; un immeuble R+2 peut représenter une vente et plusieurs logements physiques. Les clés sont automatiquement ramenées à 100 %.</div>
           <div id="prev-logements-types"></div>
           <div style="margin:8px 0 16px;"><button type="button" class="btn btn-secondary btn-sm" onclick="prevAjouterTypologie()">＋ Ajouter une typologie</button></div>
-          <div class="form-section-title" style="font-size:13px;color:var(--blanc-dim);">Charges directes (par lot)</div>\`;
-const helpers = String.raw\`function prevAfficherTypologies(types) {
+          <div class="form-section-title" style="font-size:13px;color:var(--blanc-dim);">Charges directes (par lot)</div>`;
+const helpers = String.raw`function prevAfficherTypologies(types) {
   var box = document.getElementById('prev-logements-types'); if (!box) return;
   types = Array.isArray(types) && types.length ? types : [{ nom: 'Logement standard', cle: 100, prix: 0, cout: 0, logements: 1 }];
   box.innerHTML = '<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Typologie</th><th>Clé (%)</th><th>Prix de vente / unité (F)</th><th>Coût de revient / unité (F)</th><th>Logements physiques / unité</th><th></th></tr></thead><tbody>'
@@ -53,8 +53,8 @@ function prevSupprimerTypologie(btn) {
   prevRender();
 }
 
-function prevReadForm() {\`;
-const engine = String.raw\`    intM[m] = interet; capM[m] = capital;
+function prevReadForm() {`;
+const engine = String.raw`    intM[m] = interet; capM[m] = capital;
   }
   /* Ventes bâties : une unité commerciale peut être une villa ou un immeuble comprenant plusieurs logements. */
   var logementsAn0 = Math.max(0, n0(h.logements_par_an)) * sens.ventes, logementsMax = Math.max(0, n0(h.logements_max));
@@ -84,58 +84,58 @@ const engine = String.raw\`    intM[m] = interet; capM[m] = capital;
       }
     });
   }
-  var debut = new Date(s.date_debut || today());\`;
+  var debut = new Date(s.date_debut || today());`;
 
 for (const path of ['index.html', 'menko-immo.html']) {
   let s = fs.readFileSync(path, 'utf8');
   s = once(s,
     'masse_salariale_mois: 0, masse_salariale_auto: false, marketing_pct: 2, taxes_locales_an: 0, dotations_an: 0, inflation: 3',
-    "masse_salariale_mois: 0, masse_salariale_auto: false, marketing_pct: 2, taxes_locales_an: 0, dotations_an: 0, inflation: 3,\\n      logements_par_an: 0, logements_max: 0,\\n      logements_types: [{ nom: 'Logement standard', cle: 100, prix: 0, cout: 0, logements: 1 }]",
+    "masse_salariale_mois: 0, masse_salariale_auto: false, marketing_pct: 2, taxes_locales_an: 0, dotations_an: 0, inflation: 3,\n      logements_par_an: 0, logements_max: 0,\n      logements_types: [{ nom: 'Logement standard', cle: 100, prix: 0, cout: 0, logements: 1 }]",
     path + ' défauts');
-  s = once(s, 'o.hyp = Object.assign({}, d.hyp, o.hyp);\\n  o.fin = Object.assign({}, d.fin, o.fin);',
-    'o.hyp = Object.assign({}, d.hyp, o.hyp);\\n  o.hyp.logements_types = (Array.isArray(o.hyp.logements_types) && o.hyp.logements_types.length ? o.hyp.logements_types : d.hyp.logements_types).map(function(t){ return Object.assign({}, t); });\\n  o.fin = Object.assign({}, d.fin, o.fin);',
+  s = once(s, 'o.hyp = Object.assign({}, d.hyp, o.hyp);\n  o.fin = Object.assign({}, d.fin, o.fin);',
+    'o.hyp = Object.assign({}, d.hyp, o.hyp);\n  o.hyp.logements_types = (Array.isArray(o.hyp.logements_types) && o.hyp.logements_types.length ? o.hyp.logements_types : d.hyp.logements_types).map(function(t){ return Object.assign({}, t); });\n  o.fin = Object.assign({}, d.fin, o.fin);',
     path + ' normalisation');
   s = once(s, '          <div class="form-section-title" style="font-size:13px;color:var(--blanc-dim);">Charges directes (par lot)</div>', formUi, path + ' formulaire');
   s = once(s, "var PREV_CHAMPS_HYP = { prix_lot: 'prev-prix-lot', lots_par_an: 'prev-lots-an',",
     "var PREV_CHAMPS_HYP = { logements_par_an: 'prev-logements-an', logements_max: 'prev-logements-max', prix_lot: 'prev-prix-lot', lots_par_an: 'prev-lots-an',",
     path + ' champs');
   s = once(s, 'function prevReadForm() {', helpers, path + ' helpers');
-  s = once(s, "  s.hyp.masse_salariale_auto = (document.getElementById('prev-masse-auto') || {}).checked || false;\\n  s.fin = {};",
-    "  s.hyp.masse_salariale_auto = (document.getElementById('prev-masse-auto') || {}).checked || false;\\n  s.hyp.logements_types = prevLireTypologies();\\n  s.fin = {};",
+  s = once(s, "  s.hyp.masse_salariale_auto = (document.getElementById('prev-masse-auto') || {}).checked || false;\n  s.fin = {};",
+    "  s.hyp.masse_salariale_auto = (document.getElementById('prev-masse-auto') || {}).checked || false;\n  s.hyp.logements_types = prevLireTypologies();\n  s.fin = {};",
     path + ' lecture');
   s = patchFunction(s, 'prevFillForm', '  _prevSetMasseAuto(s.hyp.masse_salariale_auto);',
-    '  _prevSetMasseAuto(s.hyp.masse_salariale_auto);\\n  prevAfficherTypologies(s.hyp.logements_types);');
+    '  _prevSetMasseAuto(s.hyp.masse_salariale_auto);\n  prevAfficherTypologies(s.hyp.logements_types);');
   s = once(s, 'var lotsM = z(), saleM = z(), cosM = z(), imprM = z(), prodCashM = z(), encM = z(), intM = z(), capM = z();',
     'var lotsM = z(), logementsM = z(), logementsPhysiquesM = z(), saleLogM = z(), saleM = z(), cosM = z(), imprM = z(), prodCashM = z(), encM = z(), intM = z(), capM = z();',
     path + ' tableaux mensuels');
-  s = once(s, '    intM[m] = interet; capM[m] = capital;\\n  }\\n  var debut = new Date(s.date_debut || today());', engine, path + ' moteur');
+  s = once(s, '    intM[m] = interet; capM[m] = capital;\n  }\n  var debut = new Date(s.date_debut || today());', engine, path + ' moteur');
   s = once(s, 'var a = { y: y, an: debut.getFullYear() + y, lots: 0, CA: 0, prodCost: 0,',
     'var a = { y: y, an: debut.getFullYear() + y, lots: 0, produitsBatis: 0, logementsPhysiques: 0, CA_logements: 0, CA: 0, prodCost: 0,',
     path + ' agrégat annuel');
   s = once(s, '      a.lots += lotsM[mm]; a.CA += saleM[mm]; a.prodCost += cosM[mm];',
-    '      a.lots += lotsM[mm]; a.produitsBatis += logementsM[mm]; a.logementsPhysiques += logementsPhysiquesM[mm]; a.CA_logements += saleLogM[mm];\\n      a.CA += saleM[mm]; a.prodCost += cosM[mm];',
+    '      a.lots += lotsM[mm]; a.produitsBatis += logementsM[mm]; a.logementsPhysiques += logementsPhysiquesM[mm]; a.CA_logements += saleLogM[mm];\n      a.CA += saleM[mm]; a.prodCost += cosM[mm];',
     path + ' agrégation');
   s = once(s, 'var T = { CA: 0, rNet: 0, ebe: 0, service: 0, isTot: 0, lots: 0 };',
     'var T = { CA: 0, CA_logements: 0, CA_lots: 0, rNet: 0, ebe: 0, service: 0, isTot: 0, lots: 0, produitsBatis: 0, logementsPhysiques: 0 };',
     path + ' totaux init');
   s = once(s, 'years.forEach(function(a){ T.CA += a.CA; T.rNet += a.rNet; T.ebe += a.ebe; T.service += a.interets + a.rembCapital; T.isTot += a.is; T.lots += a.lots; });',
-    'years.forEach(function(a){ T.CA += a.CA; T.CA_logements += a.CA_logements; T.rNet += a.rNet; T.ebe += a.ebe; T.service += a.interets + a.rembCapital; T.isTot += a.is; T.lots += a.lots; T.produitsBatis += a.produitsBatis; T.logementsPhysiques += a.logementsPhysiques; });\\n  T.CA_lots = T.CA - T.CA_logements;',
+    'years.forEach(function(a){ T.CA += a.CA; T.CA_logements += a.CA_logements; T.rNet += a.rNet; T.ebe += a.ebe; T.service += a.interets + a.rembCapital; T.isTot += a.is; T.lots += a.lots; T.produitsBatis += a.produitsBatis; T.logementsPhysiques += a.logementsPhysiques; });\n  T.CA_lots = T.CA - T.CA_logements;',
     path + ' totaux');
   s = once(s, 'stockFin: stock, detteFiscaleFin: dette, lotsVendus: lotsHorizon, plafondAtteint: lotsMax > 0 && lotsHorizon >= lotsMax - 1e-6,',
-    'stockFin: stock, detteFiscaleFin: dette, lotsVendus: lotsHorizon, plafondAtteint: lotsMax > 0 && lotsHorizon >= lotsMax - 1e-6,\\n    produitsBatisVendus: _cexpSomme12(logementsM), logementsPhysiquesVendus: _cexpSomme12(logementsPhysiquesM), CA_logements: T.CA_logements,\\n    plafondLogementsAtteint: logementsMax > 0 && _cexpSomme12(logementsM) >= logementsMax - 1e-6,',
+    'stockFin: stock, detteFiscaleFin: dette, lotsVendus: lotsHorizon, plafondAtteint: lotsMax > 0 && lotsHorizon >= lotsMax - 1e-6,\n    produitsBatisVendus: _cexpSomme12(logementsM), logementsPhysiquesVendus: _cexpSomme12(logementsPhysiquesM), CA_logements: T.CA_logements,\n    plafondLogementsAtteint: logementsMax > 0 && _cexpSomme12(logementsM) >= logementsMax - 1e-6,',
     path + ' retour moteur');
   s = once(s, "  if (c.plafondAtteint) alertes.push('Plafond de ' + s.hyp.lots_max + ' lots atteint : les ventes s\\\\'arrêtent avant la fin de l\\\\'horizon.');",
-    "  if (c.plafondAtteint) alertes.push('Plafond de ' + s.hyp.lots_max + ' lots atteint : les ventes s\\\\'arrêtent avant la fin de l\\\\'horizon.');\\n  if (c.plafondLogementsAtteint) alertes.push('Plafond de ' + s.hyp.logements_max + ' unités bâties atteint : les ventes de logements s\\\\'arrêtent avant la fin de l\\\\'horizon.');",
+    "  if (c.plafondAtteint) alertes.push('Plafond de ' + s.hyp.lots_max + ' lots atteint : les ventes s\\\\'arrêtent avant la fin de l\\\\'horizon.');\n  if (c.plafondLogementsAtteint) alertes.push('Plafond de ' + s.hyp.logements_max + ' unités bâties atteint : les ventes de logements s\\\\'arrêtent avant la fin de l\\\\'horizon.');",
     path + ' alerte plafond');
   s = once(s, "    + kpi('CA cumulé (' + c.H + ' ans)', fmtF((c.totals.CA)) + ' F', 'var(--vert)', c.totals.lots.toFixed(0) + ' lots')",
-    "    + kpi('CA cumulé (' + c.H + ' ans)', fmtF((c.totals.CA)) + ' F', 'var(--vert)', c.totals.lots.toFixed(0) + ' lots')\\n    + kpi('CA logements bâtis', fmtF(c.CA_logements) + ' F', 'var(--bleu)', c.produitsBatisVendus.toFixed(0) + ' unités commerciales · ' + c.logementsPhysiquesVendus.toFixed(0) + ' logements physiques')",
+    "    + kpi('CA cumulé (' + c.H + ' ans)', fmtF((c.totals.CA)) + ' F', 'var(--vert)', c.totals.lots.toFixed(0) + ' lots')\n    + kpi('CA logements bâtis', fmtF(c.CA_logements) + ' F', 'var(--bleu)', c.produitsBatisVendus.toFixed(0) + ' unités commerciales · ' + c.logementsPhysiquesVendus.toFixed(0) + ' logements physiques')",
     path + ' KPI');
   fs.writeFileSync(path, s, 'utf8');
 }
 const testPath = 'tests-caisse/previsionnel-bp.test.js';
 let tests = fs.readFileSync(testPath, 'utf8');
 if (!tests.includes("moteur : ventes bâties, mix typologique")) {
-  tests += String.raw\`
+  tests += String.raw`
 
 test('moteur : ventes bâties, mix typologique, coûts, encaissements et plafond', async () => {
   const app = await ouvrirApp();
@@ -174,7 +174,7 @@ test('moteur : ventes bâties, mix typologique, coûts, encaissements et plafond
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
-\`;
+`;
   fs.writeFileSync(testPath, tests, 'utf8');
 }
 console.log('Correctif appliqué aux deux pages et test de non-régression ajouté.');
