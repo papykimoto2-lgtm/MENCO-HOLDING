@@ -108,3 +108,48 @@ test('frais de souscription : encaissement unique, distinct du CA de vente et ef
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
+
+
+test('HYSOPES 2027-2029 : hydrate les deux tirages, deux remboursements et sépare l’apport historique', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      const s = _prevDefaut();
+      s.id = 'hysope-bp-20261230-v2';
+      s.fin.emp_montant = 500000000;
+      s.fin.emp_duree = 24;
+      s.fin.apports = 300000000;
+      s.fin.apport_historique = 0;
+      const changed = _prevHydraterHysopesDette(s);
+      const c = _prevCompute(s);
+      return {
+        changed,
+        actif:s.fin.echeancier_actif,
+        mouvements:s.fin.echeancier,
+        apportNouveau:s.fin.apports,
+        apportHistorique:s.fin.apport_historique,
+        enveloppe:s.fin.emp_montant,
+        duree:s.fin.emp_duree,
+        tirages:[c.treso[0].financement,c.treso[3].financement],
+        remboursements:[c.treso[8].dette,c.treso[11].dette],
+        encoursFin:c.detteEncoursFin,
+        erreurs:c.erreursEcheancier
+      };
+    });
+    assert.equal(r.changed,true);
+    assert.equal(r.actif,true);
+    assert.equal(r.enveloppe,500000000);
+    assert.equal(r.duree,12);
+    assert.equal(r.apportNouveau,0);
+    assert.equal(r.apportHistorique,300000000);
+    assert.deepEqual(r.mouvements.map(x=>[x.type,x.mois,x.montant]),[
+      ['tirage',1,350000000],['tirage',4,150000000],
+      ['remboursement',9,250000000],['remboursement',12,250000000]
+    ]);
+    assert.deepEqual(r.tirages,[350000000,150000000]);
+    assert.deepEqual(r.remboursements,[250000000,250000000]);
+    assert.equal(r.encoursFin,0);
+    assert.deepEqual(r.erreurs,[]);
+    assert.deepEqual(app.etat.erreursPage,[]);
+  } finally { await app.fermer(); }
+});
