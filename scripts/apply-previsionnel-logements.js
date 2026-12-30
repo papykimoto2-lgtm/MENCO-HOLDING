@@ -128,7 +128,7 @@ for (const path of ['index.html', 'menko-immo.html']) {
   const alertPattern = /^(\s*if \(c\.plafondAtteint\) alertes\.push\(.*\);)$/m;
   const alertMatch = s.match(alertPattern);
   if (!alertMatch) throw new Error(path + ' : ligne alerte lots introuvable');
-  const alertLogements = "  if (c.plafondLogementsAtteint) alertes.push('Plafond de ' + s.hyp.logements_max + ' unités bâties atteint : les ventes de logements sont arrêtées avant la fin de l'horizon.');";
+  const alertLogements = '  if (c.plafondLogementsAtteint) alertes.push("Plafond de " + s.hyp.logements_max + " unités bâties atteint : les ventes de logements sont arrêtées avant la fin de l\'horizon.");';
   s = s.replace(alertPattern, alertMatch[1] + "\n" + alertLogements);
   s = once(s, "    + kpi('CA cumulé (' + c.H + ' ans)', fmtF((c.totals.CA)) + ' F', 'var(--vert)', c.totals.lots.toFixed(0) + ' lots')",
     "    + kpi('CA cumulé (' + c.H + ' ans)', fmtF((c.totals.CA)) + ' F', 'var(--vert)', c.totals.lots.toFixed(0) + ' lots')\n    + kpi('CA logements bâtis', fmtF(c.CA_logements) + ' F', 'var(--bleu)', c.produitsBatisVendus.toFixed(0) + ' unités commerciales · ' + c.logementsPhysiquesVendus.toFixed(0) + ' logements physiques')",
