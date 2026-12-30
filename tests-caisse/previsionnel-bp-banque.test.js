@@ -110,6 +110,38 @@ test('frais de souscription : encaissement unique, distinct du CA de vente et ef
 });
 
 
+
+test('frais de souscription : ventilation sur 36 mois, cumul et encaissement au bon mois', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      const s = _prevDefaut();
+      s.hyp.lots_par_an = 0; s.hyp.lots_max = 0;
+      s.hyp.logements_par_an = 0; s.hyp.logements_max = 0;
+      s.hyp.frais_souscription = [{
+        type:'Villa', tarif:500000,
+        repartition:Array.from({length:36},(_,i)=>i===0?1:(i===35?2:0))
+      }];
+      const c = _prevCompute(s);
+      const box = document.getElementById('prev-frais-souscription');
+      prevAfficherFraisSouscription(s.hyp.frais_souscription);
+      return {
+        total:c.totals.fraisSouscription,
+        mois1:c.treso[0].fraisSouscription,
+        mois36:c.treso[35].fraisSouscription,
+        totalMensuel:c.mensuel.fraisSouscription.reduce((a,x)=>a+x,0),
+        inputs:box.querySelectorAll('input[data-frais^="m"]').length
+      };
+    });
+    assert.equal(r.total,1500000);
+    assert.equal(r.mois1,500000);
+    assert.equal(r.mois36,1000000);
+    assert.equal(r.totalMensuel,1500000);
+    assert.equal(r.inputs,36);
+    assert.deepEqual(app.etat.erreursPage, []);
+  } finally { await app.fermer(); }
+});
+
 test('HYSOPES 2027-2029 : hydrate les deux tirages, deux remboursements et sépare l’apport historique', async () => {
   const app = await ouvrirApp();
   try {
