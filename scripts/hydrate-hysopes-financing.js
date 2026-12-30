@@ -32,10 +32,10 @@ function _prevHydraterHysopesDette(s) {
 if (!source.includes('function _prevHydraterHysopesDette(s)')) {
   const fnAnchor = 'function loadPrevisionnel() {';
   if (!source.includes(fnAnchor)) throw new Error('Ancre loadPrevisionnel introuvable');
-  source = source.replace(fnAnchor, helper + '\\n' + fnAnchor);
+  source = source.replace(fnAnchor, helper + '\n' + fnAnchor);
 }
 
-const loadAnchor = 'function loadPrevisionnel() {\\n  if (!DATA.previsionnels) DATA.previsionnels = [];';
+const loadAnchor = 'function loadPrevisionnel() {\n  if (!DATA.previsionnels) DATA.previsionnels = [];';
 const loadPatch = loadAnchor + `
   var _hysopesScenario = DATA.previsionnels.find(function(x) { return x.id === 'hysope-bp-20261230-v2'; });
   if (_hysopesScenario && _prevHydraterHysopesDette(_hysopesScenario)) {
