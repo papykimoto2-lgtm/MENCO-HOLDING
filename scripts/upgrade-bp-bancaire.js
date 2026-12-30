@@ -70,7 +70,7 @@ function _prevControleEcheanciers(s){
  return erreurs;
 }
 `;
-rep('''function prevLireTypologies() {''','''function prevLireTypologies() {'''+helpers, "helpers insertion");
+rep('''function prevLireTypologies() {''',helpers+'''function prevLireTypologies() {''', "helpers insertion");
 rep("s.hyp.logements_types = prevLireTypologies();\n  s.fin = {}; Object.keys(PREV_CHAMPS_FIN).forEach(function(k){ s.fin[k] = _gn(PREV_CHAMPS_FIN[k]); });",
 "s.hyp.logements_types = prevLireTypologies();\n  s.hyp.vefa_actif = !!(document.getElementById('prev-vefa-actif')||{}).checked; s.hyp.vefa_echeancier = prevLireVefaEcheancier();\n  s.fin = {}; Object.keys(PREV_CHAMPS_FIN).forEach(function(k){ s.fin[k] = _gn(PREV_CHAMPS_FIN[k]); });\n  s.fin.apport_historique = _gn('prev-apport-historique'); s.fin.echeancier_actif = !!(document.getElementById('prev-fin-echeancier-actif')||{}).checked; s.fin.echeancier = prevLireEcheancierDette();","read form");
 rep("_prevSetMasseAuto(s.hyp.masse_salariale_auto);\n  prevAfficherTypologies(s.hyp.logements_types);",
