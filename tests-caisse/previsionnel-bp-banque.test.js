@@ -43,7 +43,7 @@ test('moteur bancaire : VEFA par jalons, tirages datés et apport historique hor
     assert.deepEqual(r.draws, [350000000,150000000]);
     assert.deepEqual(r.repayments, [250000000,250000000]);
     assert.equal(r.debtEnd, 0);
-    assert.deepEqual(r.plan, [500000000,150000000,650000000]);
+    assert.deepEqual(r.plan, [500000000,150000000,500000000]); // L'apport historique est informatif, pas une trésorerie nouvelle.
     assert.equal(r.historicNotCash, true);
     assert.deepEqual(r.errors, []);
     assert.deepEqual(app.etat.erreursPage, []);
