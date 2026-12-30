@@ -32,7 +32,7 @@ function _prevTableEcheancier(id, rows, kind) {
     +rows.map(function(x,i){return '<tr data-prev-echeance="'+i+'">'
       +(isVefa?'<td><input class="form-control" data-echeance="libelle" value="'+escHtml(x.libelle||'')+'"></td><td><input type="number" min="0" max="100" step="0.1" class="form-control" data-echeance="pct" value="'+(Number(x.pct)||0)+'"></td><td><input type="number" min="0" step="1" class="form-control" data-echeance="mois" value="'+(Number(x.mois)||0)+'"></td>':
       '<td><select class="form-control" data-echeance="type"><option value="tirage" '+(x.type==='tirage'?'selected':'')+'>Tirage</option><option value="remboursement" '+(x.type==='remboursement'?'selected':'')+'>Remboursement</option></select></td><td><input type="number" min="1" step="1" class="form-control" data-echeance="mois" value="'+(Number(x.mois)||1)+'"></td><td><input type="number" min="0" class="form-control" data-echeance="montant" value="'+(Number(x.montant)||0)+'"></td>')
-      +'<td><button type="button" class="btn btn-secondary btn-sm" onclick="this.closest(\'tr\').remove();prevRender()">✕</button></td></tr>';}).join('')+'</tbody></table></div>';
+      +'<td><button type="button" class="btn btn-secondary btn-sm" onclick="this.parentNode.parentNode.remove();prevRender()">✕</button></td></tr>';}).join('')+'</tbody></table></div>';
   box.querySelectorAll('input,select').forEach(function(e){e.addEventListener('input',prevRender);e.addEventListener('change',prevRender);});
 }
 function prevLireVefaEcheancier(){
