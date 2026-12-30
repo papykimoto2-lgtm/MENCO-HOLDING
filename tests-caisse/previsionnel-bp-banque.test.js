@@ -223,3 +223,28 @@ test('HYSOPES : objectifs de frais calculés sur 3 immeubles et séparés des en
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
+
+
+test('HYSOPES : recalcul de référence sur 95 villas et 3 immeubles (98 lots)', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      const s = _prevDefaut();
+      s.hyp.lots_par_an = 0; s.hyp.lots_max = 0;
+      s.hyp.logements_par_an = 58; s.hyp.logements_max = 98;
+      s.hyp.logements_types = [
+        {nom:'Villa basse 4 pièces',cle:44/98*100,prix:48000000,cout:24500000,logements:1},
+        {nom:'Villa duplex 4 pièces',cle:22/98*100,prix:78000000,cout:39000000,logements:1},
+        {nom:'Villa duplex 6 pièces',cle:18/98*100,prix:105000000,cout:50000000,logements:1},
+        {nom:'Villa duplex 7 pièces standard',cle:11/98*100,prix:130000000,cout:60500000,logements:1},
+        {nom:'Immeuble R+2 (3 appartements)',cle:3/98*100,prix:175000000,cout:95000000,logements:3}
+      ];
+      s.hyp.frais_souscription = [];
+      const c = _prevCompute(s);
+      return {ca:c.totals.CA, caLogements:c.totals.CA_logements, lots:c.totals.lots, years:c.years.map(y=>({lots:y.lots,ca:y.CA}))};
+    });
+    assert.ok(Math.abs(r.ca-7673000000)<1000, 'CA attendu sur 98 lots / 3 immeubles : 7 673 000 000 FCFA, obtenu '+r.ca);
+    assert.equal(r.lots,98);
+    assert.deepEqual(app.etat.erreursPage, []);
+  } finally { await app.fermer(); }
+});
