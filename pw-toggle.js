@@ -72,3 +72,50 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
+
+/* HYSOPES — alimentation initiale des frais de souscription du BP.
+   Les 116 unités sont réparties sur deux campagnes annuelles (58 unités/an),
+   les frais restant distincts des encaissements VEFA. Ne remplace jamais une
+   grille déjà renseignée par l'utilisateur. */
+(function () {
+  'use strict';
+  function hydrater(s) {
+    if (!s || s.id !== 'hysope-bp-20261230-v2') return false;
+    s.hyp = s.hyp || {};
+    if (Array.isArray(s.hyp.frais_souscription) && s.hyp.frais_souscription.length) return false;
+    s.hyp.frais_souscription = [
+      {type:'Villa basse 4 pièces — campagne 2027',tarif:500000,dossiers:22,mois:1},
+      {type:'Villa duplex 4 pièces — campagne 2027',tarif:500000,dossiers:11,mois:1},
+      {type:'Villa duplex 6 pièces — campagne 2027',tarif:750000,dossiers:9,mois:1},
+      {type:'Villa duplex 7 pièces standard — campagne 2027',tarif:750000,dossiers:5,mois:1},
+      {type:'Immeuble R+2 — campagne 2027',tarif:1000000,dossiers:10,mois:1},
+      {type:'Villa basse 4 pièces — campagne 2028',tarif:500000,dossiers:22,mois:13},
+      {type:'Villa duplex 4 pièces — campagne 2028',tarif:500000,dossiers:11,mois:13},
+      {type:'Villa duplex 6 pièces — campagne 2028',tarif:750000,dossiers:9,mois:13},
+      {type:'Villa duplex 7 pièces standard — campagne 2028',tarif:750000,dossiers:6,mois:13},
+      {type:'Immeuble R+2 — campagne 2028',tarif:1000000,dossiers:11,mois:13}
+    ];
+    return true;
+  }
+  window._prevHydraterHysopesFrais = hydrater;
+  function brancher() {
+    if (typeof window.loadPrevisionnel !== 'function' || window.loadPrevisionnel._hysopesFraisHook) return false;
+    var original = window.loadPrevisionnel;
+    var wrapped = function () {
+      var s = (window.DATA && (DATA.previsionnels || []).find(function (x) { return x.id === 'hysope-bp-20261230-v2'; }));
+      if (s && hydrater(s)) {
+        var snapshot = JSON.parse(JSON.stringify(s));
+        try { if (typeof dbPut === 'function') dbPut('previsionnels', snapshot); } catch (e) {}
+        try { if (typeof syncToSupabase === 'function') Promise.resolve(syncToSupabase('pi_previsionnels', snapshot)).catch(function (e) { console.warn('[HYSOPES] synchronisation des frais de souscription', e); }); } catch (e) {}
+      }
+      return original.apply(this, arguments);
+    };
+    wrapped._hysopesFraisHook = true;
+    window.loadPrevisionnel = wrapped;
+    return true;
+  }
+  if (document.getElementById('prev-frais-souscription')) brancher();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', brancher);
+  else brancher();
+})();
