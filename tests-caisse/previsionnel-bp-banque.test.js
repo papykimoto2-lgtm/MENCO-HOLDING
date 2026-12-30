@@ -44,7 +44,11 @@ test('moteur bancaire : VEFA par jalons, tirages datés et apport historique hor
     assert.deepEqual(r.draws, [350000000,150000000]);
     assert.deepEqual(r.repayments, [250000000,250000000]);
     assert.equal(r.debtEnd, 0);
-    assert.equal(r.plan.emprunt, 500000000); // Enveloppe de crédit autorisée, distincte des autres ressources.\n    assert.equal(r.plan.historique, 150000000); // Apport historique affiché à titre informatif.\n    const ressourcesCalculees = r.plan.caf + r.plan.emprunt + r.plan.apports + r.plan.subventions + Math.max(0,r.plan.dDette) + Math.max(0,-r.plan.dStock) + Math.max(0,-r.plan.dCreances);\n    assert.equal(r.plan.ressources, ressourcesCalculees); // Reconciliation du plan de financement.\n    assert.ok(r.plan.ressources < r.plan.emprunt + r.plan.historique, 'L’apport historique ne doit jamais être ajouté aux ressources nouvelles.');
+    assert.equal(r.plan.emprunt, 500000000); // Enveloppe de crédit autorisée, distincte des autres ressources.
+    assert.equal(r.plan.historique, 150000000); // Apport historique affiché à titre informatif.
+    const ressourcesCalculees = r.plan.caf + r.plan.emprunt + r.plan.apports + r.plan.subventions + Math.max(0,r.plan.dDette) + Math.max(0,-r.plan.dStock) + Math.max(0,-r.plan.dCreances);
+    assert.equal(r.plan.ressources, ressourcesCalculees); // Reconciliation du plan de financement.
+    assert.ok(r.plan.ressources < r.plan.emprunt + r.plan.historique, 'L’apport historique ne doit jamais être ajouté aux ressources nouvelles.');
     assert.equal(r.historicNotCash, true);
     assert.deepEqual(r.errors, []);
     assert.deepEqual(app.etat.erreursPage, []);
