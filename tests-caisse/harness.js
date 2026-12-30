@@ -42,6 +42,7 @@ async function ouvrirApp() {
   const page = await ctx.newPage();
   const etat = { confirm: true, prompts: [], dialogues: [], erreursPage: [] };
   page.on('pageerror', function (e) { etat.erreursPage.push(e.message); });
+  page.on('console', function (m) { if (m.type() === 'error') etat.erreursPage.push('console: ' + m.text()); });
   page.on('dialog', async function (d) {
     etat.dialogues.push(d.type() + ': ' + d.message());
     if (d.type() === 'prompt') {
@@ -52,7 +53,12 @@ async function ouvrirApp() {
   });
   await page.route('**/*supabase.co/**', function (r) { r.fulfill({ status: 200, body: '[]', contentType: 'application/json' }); });
   await page.goto('file://' + PAGE_ERP);
-  await page.waitForFunction(function () { return typeof caisseOuvrir === 'function' && typeof DATA !== 'undefined'; });
+  try {
+    await page.waitForFunction(function () { return typeof caisseOuvrir === 'function' && typeof DATA !== 'undefined'; }, null, { timeout: 12000 });
+  } catch (e) {
+    const diag = await page.evaluate(function () { return { ready: document.readyState, caisse: typeof caisseOuvrir, data: typeof DATA, app: typeof APP, scripts: Array.from(document.scripts).map(function (x) { return { src: x.src, type: x.type, text: x.text.length }; }) }; }).catch(function () { return {}; });
+    throw new Error('Initialisation ERP impossible. ' + JSON.stringify({ diag: diag, erreurs: etat.erreursPage.slice(-20) }));
+  }
   await page.waitForTimeout(800);
   await page.evaluate(preparer);
   return { page, etat, fermer: function () { return ctx.close(); } };
