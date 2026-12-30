@@ -85,7 +85,7 @@ rep("var tvaColl = encM[t] * tva, fin0 = t === 0 ? financement : 0, inv0 = t ===
 rep("var p = { an: a.an, caf: a.caf, emprunt: k === 0 ? P : 0, apports: k === 0 ? n0(f.apports) : 0, subventions: k === 0 ? n0(f.subventions) : 0,",
 "var tiragesAn = f.echeancier_actif ? _cexpSomme12(financementM.slice(k*12,(k+1)*12)) : (k===0?P:0);\n    var p = { an: a.an, caf: a.caf, emprunt: tiragesAn, apports: k === 0 ? n0(f.apports) : 0, apportsHistorique: k === 0 ? n0(f.apport_historique) : 0, subventions: k === 0 ? n0(f.subventions) : 0,","annual finance plan");
 rep("p.ressources = p.caf + p.emprunt + p.apports + p.subventions + Math.max(0, p.dDette)",
-"p.ressources = p.caf + p.emprunt + p.apports + p.apportsHistorique + p.subventions + Math.max(0, p.dDette)","historical equity");
+"p.ressources = p.caf + p.emprunt + p.apports + p.subventions + Math.max(0, p.dDette)","historical equity");
 rep("return { H: H, N: N, years: years, treso: treso, plan: plan, totals: T, ecoCF: ecoCF, creancesFin: creancesFin,",
 "return { H: H, N: N, years: years, treso: treso, plan: plan, totals: T, ecoCF: ecoCF, creancesFin: creancesFin, erreursEcheancier: erreursEcheancier, detteEncoursFin: encoursDette,","return metadata");
 rep("['Capacité d\\'autofinancement', 'caf'], ['Emprunt bancaire', 'emprunt'], ['Apports des associés', 'apports'], ['Subventions', 'subventions'],",
