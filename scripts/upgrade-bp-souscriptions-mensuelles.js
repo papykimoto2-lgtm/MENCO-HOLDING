@@ -7,7 +7,7 @@ replaceOnce(oldCompute,newCompute,'calcul mensuel');
 const start='function prevFraisLibelleMois(i){',end='function prevLireTypologies()';
 const a=s.indexOf(start),b=s.indexOf(end,a);
 if(a<0||b<0||b<=a)throw new Error('Bloc UI mensuel introuvable');
-const ui=String.raw\`function prevFraisLibelleMois(i){
+const ui=String.raw`function prevFraisLibelleMois(i){
  var d=String((document.getElementById('prev-date')||{}).value||((APP._prevCurrent||{}).date_debut)||'2027-01-01');
  var p=d.slice(0,7).split('-'),dt=new Date((+p[0]||2027),(+p[1]||1)-1+i,1);
  return ['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'][dt.getMonth()]+' '+String(dt.getFullYear()).slice(-2);
@@ -47,7 +47,7 @@ function prevAfficherFraisSouscription(rows){
  b.querySelectorAll('input').forEach(function(e){e.addEventListener('input',function(){prevFraisActualiserTotaux();prevRender();});e.addEventListener('change',function(){prevFraisActualiserTotaux();prevRender();});});
  prevFraisActualiserTotaux();
 }
-\`;
+`;
 s=s.slice(0,a)+ui+s.slice(b);
 fs.writeFileSync(file,s,'utf8');
 console.log('OK : frais de souscription ventilables mois par mois sur 36 mois (2027-2029).');
