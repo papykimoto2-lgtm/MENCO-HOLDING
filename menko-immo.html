@@ -13455,6 +13455,14 @@ body [style*="background: rgb(239, 68, 68)"] { background:#B91C1C !important; }
             <div class="form-group"><label>IMF minimum (F)</label><input type="number" class="form-control" id="prev-imf-min" oninput="prevRender()"></div>
             <div class="form-group"><label>IMF maximum (F)</label><input type="number" class="form-control" id="prev-imf-max" oninput="prevRender()"></div>
           </div>
+          <div class="form-section-title" style="font-size:13px;color:var(--blanc-dim);">Ventes de logements bâtis</div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;">
+            <div class="form-group"><label>Unités commerciales bâties vendues / an (villa ou immeuble)</label><input type="number" min="0" class="form-control" id="prev-logements-an" oninput="prevRender()" value="0"></div>
+            <div class="form-group"><label>Unités bâties disponibles (plafond, 0 = illimité)</label><input type="number" min="0" class="form-control" id="prev-logements-max" oninput="prevRender()" value="0"></div>
+          </div>
+          <div style="font-size:11px;color:var(--blanc-dim);margin:4px 0 8px;">La clé de répartition répartit les ventes entre les typologies. Une villa compte comme une unité commerciale ; un immeuble R+2 peut représenter une vente et plusieurs logements physiques. Les clés sont automatiquement ramenées à 100 %.</div>
+          <div id="prev-logements-types"></div>
+          <div style="margin:8px 0 16px;"><button type="button" class="btn btn-secondary btn-sm" onclick="prevAjouterTypologie()">＋ Ajouter une typologie</button></div>
           <div class="form-section-title" style="font-size:13px;color:var(--blanc-dim);">Charges directes (par lot)</div>
           <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;">
             <div class="form-group"><label>VRD / viabilisation / lot (F)</label><input type="number" class="form-control" id="prev-vrd-lot" oninput="prevRender()"></div>
@@ -109700,7 +109708,9 @@ function _prevDefaut() {
       foncier_lot: 4000000, travaux_lot: 6000000, etudes_pct: 4, commission_pct: 5,
       charges_fixes_mois: 2500000, tva: 18, is: 25, imf_pct: 0.5, imf_min: 3000000, imf_max: 35000000,
       vrd_lot: 0, honoraires_lot: 0, imprevus_pct: 3, foncier_avance_mois: 6, travaux_duree_mois: 6,
-      masse_salariale_mois: 0, masse_salariale_auto: false, marketing_pct: 2, taxes_locales_an: 0, dotations_an: 0, inflation: 3
+      masse_salariale_mois: 0, masse_salariale_auto: false, marketing_pct: 2, taxes_locales_an: 0, dotations_an: 0, inflation: 3,
+      logements_par_an: 0, logements_max: 0,
+      logements_types: [{ nom: 'Logement standard', cle: 100, prix: 0, cout: 0, logements: 1 }]
     },
     fin: { emp_montant: 100000000, emp_taux: 9, emp_duree: 60, emp_differe: 12, apports: 30000000, subventions: 0, actualisation: 12, invest: 0, amort_ans: 5 },
     versions: [],
@@ -109711,6 +109721,7 @@ function _prevDefaut() {
 function _prevNormaliser(s) {
   var d = _prevDefaut(), o = Object.assign({}, s || d);
   o.hyp = Object.assign({}, d.hyp, o.hyp);
+  o.hyp.logements_types = (Array.isArray(o.hyp.logements_types) && o.hyp.logements_types.length ? o.hyp.logements_types : d.hyp.logements_types).map(function(t){ return Object.assign({}, t); });
   o.fin = Object.assign({}, d.fin, o.fin);
   o.versions = (o.versions || []).slice();   /* les versions figées ne sont jamais modifiées, seulement remplacées */
   return o;
@@ -109750,7 +109761,7 @@ function _prevCompute(s, sens) {
   var nAmort = Math.max(1, dur - diff), annuite = i > 0 ? P * i / (1 - Math.pow(1 + i, -nAmort)) : P / nAmort;
   var financement = P + n0(f.apports) + n0(f.subventions);
   var z = function(){ var a = []; for (var k = 0; k < N; k++) a.push(0); return a; };
-  var lotsM = z(), saleM = z(), cosM = z(), imprM = z(), prodCashM = z(), encM = z(), intM = z(), capM = z();
+  var lotsM = z(), logementsM = z(), logementsPhysiquesM = z(), saleLogM = z(), saleM = z(), cosM = z(), imprM = z(), prodCashM = z(), encM = z(), intM = z(), capM = z();
   /* Les ventes se poursuivent après l'horizon : leur foncier et leurs travaux engagés avant la fin restent
      décaissés dans l'horizon (stock de fin). Créances et stock de fin sont actualisés à leur date de réalisation. */
   var lead = Math.max(avance, dureeTx), vendus = 0, creancesFin = 0, creancesFinVA = 0, outstanding = P;
@@ -109773,15 +109784,44 @@ function _prevCompute(s, sens) {
     }
     intM[m] = interet; capM[m] = capital;
   }
+  /* Ventes bâties : une unité commerciale peut être une villa ou un immeuble comprenant plusieurs logements. */
+  var logementsAn0 = Math.max(0, n0(h.logements_par_an)) * sens.ventes, logementsMax = Math.max(0, n0(h.logements_max));
+  var typesLog = Array.isArray(h.logements_types) ? h.logements_types : [], cleTotale = typesLog.reduce(function(a, t){ return a + Math.max(0, n0(t.cle)); }, 0);
+  var produitsBatisProgrammes = 0;
+  for (var lm = 0; lm < N + lead; lm++) {
+    var qAn = logementsAn0 * Math.pow(1 + g, Math.floor(lm / 12)) / 12;
+    if (logementsMax > 0) qAn = Math.max(0, Math.min(qAn, logementsMax - produitsBatisProgrammes));
+    produitsBatisProgrammes += qAn;
+    if (qAn <= 0 || cleTotale <= 0) continue;
+    typesLog.forEach(function(tp) {
+      var partMix = Math.max(0, n0(tp.cle)) / cleTotale, q = qAn * partMix;
+      if (q <= 0) return;
+      var caLog = q * Math.max(0, n0(tp.prix)) * sens.prix;
+      var coutLog = q * Math.max(0, n0(tp.cout)) * sens.couts;
+      var imprevuLog = coutLog * imprevusP;
+      for (var wLog = 1; wLog <= dureeTx; wLog++) if (lm - wLog < N) prodCashM[Math.max(0, lm - wLog)] += coutLog * (1 + imprevusP) / dureeTx;
+      if (lm >= N) return;
+      logementsM[lm] += q; logementsPhysiquesM[lm] += q * Math.max(1, n0(tp.logements));
+      saleLogM[lm] += caLog; saleM[lm] += caLog;
+      cosM[lm] += coutLog; imprM[lm] += imprevuLog;
+      encM[lm] += apport * caLog;
+      for (var jLog = 1; jLog <= credit; jLog++) {
+        var partLog = (1 - apport) * caLog / credit;
+        if (lm + jLog < N) encM[lm + jLog] += partLog;
+        else { creancesFin += partLog; creancesFinVA += partLog * vaFin(lm + jLog - N + 1); }
+      }
+    });
+  }
   var debut = new Date(s.date_debut || today());
   var years = [], report = 0;
   for (var y = 0; y < H; y++) {
     var idx = Math.pow(1 + infl, y);
-    var a = { y: y, an: debut.getFullYear() + y, lots: 0, CA: 0, prodCost: 0, imprevus: 0, etudes: 0, comm: 0, marketing: 0,
+    var a = { y: y, an: debut.getFullYear() + y, lots: 0, produitsBatis: 0, logementsPhysiques: 0, CA_logements: 0, CA: 0, prodCost: 0, imprevus: 0, etudes: 0, comm: 0, marketing: 0,
       chFixes: n0(h.charges_fixes_mois) * 12 * idx, masse: masseM * 12 * idx, taxesLoc: n0(h.taxes_locales_an) * idx,
       interets: 0, rembCapital: 0, encaisse: 0, prodCash: 0, dotations: dotationAn(y), hao: 0 };
     for (var mm = y * 12; mm < (y + 1) * 12; mm++) {
-      a.lots += lotsM[mm]; a.CA += saleM[mm]; a.prodCost += cosM[mm]; a.imprevus += imprM[mm];
+      a.lots += lotsM[mm]; a.produitsBatis += logementsM[mm]; a.logementsPhysiques += logementsPhysiquesM[mm]; a.CA_logements += saleLogM[mm];
+      a.CA += saleM[mm]; a.prodCost += cosM[mm]; a.imprevus += imprM[mm];
       a.etudes += saleM[mm] * etudesP; a.comm += saleM[mm] * commP; a.marketing += saleM[mm] * marketingP;
       a.interets += intM[mm]; a.rembCapital += capM[mm]; a.encaisse += encM[mm]; a.prodCash += prodCashM[mm];
     }
@@ -109830,8 +109870,9 @@ function _prevCompute(s, sens) {
     plan.push(p);
   });
   /* Totaux et ratios */
-  var T = { CA: 0, rNet: 0, ebe: 0, service: 0, isTot: 0, lots: 0 };
-  years.forEach(function(a){ T.CA += a.CA; T.rNet += a.rNet; T.ebe += a.ebe; T.service += a.interets + a.rembCapital; T.isTot += a.is; T.lots += a.lots; });
+  var T = { CA: 0, CA_logements: 0, CA_lots: 0, rNet: 0, ebe: 0, service: 0, isTot: 0, lots: 0, produitsBatis: 0, logementsPhysiques: 0 };
+  years.forEach(function(a){ T.CA += a.CA; T.CA_logements += a.CA_logements; T.rNet += a.rNet; T.ebe += a.ebe; T.service += a.interets + a.rembCapital; T.isTot += a.is; T.lots += a.lots; T.produitsBatis += a.produitsBatis; T.logementsPhysiques += a.logementsPhysiques; });
+  T.CA_lots = T.CA - T.CA_logements;
   var dscrAns = years.map(function(a){ var sv = a.interets + a.rembCapital; return sv > 0 ? (a.ebe - a.is) / sv : null; });
   var dscrMin = null, dscrMinAn = null;
   dscrAns.forEach(function(v, k){ if (v !== null && (dscrMin === null || v < dscrMin)) { dscrMin = v; dscrMinAn = years[k].an; } });
@@ -109860,6 +109901,8 @@ function _prevCompute(s, sens) {
   var lotsHorizon = _cexpSomme12(lotsM);
   return { H: H, N: N, years: years, treso: treso, plan: plan, totals: T, ecoCF: ecoCF, creancesFin: creancesFin,
     stockFin: stock, detteFiscaleFin: dette, lotsVendus: lotsHorizon, plafondAtteint: lotsMax > 0 && lotsHorizon >= lotsMax - 1e-6,
+    produitsBatisVendus: _cexpSomme12(logementsM), logementsPhysiquesVendus: _cexpSomme12(logementsPhysiquesM), CA_logements: T.CA_logements,
+    plafondLogementsAtteint: logementsMax > 0 && _cexpSomme12(logementsM) >= logementsMax - 1e-6,
     mensuel: { sale: saleM, cos: cosM.map(function(x, k){ return x + imprM[k]; }) },
     ratios: { seuilRentab: seuilRentab, seuilAn: yS.an, dscrMin: dscrMin, dscrMinAn: dscrMinAn, dscrAns: dscrAns,
       margeNettePct: T.CA > 0 ? T.rNet / T.CA * 100 : 0, van: van, tri: tri, payback: payback, tauxActu: rAct,
@@ -109954,13 +109997,44 @@ function prevNewScenario() {
 function _gv(id) { var e = document.getElementById(id); return e ? e.value : ''; }
 function _gn(id) { return parseFloat(_gv(id)) || 0; }
 
-var PREV_CHAMPS_HYP = { prix_lot: 'prev-prix-lot', lots_par_an: 'prev-lots-an', croissance: 'prev-croissance', apport: 'prev-apport', credit_mois: 'prev-credit-mois',
+var PREV_CHAMPS_HYP = { logements_par_an: 'prev-logements-an', logements_max: 'prev-logements-max', prix_lot: 'prev-prix-lot', lots_par_an: 'prev-lots-an', croissance: 'prev-croissance', apport: 'prev-apport', credit_mois: 'prev-credit-mois',
   lots_max: 'prev-lots-max', foncier_lot: 'prev-foncier-lot', travaux_lot: 'prev-travaux-lot', etudes_pct: 'prev-etudes-pct', commission_pct: 'prev-commission-pct',
   charges_fixes_mois: 'prev-charges-fixes', tva: 'prev-tva', is: 'prev-is', imf_pct: 'prev-imf-pct', imf_min: 'prev-imf-min', imf_max: 'prev-imf-max',
   vrd_lot: 'prev-vrd-lot', honoraires_lot: 'prev-honoraires-lot', imprevus_pct: 'prev-imprevus-pct', foncier_avance_mois: 'prev-foncier-avance', travaux_duree_mois: 'prev-travaux-duree',
   masse_salariale_mois: 'prev-masse-salariale', marketing_pct: 'prev-marketing-pct', taxes_locales_an: 'prev-taxes-locales', dotations_an: 'prev-dotations', inflation: 'prev-inflation' };
 var PREV_CHAMPS_FIN = { emp_montant: 'prev-emp-montant', emp_taux: 'prev-emp-taux', emp_duree: 'prev-emp-duree', emp_differe: 'prev-emp-differe', apports: 'prev-apports',
   subventions: 'prev-subventions', actualisation: 'prev-actualisation', invest: 'prev-invest', amort_ans: 'prev-amort-ans' };
+function prevAfficherTypologies(types) {
+  var box = document.getElementById('prev-logements-types'); if (!box) return;
+  types = Array.isArray(types) && types.length ? types : [{ nom: 'Logement standard', cle: 100, prix: 0, cout: 0, logements: 1 }];
+  box.innerHTML = '<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Typologie</th><th>Clé (%)</th><th>Prix de vente / unité (F)</th><th>Coût de revient / unité (F)</th><th>Logements physiques / unité</th><th></th></tr></thead><tbody>'
+    + types.map(function(t, i){ return '<tr data-prev-type="' + i + '">'
+      + '<td><input class="form-control" data-logement="nom" value="' + escHtml(t.nom || '') + '" oninput="prevRender()" aria-label="Nom de la typologie"></td>'
+      + '<td><input type="number" min="0" step="0.1" class="form-control" data-logement="cle" value="' + (Number(t.cle) || 0) + '" oninput="prevRender()"></td>'
+      + '<td><input type="number" min="0" class="form-control" data-logement="prix" value="' + (Number(t.prix) || 0) + '" oninput="prevRender()"></td>'
+      + '<td><input type="number" min="0" class="form-control" data-logement="cout" value="' + (Number(t.cout) || 0) + '" oninput="prevRender()"></td>'
+      + '<td><input type="number" min="1" step="1" class="form-control" data-logement="logements" value="' + Math.max(1, parseInt(t.logements, 10) || 1) + '" oninput="prevRender()"></td>'
+      + '<td><button type="button" class="btn btn-secondary btn-sm" onclick="prevSupprimerTypologie(this)" title="Supprimer cette typologie">✕</button></td></tr>'; }).join('')
+    + '</tbody></table></div>';
+}
+function prevLireTypologies() {
+  var box = document.getElementById('prev-logements-types'); if (!box) return [];
+  return Array.prototype.slice.call(box.querySelectorAll('tr[data-prev-type]')).map(function(tr){
+    var val = function(k){ var e = tr.querySelector('[data-logement="' + k + '"]'); return e ? e.value : ''; };
+    return { nom: val('nom').trim(), cle: Math.max(0, parseFloat(val('cle')) || 0), prix: Math.max(0, parseFloat(val('prix')) || 0),
+      cout: Math.max(0, parseFloat(val('cout')) || 0), logements: Math.max(1, parseInt(val('logements'), 10) || 1) };
+  }).filter(function(t){ return !!t.nom; });
+}
+function prevAjouterTypologie() {
+  var types = prevLireTypologies(); types.push({ nom: 'Nouvelle typologie', cle: 0, prix: 0, cout: 0, logements: 1 });
+  prevAfficherTypologies(types); prevRender();
+}
+function prevSupprimerTypologie(btn) {
+  var tr = btn && btn.closest('tr[data-prev-type]'); if (!tr) return;
+  tr.remove(); if (!prevLireTypologies().length) prevAfficherTypologies([]);
+  prevRender();
+}
+
 function prevReadForm() {
   var s = APP._prevCurrent || _prevDefaut();
   s.nom = _gv('prev-nom').trim() || 'Prévisionnel';
@@ -109970,6 +110044,7 @@ function prevReadForm() {
   s.horizon_annees = Math.max(3, Math.min(5, parseInt(_gv('prev-horizon')) || 3));
   s.hyp = {}; Object.keys(PREV_CHAMPS_HYP).forEach(function(k){ s.hyp[k] = _gn(PREV_CHAMPS_HYP[k]); });
   s.hyp.masse_salariale_auto = (document.getElementById('prev-masse-auto') || {}).checked || false;
+  s.hyp.logements_types = prevLireTypologies();
   s.fin = {}; Object.keys(PREV_CHAMPS_FIN).forEach(function(k){ s.fin[k] = _gn(PREV_CHAMPS_FIN[k]); });
   return s;
 }
@@ -109981,6 +110056,7 @@ function prevFillForm(s) {
   Object.keys(PREV_CHAMPS_HYP).forEach(function(k){ _sv(PREV_CHAMPS_HYP[k], s.hyp[k]); });
   Object.keys(PREV_CHAMPS_FIN).forEach(function(k){ _sv(PREV_CHAMPS_FIN[k], s.fin[k]); });
   _prevSetMasseAuto(s.hyp.masse_salariale_auto);
+  prevAfficherTypologies(s.hyp.logements_types);
 }
 
 function prevSeedFromProgramme() {
@@ -110195,10 +110271,12 @@ function prevRender() {
     + '</div></div>';
   var alertes = [];
   if (c.plafondAtteint) alertes.push('Plafond de ' + s.hyp.lots_max + ' lots atteint : les ventes s\'arrêtent avant la fin de l\'horizon.');
+  if (c.plafondLogementsAtteint) alertes.push('Plafond de ' + s.hyp.logements_max + ' unités bâties atteint : les ventes de logements sont arrêtées avant la fin de la période.');
   if (r.tresoMin < 0) alertes.push('Trésorerie négative au plus bas de ' + fmtF((r.tresoMin)) + ' F (' + r.tresoMinMois + ') : financement complémentaire, différé plus long ou apport acheteur plus élevé.');
   if (c.creancesFin > 0) alertes.push(fmtF((c.creancesFin)) + ' F d\'échéances acheteurs tombent après l\'horizon : comptées dans la VAN, absentes de la trésorerie affichée.');
   var kpis = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:16px;">'
     + kpi('CA cumulé (' + c.H + ' ans)', fmtF((c.totals.CA)) + ' F', 'var(--vert)', c.totals.lots.toFixed(0) + ' lots')
+    + kpi('CA logements bâtis', fmtF(c.CA_logements) + ' F', 'var(--bleu)', c.produitsBatisVendus.toFixed(0) + ' unités commerciales · ' + c.logementsPhysiquesVendus.toFixed(0) + ' logements physiques')
     + kpi('Résultat net cumulé', fmtF((c.totals.rNet)) + ' F', c.totals.rNet >= 0 ? 'var(--vert)' : 'var(--rouge)', 'Marge ' + r.margeNettePct.toFixed(1) + '%')
     + kpi('VAN', fmtF((r.van)) + ' F', r.van >= 0 ? 'var(--vert)' : 'var(--rouge)', 'actualisée à ' + fpct(r.tauxActu))
     + kpi('TRI', triTxt, (r.tri !== null && r.tri >= r.tauxActu) ? 'var(--vert)' : 'var(--or)', 'cible ≥ ' + fpct(r.tauxActu))

@@ -102,7 +102,7 @@ test('écran : copie de travail, versions figées, Budget, pré-remplissage, PDF
     assert.equal(r.apresSave, 'none');
     assert.equal(r.dirty, '');
     assert.equal(r.nonMute, 15000000);
-    assert.equal(r.relu, '15000000');
+    assert.equal(r.relu, '15 000 000');
     assert.deepEqual(r.version, [1, 'Dossier banque test', true]);
     assert.deepEqual(r.pdf, [true, true, true, true, true]);
     assert.equal(r.dirtyCom, '');
@@ -110,9 +110,48 @@ test('écran : copie de travail, versions figées, Budget, pré-remplissage, PDF
     assert.equal(r.ecranPdf, true);
     assert.equal(r.ecranGraph, 3);
     assert.equal(r.travail, true);
-    assert.deepEqual(r.budget, ['200000', '2000000', '500000', '900000']);
-    assert.deepEqual(r.budgetPartiel, ['777', '888', '100000']);
-    assert.deepEqual(r.seed, ['15000000', '3', '600000']);
+    assert.deepEqual(r.budget, ['200 000', '2 000 000', '500 000', '900 000']);
+    assert.deepEqual(r.budgetPartiel, ['777', '888', '100 000']);
+    assert.deepEqual(r.seed, ['15 000 000', '3', '600 000']);
+    assert.deepEqual(app.etat.erreursPage, []);
+  } finally { await app.fermer(); }
+});
+
+
+test('moteur : ventes bâties, mix typologique, coûts, encaissements et plafond', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      const s = _prevDefaut(), base = _prevCompute(_prevDefaut());
+      s.hyp.logements_par_an = 12;
+      s.hyp.logements_max = 24;
+      s.hyp.logements_types = [
+        { nom: 'Villa', cle: 50, prix: 100, cout: 40, logements: 1 },
+        { nom: 'Immeuble R+2', cle: 50, prix: 300, cout: 180, logements: 3 }
+      ];
+      const c = _prevCompute(s);
+      const round = _prevNormaliser(s);
+      APP._prevCurrent = _prevDefaut(); prevFillForm(s);
+      const lu = prevReadForm();
+      return {
+        produits: c.produitsBatisVendus, physiques: c.logementsPhysiquesVendus,
+        ca: c.CA_logements, caTotalDelta: c.totals.CA - base.totals.CA,
+        coutDelta: c.years.reduce((a, y) => a + y.prodCost, 0) - base.years.reduce((a, y) => a + y.prodCost, 0),
+        caAnnuel: c.years.reduce((a, y) => a + y.CA_logements, 0),
+        plafond: c.plafondLogementsAtteint,
+        typesPersistes: round.hyp.logements_types.length,
+        formulaire: [lu.hyp.logements_par_an, lu.hyp.logements_types.length, lu.hyp.logements_types[1].logements]
+      };
+    });
+    assert.equal(r.produits, 24);
+    assert.equal(r.physiques, 48);
+    assert.ok(Math.abs(r.ca - 4800) < 1e-6);
+    assert.ok(Math.abs(r.caTotalDelta - 4800) < 1e-6);
+    assert.ok(Math.abs(r.coutDelta - 2640) < 1e-6);
+    assert.ok(Math.abs(r.caAnnuel - 4800) < 1e-6);
+    assert.equal(r.plafond, true);
+    assert.equal(r.typesPersistes, 2);
+    assert.deepEqual(r.formulaire, [12, 2, 3]);
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
