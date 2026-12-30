@@ -60,7 +60,7 @@ function _prevControleEcheanciers(s){
   var rem=d.filter(function(x){return x.type==='remboursement';}).reduce(function(a,x){return a+x.montant;},0);
   if(tir>s.fin.emp_montant+1)erreurs.push('Les tirages prévus dépassent l’enveloppe bancaire autorisée.');
   if(rem>tir+1)erreurs.push('Les remboursements programmés dépassent les tirages prévus.');
-  var horizon=Math.max(1,Math.floor(+s.horizon||+s.hyp.horizon||36)), solde=0;
+  var horizon=Math.max(1,Math.floor((+s.horizon_annees||3)*12)), solde=0;
   for(var mois=1;mois<=horizon;mois++){
     (d.filter(function(x){return Math.floor(+x.mois)===mois&&x.type==='tirage';})).forEach(function(x){solde+=Math.max(0,+x.montant||0);});
     var remboursements=d.filter(function(x){return Math.floor(+x.mois)===mois&&x.type==='remboursement';}).reduce(function(a,x){return a+Math.max(0,+x.montant||0);},0);
