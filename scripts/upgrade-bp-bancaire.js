@@ -112,3 +112,5 @@ rep("'<p style="font-size:10px;color:#888;margin-top:14px;">Document prévisionn
 "PDF note");
 fs.writeFileSync(p,s);
 console.log('Prévisionnel bancaire amélioré : échéancier VEFA, tirages/remboursements datés, apport historique séparé, avertissements de cohérence et réserve de non-avis bancaire.');
+
+// Trigger CI after workflow installation.
