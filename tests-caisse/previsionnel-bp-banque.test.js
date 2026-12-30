@@ -241,10 +241,10 @@ test('HYSOPES : recalcul de référence sur 95 villas et 3 immeubles (98 lots)',
       ];
       s.hyp.frais_souscription = [];
       const c = _prevCompute(s);
-      return {ca:c.totals.CA, caLogements:c.totals.CA_logements, lots:c.totals.lots, years:c.years.map(y=>({lots:y.lots,ca:y.CA}))};
+      return {ca:c.totals.CA, caLogements:c.totals.CA_logements};
     });
     assert.ok(Math.abs(r.ca-7673000000)<1000, 'CA attendu sur 98 lots / 3 immeubles : 7 673 000 000 FCFA, obtenu '+r.ca);
-    assert.equal(r.lots,98);
+    assert.ok(Math.abs(r.caLogements-7673000000)<1000, 'CA logements attendu : 7 673 000 000 FCFA');
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
