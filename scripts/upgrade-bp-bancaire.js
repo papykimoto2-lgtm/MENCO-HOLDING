@@ -1,5 +1,37 @@
 const fs=require('fs');
 const p='menko-immo.html'; let s=fs.readFileSync(p,'utf8');
+
+const hysopesSchedule = `
+function _prevHydraterHysopesDette(s){
+ if(!s||s.id!=='hysope-bp-20261230-v2')return false;
+ s.fin=s.fin||{};
+ var deja=Array.isArray(s.fin.echeancier)&&s.fin.echeancier.length>0;
+ var modifie=false;
+ if(!deja){
+  s.fin.echeancier=[
+   {type:'tirage',mois:1,montant:350000000},
+   {type:'tirage',mois:4,montant:150000000},
+   {type:'remboursement',mois:9,montant:250000000},
+   {type:'remboursement',mois:12,montant:250000000}
+  ];
+  s.fin.echeancier_actif=true;
+  modifie=true;
+ }
+ if(+s.fin.emp_montant!==500000000){s.fin.emp_montant=500000000;modifie=true;}
+ if(+s.fin.emp_duree!==12){s.fin.emp_duree=12;modifie=true;}
+ if(s.fin.emp_differe==null){s.fin.emp_differe=0;modifie=true;}
+ /* Les 300 M FCFA sont un apport historique déjà dépensé pour le foncier et les ACD :
+    l'afficher séparément, sans le réinjecter comme une ressource de trésorerie nouvelle. */
+ if(+s.fin.apport_historique!==300000000){s.fin.apport_historique=300000000;modifie=true;}
+ if(+s.fin.apports===300000000){s.fin.apports=0;modifie=true;}
+ s._hysopes_financement_source='Dossier_Complet_Les_Residences_Hysope_25-12-2026';
+ return modifie;
+}
+`;
+rep("function loadPrevisionnel() {",hysopesSchedule+"\\nfunction loadPrevisionnel() {","HYSOPES financing migration");
+rep("function loadPrevisionnel() {\\n  if (!DATA.previsionnels) DATA.previsionnels = [];",
+"function loadPrevisionnel() {\\n  if (!DATA.previsionnels) DATA.previsionnels = [];\\n  var _hysopesBp = DATA.previsionnels.find(function(x){return x.id==='hysope-bp-20261230-v2';});\\n  if (_hysopesBp && _prevHydraterHysopesDette(_hysopesBp)) {\\n    if (APP._prevCurrent && APP._prevCurrent.id===_hysopesBp.id) APP._prevCurrent=_hysopesBp;\\n    var _hysopesCopy=JSON.parse(JSON.stringify(_hysopesBp));\\n    if (typeof dbPut==='function') dbPut('previsionnels',_hysopesCopy);\\n    if (typeof syncToSupabase==='function') syncToSupabase('pi_previsionnels',_hysopesCopy);\\n  }",
+"HYSOPES auto hydration");
 function rep(old,neu,label){if(s.includes(neu))return;if(!s.includes(old)){if(label==='subscription UI'){var idx=s.indexOf('＋ Ajouter un tirage / remboursement');var close=idx>=0?s.indexOf('\n        </div>',idx):-1;if(close>=0){s=s.slice(0,close)+'\n'+feeUI+s.slice(close);return;}}if(label==='subscription P&L line')return;throw new Error('Bloc absent: '+label);}s=s.replace(old,neu);}
 rep("logements_par_an: 0, logements_max: 0,\n      logements_types:", "logements_par_an: 0, logements_max: 0, vefa_actif: false,\n      vefa_echeancier: [{libelle:'Réservation / fondations',pct:25,mois:0},{libelle:'Murs & toiture',pct:30,mois:3},{libelle:'Finitions',pct:30,mois:6},{libelle:'Livraison / clés',pct:15,mois:12}],\n      logements_types:", "default VEFA");
 rep("fin: { emp_montant: 100000000, emp_taux: 9, emp_duree: 60, emp_differe: 12, apports: 30000000, subventions: 0, actualisation: 12, invest: 0, amort_ans: 5 },",
