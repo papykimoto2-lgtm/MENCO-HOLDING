@@ -54,3 +54,22 @@ test('moteur bancaire : VEFA par jalons, tirages datés et apport historique hor
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
+
+test('validation bancaire : horizon calculé sur horizon_annees (36 mois pour 3 ans)', async () => {
+  const app = await ouvrirApp();
+  try {
+    const erreurs = await app.page.evaluate(() => {
+      const s = _prevDefaut();
+      s.horizon_annees = 3;
+      s.fin.echeancier_actif = true;
+      s.fin.emp_montant = 100000000;
+      s.fin.echeancier = [
+        {type:'tirage',mois:1,montant:50000000},
+        {type:'remboursement',mois:37,montant:10000000}
+      ];
+      return _prevControleEcheanciers(s);
+    });
+    assert.ok(erreurs.some(x => x.includes('hors horizon') && x.includes('37')));
+    assert.deepEqual(app.etat.erreursPage, []);
+  } finally { await app.fermer(); }
+});
