@@ -125,7 +125,7 @@ for (const path of ['index.html', 'menko-immo.html']) {
     'stockFin: stock, detteFiscaleFin: dette, lotsVendus: lotsHorizon, plafondAtteint: lotsMax > 0 && lotsHorizon >= lotsMax - 1e-6,\n    produitsBatisVendus: _cexpSomme12(logementsM), logementsPhysiquesVendus: _cexpSomme12(logementsPhysiquesM), CA_logements: T.CA_logements,\n    plafondLogementsAtteint: logementsMax > 0 && _cexpSomme12(logementsM) >= logementsMax - 1e-6,',
     path + ' retour moteur');
   const slash = String.fromCharCode(92);
-  const alertPattern = /^([ \\t]*if \\(c\\.plafondAtteint\\) alertes\\.push\\(.*\\);)$/m;
+  const alertPattern = /^(\s*if \(c\.plafondAtteint\) alertes\.push\(.*\);)$/m;
   const alertMatch = s.match(alertPattern);
   if (!alertMatch) throw new Error(path + ' : ligne alerte lots introuvable');
   const alertLogements = "  if (c.plafondLogementsAtteint) alertes.push('Plafond de ' + s.hyp.logements_max + ' unités bâties atteint : les ventes de logements s" + slash + "'arrêtent avant la fin de l'horizon.');";
