@@ -1,4 +1,4 @@
-/* Tests ciblés des nouveaux flux bancaires et VEFA. Exécution sur menko-immo.html via ERP_PAGE. */
+/* Tests ciblés des nouveaux flux bancaires et VEFA. Exécution sur menko-immo.html via ERP_PAGE absolu. */
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { ouvrirApp, fermerNavigateur } = require('./harness');
