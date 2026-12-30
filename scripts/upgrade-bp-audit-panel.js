@@ -8,11 +8,11 @@ if (existing >= 0) {
   const open = html.lastIndexOf('<script', existing);
   const close = html.indexOf('</script>', existing);
   if (open < 0 || close < 0) throw new Error('Bloc audit existant mal formé');
-  html = html.slice(0, open) + '<script>\\n' + code + '\\n</script>' + html.slice(close + 9);
+  html = html.slice(0, open) + '<script>\n' + code + '\n</script>' + html.slice(close + 9);
 } else {
   const at = html.lastIndexOf('</body>');
   if (at < 0) throw new Error('Balise </body> introuvable');
-  html = html.slice(0, at) + '<script>\\n' + code + '\\n</script>\\n' + html.slice(at);
+  html = html.slice(0, at) + '<script>\n' + code + '\n</script>\n' + html.slice(at);
 }
 fs.writeFileSync(path, html, 'utf8');
 console.log('Panneau de conformité bancaire HYSOPES ajouté.');
