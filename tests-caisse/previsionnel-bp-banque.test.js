@@ -153,3 +153,35 @@ test('HYSOPES 2027-2029 : hydrate les deux tirages, deux remboursements et sépa
     assert.deepEqual(app.etat.erreursPage,[]);
   } finally { await app.fermer(); }
 });
+
+
+test('HYSOPES : frais de souscription 2027-2028 au barème du dossier, sans double comptage VEFA', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      const s = _prevDefaut();
+      s.id = 'hysope-bp-20261230-v2';
+      s.hyp.lots_par_an = 0; s.hyp.lots_max = 0;
+      s.hyp.logements_par_an = 0; s.hyp.logements_max = 0;
+      const changed = _prevHydraterHysopesFrais(s);
+      const c = _prevCompute(s);
+      return {
+        changed, lignes:s.hyp.frais_souscription.length,
+        total:c.totals.fraisSouscription, ca:c.totals.CA,
+        an1:c.years[0].produitsSouscription, an2:c.years[1].produitsSouscription,
+        m1:c.treso[0].fraisSouscription, m13:c.treso[12].fraisSouscription,
+        mensuel:c.mensuel.fraisSouscription.reduce((a,x)=>a+x,0)
+      };
+    });
+    assert.equal(r.changed,true);
+    assert.equal(r.lignes,10);
+    assert.equal(r.total,75750000);
+    assert.equal(r.ca,0, 'les frais ne doivent pas gonfler le prix de vente VEFA');
+    assert.equal(r.an1,37000000);
+    assert.equal(r.an2,38750000);
+    assert.equal(r.m1,37000000);
+    assert.equal(r.m13,38750000);
+    assert.equal(r.mensuel,75750000);
+    assert.deepEqual(app.etat.erreursPage,[]);
+  } finally { await app.fermer(); }
+});
