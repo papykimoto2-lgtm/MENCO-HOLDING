@@ -10,7 +10,8 @@ test('moteur bancaire : VEFA par jalons, tirages datés et apport historique hor
     const r = await app.page.evaluate(() => {
       const s = _prevDefaut();
       s.hyp.lots_par_an = 0; s.hyp.lots_max = 0; // Isoler les encaissements VEFA des ventes de lots du scénario par défaut.
-      s.hyp.logements_par_an = 12; s.hyp.logements_max = 12;
+      s.hyp.apport = 0; // Aucun acompte générique : seuls les jalons VEFA alimentent le test.
+      s.hyp.logements_par_an = 12; s.hyp.logements_max = 1; // Une seule vente au mois 0, sans cohortes mensuelles superposées.
       s.hyp.logements_types = [{nom:'Villa',cle:100,prix:100000000,cout:40000000,logements:1}];
       s.hyp.vefa_actif = true;
       s.hyp.vefa_echeancier = [
