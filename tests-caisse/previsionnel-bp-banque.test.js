@@ -248,3 +248,35 @@ test('HYSOPES : recalcul de référence sur 95 villas et 3 immeubles (98 lots)',
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
+
+
+test('HYSOPES : le module affiche les réserves de conformité avant export bancaire', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      APP._prevCurrent = {
+        id:'hysope-bp-20261230-v2',
+        hyp:{frais_souscription:[
+          {type:'Villa basse',tarif:500000,volume_cible:44},
+          {type:'Immeuble R+2',tarif:1000000,volume_cible:3}
+        ]},
+        fin:{emp_montant:500000000,apport_historique:300000000,apports:0},
+        _hysopes_reconciliation:{
+          frais_souscription_cible_fcfa:57750000,
+          encaissements_mensuels_programmes_fcfa:0
+        }
+      };
+      _prevAuditHysopesRender();
+      const box=document.getElementById('prev-hysopes-bank-audit');
+      return {visible:!!box&&box.style.display!=='none',text:box?box.innerText:''};
+    });
+    assert.equal(r.visible,true);
+    assert.ok(r.text.includes('À RÉGULARISER AVANT DÉPÔT'));
+    assert.ok(r.text.includes('98 lots'));
+    assert.ok(r.text.includes('21 immeubles'));
+    assert.ok(r.text.includes('57 750 000 FCFA'));
+    assert.ok(r.text.includes('500 000 000 FCFA'));
+    assert.ok(r.text.includes('300 000 000 FCFA'));
+    assert.deepEqual(app.etat.erreursPage, []);
+  } finally { await app.fermer(); }
+});
