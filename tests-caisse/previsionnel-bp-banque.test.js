@@ -278,8 +278,8 @@ test('HYSOPES : le module affiche les réserves de conformité avant export banc
     assert.ok(!r.text.includes('21 immeubles'));
     assert.ok(!r.text.includes('95 villas'));
     assert.ok(r.text.replace(/\s+/g,' ').includes('57 750 000 FCFA'));
-    assert.ok(r.text.includes('500 000 000 FCFA'));
-    assert.ok(r.text.includes('300 000 000 FCFA'));
+    assert.ok(r.text.replace(/\\s+/g,' ').includes('500 000 000 FCFA'));
+    assert.ok(r.text.replace(/\\s+/g,' ').includes('300 000 000 FCFA'));
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
