@@ -185,3 +185,41 @@ test('HYSOPES 2027-2029 : hydrate les deux tirages, deux remboursements et sépa
     assert.deepEqual(app.etat.erreursPage,[]);
   } finally { await app.fermer(); }
 });
+
+
+test('HYSOPES : objectifs de frais calculés sur 3 immeubles et séparés des encaissements mensuels', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      const rows = [
+        {type:'Villa basse 4 pièces',tarif:500000,volume_cible:44,repartition:Array(36).fill(0)},
+        {type:'Villa duplex 4 pièces',tarif:500000,volume_cible:22,repartition:Array(36).fill(0)},
+        {type:'Villa duplex 6 pièces',tarif:750000,volume_cible:18,repartition:Array(36).fill(0)},
+        {type:'Villa duplex 7 pièces standard',tarif:750000,volume_cible:11,repartition:Array(36).fill(0)},
+        {type:'Villa duplex 7 pièces piscine',tarif:750000,volume_cible:0,repartition:Array(36).fill(0)},
+        {type:'Immeuble R+2 (3 appartements)',tarif:1000000,volume_cible:3,repartition:Array(36).fill(0)}
+      ];
+      prevAfficherFraisSouscription(rows);
+      const box = document.getElementById('prev-frais-souscription');
+      const targets = Array.from(box.querySelectorAll('[data-frais="objectif"]')).map(x=>+x.value);
+      const scheduled = prevLireFraisSouscription().reduce((a,x)=>a+x.dossiers,0);
+      return {
+        rows:box.querySelectorAll('tr[data-prev-frais]').length,
+        targets,
+        targetTotal:targets.reduce((a,x)=>a+x,0),
+        targetFees:rows.reduce((a,x)=>a+x.volume_cible*x.tarif,0),
+        scheduled,
+        scheduledFees:box.querySelector('[data-frais-total-ca]').textContent,
+        months:box.querySelectorAll('input[data-frais^="m"]').length
+      };
+    });
+    assert.equal(r.rows,6);
+    assert.deepEqual(r.targets,[44,22,18,11,0,3]);
+    assert.equal(r.targetTotal,98);
+    assert.equal(r.targetFees,57750000);
+    assert.equal(r.scheduled,0);
+    assert.equal(r.scheduledFees,'0 F');
+    assert.equal(r.months,216);
+    assert.deepEqual(app.etat.erreursPage, []);
+  } finally { await app.fermer(); }
+});
