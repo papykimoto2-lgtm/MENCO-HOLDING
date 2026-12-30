@@ -22,7 +22,7 @@ const veFaUi = `          <div class="form-section-title" style="font-size:13px;
           <div id="prev-fin-echeancier"></div>
           <div style="margin:6px 0 14px;"><button type="button" class="btn btn-secondary btn-sm" onclick="prevAjouterMouvementDette()">＋ Ajouter un tirage / remboursement</button></div>`;
 rep("            <div class=\"form-group\"><label>Durée d'amortissement (ans)</label><input type=\"number\" class=\"form-control\" id=\"prev-amort-ans\" oninput=\"prevRender()\" placeholder=\"5\"></div>\n          </div>\n        </div>",
-"            <div class=\"form-group\"><label>Durée d'amortissement (ans)</label><input type=\"number\" class=\"form-control\" id=\"prev-amort-ans\" oninput=\"prevRender()\" placeholder=\"5\"></div>\n          </div>\n${veFaUi}\n        </div>",\"finance UI\");
+"            <div class=\"form-group\"><label>Durée d'amortissement (ans)</label><input type=\"number\" class=\"form-control\" id=\"prev-amort-ans\" oninput=\"prevRender()\" placeholder=\"5\"></div>\n          </div>\n${veFaUi}\n        </div>","finance UI");
 const helpers = `
 function _prevTableEcheancier(id, rows, kind) {
   var box=document.getElementById(id); if(!box)return;
