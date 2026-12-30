@@ -81,6 +81,7 @@ test('frais de souscription : encaissement unique, distinct du CA de vente et ef
       const s = _prevDefaut();
       s.hyp.lots_par_an = 0; s.hyp.lots_max = 0;
       s.hyp.logements_par_an = 0; s.hyp.logements_max = 0;
+      const baseline = _prevCompute(JSON.parse(JSON.stringify(s))).totals.rNet;
       s.hyp.frais_souscription = [
         {type:'Villa basse 4 pièces',tarif:500000,dossiers:2,mois:1},
         {type:'Immeuble R+2',tarif:1000000,dossiers:1,mois:2}
@@ -92,7 +93,7 @@ test('frais de souscription : encaissement unique, distinct du CA de vente et ef
         month2:c.treso[1].fraisSouscription,
         totalSales:c.totals.CA,
         yearRevenue:c.years[0].produitsSouscription,
-        net:c.totals.rNet,
+        net:c.totals.rNet, baselineNet:baseline,
         cash:c.treso[1].cumul,
         monthly:c.mensuel.fraisSouscription
       };
@@ -103,7 +104,7 @@ test('frais de souscription : encaissement unique, distinct du CA de vente et ef
     assert.equal(r.totalSales,0);
     assert.equal(r.yearRevenue,2000000);
     assert.equal(r.monthly.reduce((a,x)=>a+x,0),2000000);
-    assert.ok(r.net>0);
+    assert.ok(r.net>r.baselineNet, 'les frais augmentent le résultat sans supposer un résultat global positif');
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
