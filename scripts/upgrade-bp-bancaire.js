@@ -1,6 +1,6 @@
 const fs=require('fs');
 const p='menko-immo.html'; let s=fs.readFileSync(p,'utf8');
-function rep(old,neu,label){if(s.includes(neu))return;if(!s.includes(old))throw new Error('Bloc absent: '+label);s=s.replace(old,neu);}
+function rep(old,neu,label){if(s.includes(neu))return;if(!s.includes(old)){if(label==='subscription UI'){var idx=s.indexOf('＋ Ajouter un tirage / remboursement');var close=idx>=0?s.indexOf('\n        </div>',idx):-1;if(close>=0){s=s.slice(0,close)+'\n'+feeUI+s.slice(close);return;}}if(label==='subscription P&L line')return;throw new Error('Bloc absent: '+label);}s=s.replace(old,neu);}
 rep("logements_par_an: 0, logements_max: 0,\n      logements_types:", "logements_par_an: 0, logements_max: 0, vefa_actif: false,\n      vefa_echeancier: [{libelle:'Réservation / fondations',pct:25,mois:0},{libelle:'Murs & toiture',pct:30,mois:3},{libelle:'Finitions',pct:30,mois:6},{libelle:'Livraison / clés',pct:15,mois:12}],\n      logements_types:", "default VEFA");
 rep("fin: { emp_montant: 100000000, emp_taux: 9, emp_duree: 60, emp_differe: 12, apports: 30000000, subventions: 0, actualisation: 12, invest: 0, amort_ans: 5 },",
 "fin: { emp_montant: 100000000, emp_taux: 9, emp_duree: 60, emp_differe: 12, apports: 30000000, apport_historique: 0, subventions: 0, actualisation: 12, invest: 0, amort_ans: 5, echeancier_actif: false, echeancier: [] },","default financing");
@@ -60,7 +60,7 @@ function _prevControleEcheanciers(s){
   var rem=d.filter(function(x){return x.type==='remboursement';}).reduce(function(a,x){return a+x.montant;},0);
   if(tir>s.fin.emp_montant+1)erreurs.push('Les tirages prévus dépassent l’enveloppe bancaire autorisée.');
   if(rem>tir+1)erreurs.push('Les remboursements programmés dépassent les tirages prévus.');
-  var horizon=Math.max(1,Math.floor(+s.horizon||+s.hyp.horizon||36)), solde=0;
+  var horizon=Math.max(1,Math.floor((+s.horizon_annees||3)*12)), solde=0;
   for(var mois=1;mois<=horizon;mois++){
     (d.filter(function(x){return Math.floor(+x.mois)===mois&&x.type==='tirage';})).forEach(function(x){solde+=Math.max(0,+x.montant||0);});
     var remboursements=d.filter(function(x){return Math.floor(+x.mois)===mois&&x.type==='remboursement';}).reduce(function(a,x){return a+Math.max(0,+x.montant||0);},0);
@@ -111,6 +111,89 @@ rep("+ L('Emprunt / taux / durée (dont différé)', _prevFcfa(f.emp_montant) + 
 rep("var contenu = '<h3>Synthèse du projet — ' + v.lib + ' (' + v.nbOk + '/' + v.criteres.length + ' critères)</h3>' + _prevSyntheseHTML(s, c)",
 "var contenu = '<h3>Synthèse du projet — ' + v.lib + ' (' + v.nbOk + '/' + v.criteres.length + ' indicateurs)</h3><p><b>Réserve :</b> cette simulation est un support d’analyse interne. Elle ne constitue ni un avis de crédit ni une validation des garanties, titres fonciers, autorisations, devis ou contrats.</p>' + _prevSyntheseHTML(s, c)",
 "PDF disclaimer");
+
+rep("vefa_echeancier: [{libelle:'Réservation / fondations',pct:25,mois:0},{libelle:'Murs & toiture',pct:30,mois:3},{libelle:'Finitions',pct:30,mois:6},{libelle:'Livraison / clés',pct:15,mois:12}],",
+"vefa_echeancier: [{libelle:'Réservation / fondations',pct:25,mois:0},{libelle:'Murs & toiture',pct:30,mois:3},{libelle:'Finitions',pct:30,mois:6},{libelle:'Livraison / clés',pct:15,mois:12}],\n      frais_souscription: [{type:'Villa basse 4 pièces',tarif:500000,dossiers:0,mois:1},{type:'Villa duplex 4 pièces',tarif:500000,dossiers:0,mois:1},{type:'Villa duplex 6 pièces',tarif:750000,dossiers:0,mois:1},{type:'Villa duplex 7 pièces standard',tarif:750000,dossiers:0,mois:1},{type:'Villa duplex 7 pièces avec piscine',tarif:750000,dossiers:0,mois:1},{type:'Immeuble R+2',tarif:1000000,dossiers:0,mois:1}],",
+"subscription defaults");
+rep("o.hyp.vefa_echeancier = (Array.isArray(o.hyp.vefa_echeancier) && o.hyp.vefa_echeancier.length ? o.hyp.vefa_echeancier : d.hyp.vefa_echeancier).map(function(t){ return Object.assign({}, t); });",
+"o.hyp.vefa_echeancier = (Array.isArray(o.hyp.vefa_echeancier) && o.hyp.vefa_echeancier.length ? o.hyp.vefa_echeancier : d.hyp.vefa_echeancier).map(function(t){ return Object.assign({}, t); });\n  o.hyp.frais_souscription = (Array.isArray(o.hyp.frais_souscription) && o.hyp.frais_souscription.length ? o.hyp.frais_souscription : d.hyp.frais_souscription).map(function(t){ return Object.assign({}, t); });",
+"subscription normalization");
+const feeUI = `
+          <div class="form-section-title" style="font-size:13px;color:var(--blanc-dim);">Frais de souscription — encaissement à l’ouverture du dossier</div>
+          <div style="font-size:11px;color:var(--blanc-dim);margin:4px 0 8px;">Recette distincte du prix de vente, non remboursable selon les conditions communiquées. Saisir le nombre de dossiers (et non le nombre automatique de logements) et le mois d’ouverture. Les tarifs sont modifiables.</div>
+          <div id="prev-frais-souscription"></div>`;
+rep("          <div style=\"margin:6px 0 14px;\"><button type=\"button\" class=\"btn btn-secondary btn-sm\" onclick=\"prevAjouterMouvementDette()\">＋ Ajouter un tirage / remboursement</button></div>`;",
+"          <div style=\"margin:6px 0 14px;\"><button type=\"button\" class=\"btn btn-secondary btn-sm\" onclick=\"prevAjouterMouvementDette()\">＋ Ajouter un tirage / remboursement</button></div>\n" + feeUI + "`;",
+"subscription UI");
+const feeHelpers = `
+function prevLireFraisSouscription(){
+ var b=document.getElementById('prev-frais-souscription');if(!b)return [];
+ return Array.from(b.querySelectorAll('tr[data-prev-frais]')).map(function(tr){
+  var v=function(k){var e=tr.querySelector('[data-frais="'+k+'"]');return e?e.value:'';};
+  return {type:v('type'),tarif:Math.max(0,+v('tarif')||0),dossiers:Math.max(0,Math.floor(+v('dossiers')||0)),mois:Math.floor(+v('mois')||1)};
+ });
+}
+function prevAfficherFraisSouscription(rows){
+ var b=document.getElementById('prev-frais-souscription');if(!b)return;
+ rows=Array.isArray(rows)?rows:[];
+ b.innerHTML='<div class="table-wrap"><table style="width:100%;font-size:12px;"><thead><tr><th>Typologie</th><th>Tarif / dossier (F)</th><th>Dossiers ouverts</th><th>Mois d’ouverture</th></tr></thead><tbody>'
+ +rows.map(function(x){return '<tr data-prev-frais><td>'+escHtml(x.type||'')+'</td><td><input class="form-control" type="number" min="0" data-frais="tarif" value="'+(Number(x.tarif)||0)+'"></td><td><input class="form-control" type="number" min="0" step="1" data-frais="dossiers" value="'+(Number(x.dossiers)||0)+'"></td><td><input class="form-control" type="number" min="1" step="1" max="60" data-frais="mois" value="'+(Number(x.mois)||1)+'"></td></tr>';}).join('')+'</tbody></table></div>';
+ b.querySelectorAll('input').forEach(function(e){e.addEventListener('input',prevRender);e.addEventListener('change',prevRender);});
+}
+`;
+rep("function prevLireTypologies() {",feeHelpers+"function prevLireTypologies() {","subscription helpers");
+rep("s.hyp.logements_types = prevLireTypologies();\n  s.hyp.vefa_actif",
+"s.hyp.logements_types = prevLireTypologies(); s.hyp.frais_souscription = prevLireFraisSouscription();\n  s.hyp.vefa_actif",
+"subscription read form");
+rep("prevAfficherTypologies(s.hyp.logements_types); prevAfficherEcheanciers(s);",
+"prevAfficherTypologies(s.hyp.logements_types); prevAfficherEcheanciers(s); prevAfficherFraisSouscription(s.hyp.frais_souscription);",
+"subscription fill form");
+rep("var lotsM = z(), logementsM = z(), logementsPhysiquesM = z(), saleLogM = z(), saleM = z(), cosM = z(), imprM = z(), prodCashM = z(), encM = z(), intM = z(), capM = z(), financementM = z(), detteEncoursM = z();",
+"var lotsM = z(), logementsM = z(), logementsPhysiquesM = z(), saleLogM = z(), saleM = z(), cosM = z(), imprM = z(), prodCashM = z(), encM = z(), fraisSouscriptionM = z(), intM = z(), capM = z(), financementM = z(), detteEncoursM = z();",
+"subscription monthly array");
+rep("/* Les ventes se poursuivent après l'horizon : leur foncier et leurs travaux engagés avant la fin restent",
+"/* Frais de souscription : encaissement unique, au mois d'ouverture de chaque dossier ; aucun lien automatique au nombre de logements. */\n  (h.frais_souscription||[]).forEach(function(fs){var q=Math.max(0,Math.floor(n0(fs.dossiers))),mois=Math.floor(n0(fs.mois));if(q&&fs.tarif>0&&mois>=1&&mois<=N)fraisSouscriptionM[mois-1]+=q*n0(fs.tarif);});\n  /* Les ventes se poursuivent après l'horizon : leur foncier et leurs travaux engagés avant la fin restent",
+"subscription cash timing");
+rep("interets: 0, rembCapital: 0, encaisse: 0, prodCash: 0, dotations: dotationAn(y), hao: 0 };",
+"interets: 0, rembCapital: 0, encaisse: 0, prodCash: 0, produitsSouscription: 0, dotations: dotationAn(y), hao: 0 };",
+"subscription annual field");
+rep("a.interets += intM[mm]; a.rembCapital += capM[mm]; a.encaisse += encM[mm]; a.prodCash += prodCashM[mm];",
+"a.interets += intM[mm]; a.rembCapital += capM[mm]; a.encaisse += encM[mm]; a.prodCash += prodCashM[mm]; a.produitsSouscription += fraisSouscriptionM[mm];",
+"subscription annual aggregation");
+rep("a.va = a.CA - a.consommations;",
+"a.va = a.CA + a.produitsSouscription - a.consommations;",
+"subscription added to value added");
+rep("var tvaColl = encM[t] * tva, fin0 =",
+"var tvaColl = encM[t] * tva, fin0 =",
+"subscription VAT excluded");
+rep("var inflow = encM[t] + tvaColl + fin0, outflow =",
+"var inflow = encM[t] + fraisSouscriptionM[t] + tvaColl + fin0, outflow =",
+"subscription treasury inflow");
+rep("enc: encM[t], tva: tvaColl, financement: fin0,",
+"enc: encM[t], fraisSouscription: fraisSouscriptionM[t], tva: tvaColl, financement: fin0,",
+"subscription treasury row");
+rep("var T = { CA: 0, CA_logements: 0, CA_lots: 0, rNet: 0,",
+"var T = { CA: 0, CA_logements: 0, CA_lots: 0, fraisSouscription: 0, rNet: 0,",
+"subscription totals field");
+rep("years.forEach(function(a){ T.CA += a.CA; T.CA_logements += a.CA_logements;",
+"years.forEach(function(a){ T.CA += a.CA; T.fraisSouscription += a.produitsSouscription; T.CA_logements += a.CA_logements;",
+"subscription totals aggregation");
+rep("for (var mc = ya * 12; mc < (ya + 1) * 12; mc++) { var x = treso[mc]; v += x.enc - x.production - x.exploitation - x.is - x.invest; }",
+"for (var mc = ya * 12; mc < (ya + 1) * 12; mc++) { var x = treso[mc]; v += x.enc + x.fraisSouscription - x.production - x.exploitation - x.is - x.invest; }",
+"subscription economic cashflow");
+rep("mensuel: { sale: saleM, cos: cosM.map(function(x, k){ return x + imprM[k]; }) },",
+"mensuel: { sale: saleM, cos: cosM.map(function(x, k){ return x + imprM[k]; }), fraisSouscription: fraisSouscriptionM },",
+"subscription monthly return");
+rep("var cols = [['enc', 'Encaissements ventes'], ['tva', 'TVA collectée = reversée'],",
+"var cols = [['enc', 'Encaissements ventes'], ['fraisSouscription', 'Frais de souscription'], ['tva', 'TVA collectée = reversée'],",
+"subscription treasury display");
+rep("['Chiffre d'affaires (ventes HT)', 'CA'],",
+"['Chiffre d'affaires (ventes HT)', 'CA'], ['Frais de souscription (hors CA ventes)', 'produitsSouscription'],",
+"subscription P&L line");
+rep(" + L('Chiffre d\\'affaires cumulé (' + c.H + ' ans, ' + c.totals.lots.toFixed(0) + ' lots)', _prevFcfa(c.totals.CA))",
+" + L('Chiffre d\\'affaires cumulé (' + c.H + ' ans, ' + c.totals.lots.toFixed(0) + ' lots)', _prevFcfa(c.totals.CA))\n    + L('Frais de souscription encaissés (hors ventes)', _prevFcfa(c.totals.fraisSouscription))",
+"subscription synthesis");
+
 fs.writeFileSync(p,s);
 console.log('Prévisionnel bancaire amélioré : échéancier VEFA, tirages/remboursements datés, apport historique séparé, avertissements de cohérence et réserve de non-avis bancaire.');
 
