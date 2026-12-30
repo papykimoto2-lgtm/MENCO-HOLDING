@@ -28,9 +28,9 @@ function _prevHydraterHysopesDette(s){
  return modifie;
 }
 `;
-rep("function loadPrevisionnel() {",hysopesSchedule+"\\nfunction loadPrevisionnel() {","HYSOPES financing migration");
-rep("function loadPrevisionnel() {\\n  if (!DATA.previsionnels) DATA.previsionnels = [];",
-"function loadPrevisionnel() {\\n  if (!DATA.previsionnels) DATA.previsionnels = [];\\n  var _hysopesBp = DATA.previsionnels.find(function(x){return x.id==='hysope-bp-20261230-v2';});\\n  if (_hysopesBp && _prevHydraterHysopesDette(_hysopesBp)) {\\n    if (APP._prevCurrent && APP._prevCurrent.id===_hysopesBp.id) APP._prevCurrent=_hysopesBp;\\n    var _hysopesCopy=JSON.parse(JSON.stringify(_hysopesBp));\\n    if (typeof dbPut==='function') dbPut('previsionnels',_hysopesCopy);\\n    if (typeof syncToSupabase==='function') syncToSupabase('pi_previsionnels',_hysopesCopy);\\n  }",
+rep("function loadPrevisionnel() {",hysopesSchedule+"\nfunction loadPrevisionnel() {","HYSOPES financing migration");
+rep("function loadPrevisionnel() {\n  if (!DATA.previsionnels) DATA.previsionnels = [];",
+"function loadPrevisionnel() {\n  if (!DATA.previsionnels) DATA.previsionnels = [];\n  var _hysopesBp = DATA.previsionnels.find(function(x){return x.id==='hysope-bp-20261230-v2';});\\n  if (_hysopesBp && _prevHydraterHysopesDette(_hysopesBp)) {\\n    if (APP._prevCurrent && APP._prevCurrent.id===_hysopesBp.id) APP._prevCurrent=_hysopesBp;\\n    var _hysopesCopy=JSON.parse(JSON.stringify(_hysopesBp));\\n    if (typeof dbPut==='function') dbPut('previsionnels',_hysopesCopy);\\n    if (typeof syncToSupabase==='function') syncToSupabase('pi_previsionnels',_hysopesCopy);\\n  }",
 "HYSOPES auto hydration");
 function rep(old,neu,label){if(s.includes(neu))return;if(!s.includes(old)){if(label==='subscription UI'){var idx=s.indexOf('＋ Ajouter un tirage / remboursement');var close=idx>=0?s.indexOf('\n        </div>',idx):-1;if(close>=0){s=s.slice(0,close)+'\n'+feeUI+s.slice(close);return;}}if(label==='subscription P&L line')return;throw new Error('Bloc absent: '+label);}s=s.replace(old,neu);}
 rep("logements_par_an: 0, logements_max: 0,\n      logements_types:", "logements_par_an: 0, logements_max: 0, vefa_actif: false,\n      vefa_echeancier: [{libelle:'Réservation / fondations',pct:25,mois:0},{libelle:'Murs & toiture',pct:30,mois:3},{libelle:'Finitions',pct:30,mois:6},{libelle:'Livraison / clés',pct:15,mois:12}],\n      logements_types:", "default VEFA");
