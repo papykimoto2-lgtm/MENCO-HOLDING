@@ -60,6 +60,14 @@ function _prevControleEcheanciers(s){
   var rem=d.filter(function(x){return x.type==='remboursement';}).reduce(function(a,x){return a+x.montant;},0);
   if(tir>s.fin.emp_montant+1)erreurs.push('Les tirages prévus dépassent l’enveloppe bancaire autorisée.');
   if(rem>tir+1)erreurs.push('Les remboursements programmés dépassent les tirages prévus.');
+  var horizon=Math.max(1,Math.floor(+s.horizon||+s.hyp.horizon||36)), solde=0;
+  for(var mois=1;mois<=horizon;mois++){
+    (d.filter(function(x){return Math.floor(+x.mois)===mois&&x.type==='tirage';})).forEach(function(x){solde+=Math.max(0,+x.montant||0);});
+    var remboursements=d.filter(function(x){return Math.floor(+x.mois)===mois&&x.type==='remboursement';}).reduce(function(a,x){return a+Math.max(0,+x.montant||0);},0);
+    if(remboursements>solde+1){erreurs.push('Mois '+mois+' : remboursement supérieur à l’encours bancaire disponible.');break;}
+    solde-=remboursements;
+  }
+  d.forEach(function(x){if(!Number.isInteger(+x.mois)||+x.mois<1||+x.mois>horizon)erreurs.push('Mouvement bancaire hors horizon (mois '+x.mois+').');});
   if(!d.some(function(x){return x.type==='tirage'&&x.montant>0;}))erreurs.push('Aucun tirage bancaire n’est programmé.');
  }
  return erreurs;
@@ -74,6 +82,7 @@ rep("var financement = P + n0(f.apports) + n0(f.subventions);",
 "var financement = (f.echeancier_actif ? 0 : P) + n0(f.apports) + n0(f.subventions);","finance aggregate");
 rep("var lotsM = z(), logementsM = z(), logementsPhysiquesM = z(), saleLogM = z(), saleM = z(), cosM = z(), imprM = z(), prodCashM = z(), encM = z(), intM = z(), capM = z();",
 "var lotsM = z(), logementsM = z(), logementsPhysiquesM = z(), saleLogM = z(), saleM = z(), cosM = z(), imprM = z(), prodCashM = z(), encM = z(), intM = z(), capM = z(), financementM = z(), detteEncoursM = z();","monthly arrays");
+rep("encM[lm] += apport * caLog;", "if (!h.vefa_actif) encM[lm] += apport * caLog;", "VEFA deposit double-count");
 rep("if (m + 1 <= dur && outstanding > 0.5) {",
 "if (!f.echeancier_actif && m + 1 <= dur && outstanding > 0.5) {","legacy debt loop");
 rep("    });\n  }\n  var debut = new Date(s.date_debut || today());",
