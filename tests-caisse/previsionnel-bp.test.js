@@ -112,7 +112,7 @@ test('écran : copie de travail, versions figées, Budget, pré-remplissage, PDF
     assert.equal(r.travail, true);
     assert.deepEqual(r.budget, ['200 000', '2 000 000', '500 000', '900 000']);
     assert.deepEqual(r.budgetPartiel, ['777', '888', '100 000']);
-    assert.deepEqual(r.seed, ['15000000', '3', '600000']);
+    assert.deepEqual(r.seed, ['15 000 000', '3', '600 000']);
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
