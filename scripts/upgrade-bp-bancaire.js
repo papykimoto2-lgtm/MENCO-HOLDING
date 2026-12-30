@@ -21,13 +21,8 @@ const veFaUi = `          <div class="form-section-title" style="font-size:13px;
           <div style="font-size:11px;color:var(--blanc-dim);margin:4px 0 8px;">Saisir les mois à partir du démarrage du scénario. Les tirages alimentent la trésorerie à leur date ; les remboursements diminuent l'encours. Le taux d'intérêt reste celui du champ « Taux emprunt ».</div>
           <div id="prev-fin-echeancier"></div>
           <div style="margin:6px 0 14px;"><button type="button" class="btn btn-secondary btn-sm" onclick="prevAjouterMouvementDette()">＋ Ajouter un tirage / remboursement</button></div>`;
-rep('''            <div class="form-group"><label>Durée d'amortissement (ans)</label><input type="number" class="form-control" id="prev-amort-ans" oninput="prevRender()" placeholder="5"></div>
-          </div>
-        </div>''',
-'''            <div class="form-group"><label>Durée d'amortissement (ans)</label><input type="number" class="form-control" id="prev-amort-ans" oninput="prevRender()" placeholder="5"></div>
-          </div>
-${veFaUi}
-        </div>''',"finance UI");
+rep("            <div class=\"form-group\"><label>Durée d'amortissement (ans)</label><input type=\"number\" class=\"form-control\" id=\"prev-amort-ans\" oninput=\"prevRender()\" placeholder=\"5\"></div>\n          </div>\n        </div>",
+"            <div class=\"form-group\"><label>Durée d'amortissement (ans)</label><input type=\"number\" class=\"form-control\" id=\"prev-amort-ans\" oninput=\"prevRender()\" placeholder=\"5\"></div>\n          </div>\n${veFaUi}\n        </div>",\"finance UI\");
 const helpers = `
 function _prevTableEcheancier(id, rows, kind) {
   var box=document.getElementById(id); if(!box)return;
@@ -99,16 +94,16 @@ rep("if (c.plafondAtteint) alertes.push(",
 "c.erreursEcheancier.forEach(function(x){alertes.push(x);});\n  if (s.fin.echeancier_actif && c.detteEncoursFin > 1) alertes.push('Encours bancaire restant en fin d’horizon : '+fmtF(c.detteEncoursFin)+' F.');\n  if (s.hyp.vefa_actif) alertes.push('Échéancier VEFA actif : les mois des jalons sont des hypothèses à confirmer avec le planning chantier et les contrats signés.');\n  if (c.plafondAtteint) alertes.push(","verdict warnings");
 rep("lib: bancable ? '✔ Projet bancable' : (nbOk >= 3 ? '⚠ À consolider' : '✖ Risqué')",
 "lib: bancable ? '✔ Indicateurs financiers favorables' : (nbOk >= 3 ? '⚠ À consolider' : '✖ Risque élevé')","verdict wording");
-rep("'<div style="font-size:12px;color:var(--blanc-dim);">' + v.nbOk + '/' + v.criteres.length + ' critères bancaires satisfaits · horizon '",
-"'<div style="font-size:12px;color:var(--blanc-dim);">Pré-analyse interne (ne vaut pas décision de crédit) · ' + v.nbOk + '/' + v.criteres.length + ' indicateurs · horizon '","verdict disclaimer");
+rep(`'<div style="font-size:12px;color:var(--blanc-dim);">' + v.nbOk + '/' + v.criteres.length + ' critères bancaires satisfaits · horizon '`,
+`'<div style="font-size:12px;color:var(--blanc-dim);">Pré-analyse interne (ne vaut pas décision de crédit) · ' + v.nbOk + '/' + v.criteres.length + ' indicateurs · horizon '`,"verdict disclaimer");
 rep("+ L('Emprunt / taux / durée (dont différé)', _prevFcfa(f.emp_montant) + ' / ' + f.emp_taux + ' % / ' + f.emp_duree + ' mois (' + f.emp_differe + ')')",
 "+ L('Emprunt / taux / durée (dont différé)', _prevFcfa(f.emp_montant) + ' / ' + f.emp_taux + ' % / ' + f.emp_duree + ' mois (' + f.emp_differe + ')')\n    + L('Apport promoteur déjà réalisé (hors trésorerie)', _prevFcfa(f.apport_historique))\n    + L('Échéancier VEFA contractuel', h.vefa_actif ? (h.vefa_echeancier.reduce(function(a,x){return a+(+x.pct||0);},0)).toFixed(1)+' % ventilés par jalons' : 'Solde lissé (mode simplifié)')\n    + L('Financement bancaire', f.echeancier_actif ? 'Tirages / remboursements datés' : 'Amortissement standard')",
 "synthesis rows");
 rep("var contenu = '<h3>Synthèse du projet — ' + v.lib + ' (' + v.nbOk + '/' + v.criteres.length + ' critères)</h3>' + _prevSyntheseHTML(s, c)",
 "var contenu = '<h3>Synthèse du projet — ' + v.lib + ' (' + v.nbOk + '/' + v.criteres.length + ' indicateurs)</h3><p><b>Réserve :</b> cette simulation est un support d’analyse interne. Elle ne constitue ni un avis de crédit ni une validation des garanties, titres fonciers, autorisations, devis ou contrats.</p>' + _prevSyntheseHTML(s, c)",
 "PDF disclaimer");
-rep("'<p style="font-size:10px;color:#888;margin-top:14px;">Document prévisionnel établi sur hypothèses de gestion. Sans valeur d\\'engagement. Montants hors taxes ; TVA collectée et reversée au rythme des encaissements.</p>'",
-"'<p style="font-size:10px;color:#888;margin-top:14px;">Simulation prévisionnelle établie sur les hypothèses renseignées. Elle ne vaut ni décision de crédit, ni certification comptable, juridique, fiscale ou technique. Les tirages, échéances VEFA et remboursements doivent être justifiés par les pièces contractuelles et le planning validé. Montants hors taxes ; TVA collectée et reversée au rythme des encaissements.</p>'",
+rep(`'<p style="font-size:10px;color:#888;margin-top:14px;">Document prévisionnel établi sur hypothèses de gestion. Sans valeur d'engagement. Montants hors taxes ; TVA collectée et reversée au rythme des encaissements.</p>'`,
+`'<p style="font-size:10px;color:#888;margin-top:14px;">Simulation prévisionnelle établie sur les hypothèses renseignées. Elle ne vaut ni décision de crédit, ni certification comptable, juridique, fiscale ou technique. Les tirages, échéances VEFA et remboursements doivent être justifiés par les pièces contractuelles et le planning validé. Montants hors taxes ; TVA collectée et reversée au rythme des encaissements.</p>'`,
 "PDF note");
 fs.writeFileSync(p,s);
 console.log('Prévisionnel bancaire amélioré : échéancier VEFA, tirages/remboursements datés, apport historique séparé, avertissements de cohérence et réserve de non-avis bancaire.');
