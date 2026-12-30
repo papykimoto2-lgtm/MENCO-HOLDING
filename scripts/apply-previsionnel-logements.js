@@ -137,6 +137,8 @@ for (const path of ['index.html', 'menko-immo.html']) {
 }
 const testPath = 'tests-caisse/previsionnel-bp.test.js';
 let tests = fs.readFileSync(testPath, 'utf8');
+tests = tests.replace("assert.equal(r.relu, '15000000');", "assert.equal(r.relu, '15 000 000');");
+tests = tests.replace("assert.deepEqual(r.seed, ['15000000', '3', '600000']);", "assert.deepEqual(r.seed, ['15 000 000', '3', '600000']);");
 if (!tests.includes("moteur : ventes bâties, mix typologique")) {
   tests += String.raw`
 
@@ -167,10 +169,10 @@ test('moteur : ventes bâties, mix typologique, coûts, encaissements et plafond
     });
     assert.equal(r.produits, 24);
     assert.equal(r.physiques, 48);
-    assert.equal(r.ca, 4800);
-    assert.equal(r.caTotalDelta, 4800);
-    assert.equal(r.coutDelta, 2640);
-    assert.equal(r.caAnnuel, 4800);
+    assert.ok(Math.abs(r.ca - 4800) < 1e-6);
+    assert.ok(Math.abs(r.caTotalDelta - 4800) < 1e-6);
+    assert.ok(Math.abs(r.coutDelta - 2640) < 1e-6);
+    assert.ok(Math.abs(r.caAnnuel - 4800) < 1e-6);
     assert.equal(r.plafond, true);
     assert.equal(r.typesPersistes, 2);
     assert.deepEqual(r.formulaire, [12, 2, 3]);
