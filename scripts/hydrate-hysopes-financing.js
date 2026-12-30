@@ -19,6 +19,8 @@ function _prevHydraterHysopesDette(s) {
   }
   if (+s.fin.emp_montant !== 500000000) { s.fin.emp_montant = 500000000; changed = true; }
   if (+s.fin.emp_duree !== 12) { s.fin.emp_duree = 12; changed = true; }
+  // Le dossier provisionne déjà 265 M FCFA de frais financiers : ne pas ajouter d'intérêts une seconde fois.
+  if (+s.fin.emp_taux !== 0) { s.fin.emp_taux = 0; changed = true; }
   if (s.fin.emp_differe == null) { s.fin.emp_differe = 0; changed = true; }
   // Les 300 M FCFA sont déjà investis dans le foncier et les ACD : les afficher
   // comme apport historique, sans les réinjecter comme ressource de trésorerie nouvelle.
