@@ -102,9 +102,6 @@ rep("+ L('Emprunt / taux / durée (dont différé)', _prevFcfa(f.emp_montant) + 
 rep("var contenu = '<h3>Synthèse du projet — ' + v.lib + ' (' + v.nbOk + '/' + v.criteres.length + ' critères)</h3>' + _prevSyntheseHTML(s, c)",
 "var contenu = '<h3>Synthèse du projet — ' + v.lib + ' (' + v.nbOk + '/' + v.criteres.length + ' indicateurs)</h3><p><b>Réserve :</b> cette simulation est un support d’analyse interne. Elle ne constitue ni un avis de crédit ni une validation des garanties, titres fonciers, autorisations, devis ou contrats.</p>' + _prevSyntheseHTML(s, c)",
 "PDF disclaimer");
-rep(`'<p style="font-size:10px;color:#888;margin-top:14px;">Document prévisionnel établi sur hypothèses de gestion. Sans valeur d'engagement. Montants hors taxes ; TVA collectée et reversée au rythme des encaissements.</p>'`,
-`'<p style="font-size:10px;color:#888;margin-top:14px;">Simulation prévisionnelle établie sur les hypothèses renseignées. Elle ne vaut ni décision de crédit, ni certification comptable, juridique, fiscale ou technique. Les tirages, échéances VEFA et remboursements doivent être justifiés par les pièces contractuelles et le planning validé. Montants hors taxes ; TVA collectée et reversée au rythme des encaissements.</p>'`,
-"PDF note");
 fs.writeFileSync(p,s);
 console.log('Prévisionnel bancaire amélioré : échéancier VEFA, tirages/remboursements datés, apport historique séparé, avertissements de cohérence et réserve de non-avis bancaire.');
 
