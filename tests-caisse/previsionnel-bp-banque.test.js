@@ -280,3 +280,26 @@ test('HYSOPES : le module affiche les réserves de conformité avant export banc
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
+
+
+test('HYSOPES : le contrôle bancaire expose les écarts réels de lots et d’appartements', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      APP._prevCurrent = {
+        id:'hysope-bp-20261230-v2',
+        hyp:{frais_souscription:[]},
+        fin:{emp_montant:500000000,apport_historique:300000000},
+        _hysopes_reconciliation:{frais_souscription_cible_fcfa:57750000,encaissements_mensuels_programmes_fcfa:0}
+      };
+      _prevAuditHysopesRender();
+      return document.getElementById('prev-hysopes-bank-audit').innerText.replace(/\\s+/g,' ');
+    });
+    assert.ok(r.includes('98 villas et 12 appartements'));
+    assert.ok(r.includes('95 villas et 3 immeubles R+2 (9 appartements si 3 par immeuble)'));
+    assert.ok(r.includes('écart de 3 appartements'));
+    assert.ok(r.includes('4PB (29), 4PD (35), 5PD (17) et 6PD (17)'));
+    assert.ok(r.includes('Prix et coûts de revient sont à zéro sur les 98 fiches'));
+    assert.deepEqual(app.etat.erreursPage, []);
+  } finally { await app.fermer(); }
+});
