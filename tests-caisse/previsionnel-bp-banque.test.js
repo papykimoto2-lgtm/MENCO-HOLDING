@@ -272,11 +272,35 @@ test('HYSOPES : le module affiche les réserves de conformité avant export banc
     });
     assert.equal(r.visible,true);
     assert.ok(r.text.includes('À RÉGULARISER AVANT DÉPÔT'));
-    assert.ok(r.text.includes('98 lots'));
-    assert.ok(r.text.includes('21 immeubles'));
+    assert.ok(r.text.includes('Volumes issus du scénario actif'));
+    assert.ok(r.text.includes('Inventaire foncier'));
+    assert.ok(r.text.includes('Le détail des lots'));
+    assert.ok(!r.text.includes('21 immeubles'));
+    assert.ok(!r.text.includes('95 villas'));
     assert.ok(r.text.replace(/\s+/g,' ').includes('57 750 000 FCFA'));
-    assert.ok(r.text.includes('500 000 000 FCFA'));
-    assert.ok(r.text.includes('300 000 000 FCFA'));
+    assert.ok(r.text.replace(/\\s+/g,' ').includes('500 000 000 FCFA'));
+    assert.ok(r.text.replace(/\\s+/g,' ').includes('300 000 000 FCFA'));
+    assert.deepEqual(app.etat.erreursPage, []);
+  } finally { await app.fermer(); }
+});
+
+
+
+
+
+test('HYSOPES : le contrôle bancaire affiche les données du scénario sans valeurs métier codées en dur', async () => {
+  const app = await ouvrirApp();
+  try {
+    const r = await app.page.evaluate(() => {
+      APP._prevCurrent = { id:'hysope-bp-20261230-v2', hyp:{logements_types:[{nom:'Typologie test',logements:7,prix:123,cout:0}],frais_souscription:[]}, fin:{emp_montant:123456,apport_historique:0,emp_taux:2,emp_duree:18}, _hysopes_reconciliation:{frais_souscription_cible_fcfa:0,encaissements_mensuels_programmes_fcfa:0} };
+      _prevAuditHysopesRender();
+      return document.getElementById('prev-hysopes-bank-audit').innerText.replace(/\s+/g,' ');
+    });
+    assert.ok(r.includes('7 unités'));
+    assert.ok(r.includes('123 456 FCFA'));
+    assert.ok(r.includes('2 % / 18 mois'));
+    assert.ok(!r.includes('95 villas'));
+    assert.ok(!r.includes('500 000 000 FCFA'));
     assert.deepEqual(app.etat.erreursPage, []);
   } finally { await app.fermer(); }
 });
